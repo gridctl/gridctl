@@ -641,8 +641,9 @@ describe('ContextWorkspace fragments mode', () => {
     expect(await screen.findByLabelText('Fragment 10-style')).toHaveValue(fragments[1].content);
     await waitFor(() => {
       expect(fetchContextFragments).toHaveBeenCalledTimes(2);
+      expect(fetchGlobalContext).toHaveBeenCalledTimes(2);
+      expect(screen.getByTestId('location').textContent).toBe('/library?kind=context');
     });
-    expect(screen.getByTestId('location').textContent).toBe('/library?kind=context');
     expect(screen.getByRole('button', { name: 'Save' })).toBeDisabled();
     const messages = spy.mock.calls.map((c) => String(c[1]));
     expect(messages.some((m) => m.includes('outside the editor'))).toBe(false);
