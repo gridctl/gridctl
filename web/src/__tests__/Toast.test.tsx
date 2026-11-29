@@ -240,6 +240,8 @@ describe('ToastContainer', () => {
     });
     expect(writeText).toHaveBeenCalledWith('');
     expect(screen.getByText('Clipboard cleared')).toBeInTheDocument();
+    expect(screen.queryByText('Secret copied')).not.toBeInTheDocument();
+    expect(screen.queryByRole('button', { name: 'Clear clipboard' })).not.toBeInTheDocument();
     expect(screen.queryByText('s3cret-value')).not.toBeInTheDocument();
 
     writeText.mockResolvedValue(undefined);
@@ -252,6 +254,8 @@ describe('ToastContainer', () => {
       await Promise.resolve();
     });
     expect(screen.getByRole('alert')).toHaveTextContent('Could not clear the clipboard');
+    expect(screen.getByText('Secret copied')).toBeInTheDocument();
+    expect(screen.getByRole('button', { name: 'Clear clipboard' })).toBeInTheDocument();
     expect(screen.queryByText('other-secret')).not.toBeInTheDocument();
   });
 

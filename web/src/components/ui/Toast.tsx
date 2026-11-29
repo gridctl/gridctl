@@ -152,31 +152,36 @@ const SECRET_COPY_DURATION_MS = 30_000;
 // Secret copies use their own message. showToast deduplicates on type and
 // message and keeps the existing duration, so a shared "Copied" toast would
 // drop this action or lend it to a later plaintext copy. The clear is a
-// click, never a timer.
+// click, never a timer. A successful clear dismisses this toast; a refusal
+// leaves it so the action can be tried again.
 // eslint-disable-next-line react-refresh/only-export-components -- imperative toast API lives with its container by design; HMR falls back to a full reload for this module
 export async function copySecretWithToast(text: string): Promise<void> {
   try {
     await copyTextToClipboard(text);
     const canClear = typeof navigator.clipboard?.writeText === 'function';
-    showToast(
-      'success',
-      'Secret copied',
-      canClear
-        ? {
-            duration: SECRET_COPY_DURATION_MS,
-            persistent: false,
-            action: {
-              label: 'Clear clipboard',
-              onClick: () => {
-                void clearClipboard().then(
-                  () => showToast('success', 'Clipboard cleared'),
-                  () => showToast('error', 'Could not clear the clipboard'),
-                );
-              },
+    if (!canClear) {
+      showToast('success', 'Secret copied');
+      return;
+    }
+    // The handler runs after showToast returns, so it dismisses the id this
+    // call showed, including when a repeat copy reused an existing toast.
+    let toastId = '';
+    toastId = showToast('success', 'Secret copied', {
+      duration: SECRET_COPY_DURATION_MS,
+      persistent: false,
+      action: {
+        label: 'Clear clipboard',
+        onClick: () => {
+          void clearClipboard().then(
+            () => {
+              dismissToast(toastId);
+              showToast('success', 'Clipboard cleared');
             },
-          }
-        : undefined,
-    );
+            () => showToast('error', 'Could not clear the clipboard'),
+          );
+        },
+      },
+    });
   } catch {
     showToast('error', 'Copy failed');
   }
