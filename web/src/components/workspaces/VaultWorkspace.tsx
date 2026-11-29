@@ -235,6 +235,7 @@ export function VaultWorkspace() {
   // ---- Local UI state -----------------------------------------------------
   const [confirmDelete, setConfirmDelete] = useState<string | null>(null);
   const [confirmDeleteSet, setConfirmDeleteSet] = useState<string | null>(null);
+  const [confirmLock, setConfirmLock] = useState(false);
 
   const [encryptOpen, setEncryptOpen] = useState(false);
   const [showUnencryptedBanner, setShowUnencryptedBanner] = useState(
@@ -390,6 +391,16 @@ export function VaultWorkspace() {
       );
     }
   }, [relock]);
+
+  // An API unlock can be repeated from this page. Every other source, including
+  // an unrecorded one, confirms first because the daemon will not unlock itself.
+  const requestRelock = useCallback(() => {
+    if (unlockSource === 'api') {
+      void handleRelock();
+      return;
+    }
+    setConfirmLock(true);
+  }, [unlockSource, handleRelock]);
 
   const handleCreate = useCallback(
     async ({ replace, ...input }: QuickAddInput) => {
@@ -713,7 +724,7 @@ export function VaultWorkspace() {
             unlockSource={unlockSource}
             onRefresh={refresh}
             onOpenEncrypt={() => setEncryptOpen(true)}
-            onRelock={handleRelock}
+            onRelock={requestRelock}
             onOpenImport={() => setImportOpen(true)}
           />
 
@@ -914,6 +925,18 @@ export function VaultWorkspace() {
       </WorkspaceShell>
 
       <ConfirmDialog
+        isOpen={confirmLock}
+        onClose={() => setConfirmLock(false)}
+        onConfirm={() => {
+          setConfirmLock(false);
+          void handleRelock();
+        }}
+        title="Lock variables"
+        message={<LockConfirmMessage source={unlockSource} />}
+        confirmLabel="Lock variables"
+      />
+
+      <ConfirmDialog
         isOpen={confirmDelete !== null}
         onClose={() => setConfirmDelete(null)}
         onConfirm={handleDeleteConfirm}
@@ -1052,7 +1075,10 @@ interface VaultHeaderProps {
 }
 
 // Header text for each recorded unlock source. An unknown or empty source
-// shows nothing extra.
+// shows nothing extra. Lock-confirm lines sit beside this map so the two stay
+// in step. `api` has no confirm line: that source locks without a dialog.
+// `stdin` is recorded for both the terminal prompt and the --passphrase-stdin
+// handoff, so the line must not claim a prompt was shown.
 const UNLOCK_SOURCE_LABELS: Record<string, string> = {
   stdin: 'Unlocked by prompt',
   environment: 'Unlocked by environment',
@@ -1060,6 +1086,39 @@ const UNLOCK_SOURCE_LABELS: Record<string, string> = {
   api: 'Unlocked through the API',
   cli: 'Unlocked by gridctl var unlock',
 };
+
+const LOCK_SOURCE_LINES: Record<string, string> = {
+  stdin:
+    'When the daemon started, the passphrase was entered at a terminal prompt or passed on standard input.',
+  environment:
+    'The store was unlocked from the daemon\'s environment. The daemon does not read it again until it restarts.',
+  passphrase_file:
+    'The store was unlocked from a passphrase file. The daemon does not read it again until it restarts.',
+  cli: 'The store was unlocked by gridctl var unlock.',
+};
+
+const LOCK_SOURCE_UNKNOWN = 'How the store was unlocked is not recorded.';
+
+function LockConfirmMessage({ source }: { source: string | null }) {
+  const sourceLine = (source && LOCK_SOURCE_LINES[source]) || LOCK_SOURCE_UNKNOWN;
+  return (
+    <>
+      <p>
+        The gateway drops the passphrase and variable values from memory. The stored file is
+        unchanged.
+      </p>
+      <p>
+        While locked, apply and reload cannot resolve{' '}
+        <code className="font-mono">{'${var:…}'}</code> references.
+      </p>
+      <p>{sourceLine}</p>
+      <p>
+        Enter the passphrase here, or run <code className="font-mono">gridctl var unlock</code>.
+        You need the passphrase.
+      </p>
+    </>
+  );
+}
 
 function VaultHeader({
   headingId,
