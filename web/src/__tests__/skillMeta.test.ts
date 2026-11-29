@@ -1,5 +1,5 @@
 import { describe, it, expect } from 'vitest';
-import { hasAnyCategory, skillCategory, skillMetaSummary } from '../lib/skillMeta';
+import { hasAnyCategory, skillCardDescription, skillCategory, skillMetaSummary } from '../lib/skillMeta';
 import type { AgentSkill } from '../types';
 
 function skill(overrides: Partial<AgentSkill> = {}): AgentSkill {
@@ -52,6 +52,34 @@ describe('hasAnyCategory', () => {
   it('is true as soon as one skill is nested or declares a category', () => {
     expect(hasAnyCategory([{ dir: 'ops' }, { dir: 'git-workflow/branch-fork' }])).toBe(true);
     expect(hasAnyCategory([{ dir: 'ops', metadata: { category: 'ops-tools' } }])).toBe(true);
+  });
+});
+
+describe('skillCardDescription', () => {
+  it('names the state', () => {
+    expect(skillCardDescription(skill({ state: 'active' }))).toBe('State: active.');
+    expect(skillCardDescription(skill({ state: 'disabled' }))).toBe('State: disabled.');
+  });
+
+  it('adds a local-edit sentence when modified', () => {
+    expect(skillCardDescription(skill(), { modified: true })).toBe('State: active. Modified locally.');
+  });
+
+  it('adds the governance summary only when attention is needed', () => {
+    expect(skillCardDescription(skill({ governance: { pinStatus: 'drift' } }))).toBe('State: active. Pin drift.');
+    expect(skillCardDescription(skill({ governance: { pinStatus: 'pinned' } }))).toBe('State: active.');
+    expect(
+      skillCardDescription(skill({ governance: { findingsCount: 2, maxFindingSeverity: 'info' } })),
+    ).toBe('State: active.');
+  });
+
+  it('orders state, local edits, then governance', () => {
+    expect(
+      skillCardDescription(
+        skill({ state: 'draft', governance: { pinStatus: 'drift', policyDenied: true, policyRule: 'deny-all' } }),
+        { modified: true },
+      ),
+    ).toBe('State: draft. Modified locally. Pin drift · Blocked by policy (rule: deny-all).');
   });
 });
 

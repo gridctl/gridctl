@@ -213,7 +213,101 @@ describe('LibraryWorkspace', () => {
     // Scope to the column header: a "Files" sort button also lives in the
     // SortControl, so an unscoped button query matches two elements.
     const filesHeader = screen.getByRole('columnheader', { name: /files/i });
-    expect(filesHeader.querySelector('button')).toHaveAttribute('aria-pressed', 'true');
+    expect(filesHeader).toHaveAttribute('aria-sort', 'descending');
+  });
+
+  it('orders the table by ascending file count under ?order=asc', () => {
+    useRegistryStore.setState({
+      skills: [
+        { name: 'few-files', description: '', state: 'active', dir: 'ops', fileCount: 1 },
+        { name: 'many-files', description: '', state: 'active', dir: 'ops', fileCount: 9 },
+        { name: 'some-files', description: '', state: 'active', dir: 'ops', fileCount: 4 },
+      ] as AgentSkill[],
+    });
+    renderAt('/library?view=table&sort=files&order=asc');
+
+    const names = screen
+      .getAllByRole('row')
+      .slice(1)
+      .map((row) => row.querySelector('td:nth-child(3) button')?.textContent);
+    expect(names).toEqual(['few-files', 'some-files', 'many-files']);
+  });
+
+  it('keeps the name tiebreak ascending when file counts match', () => {
+    useRegistryStore.setState({
+      skills: [
+        { name: 'zeta', description: '', state: 'active', dir: 'ops', fileCount: 4 },
+        { name: 'alpha', description: '', state: 'active', dir: 'ops', fileCount: 4 },
+        { name: 'many-files', description: '', state: 'active', dir: 'ops', fileCount: 9 },
+      ] as AgentSkill[],
+    });
+    renderAt('/library?view=table&sort=files');
+
+    const names = screen
+      .getAllByRole('row')
+      .slice(1)
+      .map((row) => row.querySelector('td:nth-child(3) button')?.textContent);
+    expect(names).toEqual(['many-files', 'alpha', 'zeta']);
+  });
+
+  it('orders the table by name when sort is omitted', () => {
+    renderAt('/library?view=table');
+    const names = screen
+      .getAllByRole('row')
+      .slice(1)
+      .map((row) => row.querySelector('td:nth-child(3) button')?.textContent);
+    expect(names).toEqual(['disabled-skill', 'draft-summarizer', 'incident-triage']);
+  });
+
+  it('orders the table by state under ?sort=state', () => {
+    renderAt('/library?view=table&sort=state');
+    const names = screen
+      .getAllByRole('row')
+      .slice(1)
+      .map((row) => row.querySelector('td:nth-child(3) button')?.textContent);
+    expect(names).toEqual(['incident-triage', 'draft-summarizer', 'disabled-skill']);
+  });
+
+  it('flips the active files header through ?order and back to the default', async () => {
+    let currentSearch = '?view=table&sort=files';
+    renderAt('/library?view=table&sort=files', (s) => { currentSearch = s; });
+
+    const clickFiles = () => fireEvent.click(
+      within(screen.getByRole('columnheader', { name: /files/i })).getByRole('button'),
+    );
+    clickFiles();
+    await waitFor(() => expect(currentSearch).toContain('order=asc'));
+    expect(currentSearch).toContain('sort=files');
+
+    clickFiles();
+    await waitFor(() => expect(currentSearch).not.toContain('order='));
+    expect(currentSearch).toContain('sort=files');
+  });
+
+  it('selects another axis at its default and drops a stale order', async () => {
+    let currentSearch = '?view=table&sort=files&order=asc';
+    renderAt('/library?view=table&sort=files&order=asc', (s) => { currentSearch = s; });
+    fireEvent.click(within(screen.getByRole('columnheader', { name: /^name$/i })).getByRole('button'));
+    await waitFor(() => {
+      expect(currentSearch).not.toContain('sort=');
+      expect(currentSearch).not.toContain('order=');
+    });
+  });
+
+  it('treats an invalid order as the axis default', () => {
+    useRegistryStore.setState({
+      skills: [
+        { name: 'few-files', description: '', state: 'active', dir: 'ops', fileCount: 1 },
+        { name: 'many-files', description: '', state: 'active', dir: 'ops', fileCount: 9 },
+        { name: 'some-files', description: '', state: 'active', dir: 'ops', fileCount: 4 },
+      ] as AgentSkill[],
+    });
+    renderAt('/library?view=table&sort=files&order=sideways');
+    const names = screen
+      .getAllByRole('row')
+      .slice(1)
+      .map((row) => row.querySelector('td:nth-child(3) button')?.textContent);
+    expect(names).toEqual(['many-files', 'some-files', 'few-files']);
   });
 
   it('renders the skill grid with all skills when filter is all', () => {
@@ -541,6 +635,35 @@ describe('LibraryWorkspace', () => {
       await waitFor(() => expect(currentSearch).not.toContain('sort='));
     });
 
+    it('shows a sort chip for a reversed name order and clears it', async () => {
+      let currentSearch = '?order=desc';
+      renderAt('/library?order=desc', (s) => { currentSearch = s; });
+      fireEvent.click(screen.getByRole('button', { name: /clear sort filter: name, descending/i }));
+      await waitFor(() => expect(currentSearch).not.toContain('order='));
+      expect(screen.queryByRole('button', { name: /clear sort filter/i })).not.toBeInTheDocument();
+    });
+
+    it('resets a non-default order when the pressed sort axis is chosen again', async () => {
+      let currentSearch = '?sort=files&order=asc';
+      renderAt('/library?sort=files&order=asc', (s) => { currentSearch = s; });
+      expect(screen.getByRole('button', { name: /clear sort filter: files, ascending/i })).toBeInTheDocument();
+      fireEvent.click(screen.getByRole('button', { name: /^files$/i, pressed: true }));
+      await waitFor(() => expect(currentSearch).not.toContain('order='));
+      expect(currentSearch).toContain('sort=files');
+    });
+
+    it('clears order along with the other facets from Clear all', async () => {
+      let currentSearch = '?view=table&order=desc&q=x';
+      renderAt('/library?view=table&order=desc&q=x', (s) => { currentSearch = s; });
+      expect(screen.getByRole('button', { name: /clear sort filter/i })).toBeInTheDocument();
+      fireEvent.click(screen.getByRole('button', { name: /clear all filters/i }));
+      await waitFor(() => {
+        expect(currentSearch).not.toContain('order=');
+        expect(currentSearch).not.toContain('q=');
+      });
+      expect(screen.queryByRole('button', { name: /clear sort filter/i })).not.toBeInTheDocument();
+    });
+
     it('clears multiple facets at once with Clear all', async () => {
       let currentSearch = '?q=incident&filter=active';
       renderAt('/library?q=incident&filter=active', (s) => { currentSearch = s; });
@@ -638,6 +761,57 @@ describe('LibraryWorkspace', () => {
 
       fireEvent.click(await screen.findByRole('button', { name: /clear usage filter/i }));
       await waitFor(() => expect(currentSearch).not.toContain('usage='));
+    });
+
+    it('orders equal usage timestamps by call count when order is ascending', async () => {
+      useRegistryStore.setState({
+        skills: [
+          { name: 'many-calls', description: '', state: 'active', dir: 'ops', fileCount: 1 },
+          { name: 'few-calls', description: '', state: 'active', dir: 'ops', fileCount: 1 },
+          { name: 'older', description: '', state: 'active', dir: 'ops', fileCount: 1 },
+        ] as AgentSkill[],
+      });
+      vi.mocked(fetchSkillUsage).mockResolvedValueOnce({
+        observedSince: '2026-01-01T00:00:00Z',
+        skills: {
+          'many-calls': { calls: 9, lastCalledAt: '2026-05-01T00:00:00Z' },
+          'few-calls': { calls: 1, lastCalledAt: '2026-05-01T00:00:00Z' },
+          older: { calls: 4, lastCalledAt: '2026-04-01T00:00:00Z' },
+        },
+      });
+      renderAt('/library?view=table&sort=usage&order=asc');
+      await waitFor(() => {
+        const names = screen
+          .getAllByRole('row')
+          .slice(1)
+          .map((row) => row.querySelector('td:nth-child(3) button')?.textContent);
+        expect(names).toEqual(['older', 'few-calls', 'many-calls']);
+      });
+    });
+
+    it('orders usage descending under ?sort=usage', async () => {
+      useRegistryStore.setState({
+        skills: [
+          { name: 'many-calls', description: '', state: 'active', dir: 'ops', fileCount: 1 },
+          { name: 'few-calls', description: '', state: 'active', dir: 'ops', fileCount: 1 },
+          { name: 'never-used', description: '', state: 'active', dir: 'ops', fileCount: 1 },
+        ] as AgentSkill[],
+      });
+      vi.mocked(fetchSkillUsage).mockResolvedValueOnce({
+        observedSince: '2026-01-01T00:00:00Z',
+        skills: {
+          'many-calls': { calls: 9, lastCalledAt: '2026-05-01T00:00:00Z' },
+          'few-calls': { calls: 1, lastCalledAt: '2026-05-01T00:00:00Z' },
+        },
+      });
+      renderAt('/library?view=table&sort=usage');
+      await waitFor(() => {
+        const names = screen
+          .getAllByRole('row')
+          .slice(1)
+          .map((row) => row.querySelector('td:nth-child(3) button')?.textContent);
+        expect(names).toEqual(['many-calls', 'few-calls', 'never-used']);
+      });
     });
 
     it('renders a sortable "Last used" column in the table when usage exists', async () => {

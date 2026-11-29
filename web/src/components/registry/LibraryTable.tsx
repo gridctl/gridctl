@@ -1,4 +1,4 @@
-import { Check, GitBranch } from 'lucide-react';
+import { ArrowDown, ArrowUp, Check, GitBranch } from 'lucide-react';
 import { cn } from '../../lib/cn';
 import { ModelChip } from './ModelChip';
 import { PackChip } from './PackChip';
@@ -15,6 +15,7 @@ import type { AgentSkill, SkillSourceStatus, SkillUsageStat } from '../../types'
 // matches the workspace's SortMode for the sortable axes. 'usage' is only an
 // option when a usageMap is supplied (the Last used column is then rendered).
 export type LibraryTableSort = 'name' | 'state' | 'files' | 'usage';
+export type LibraryTableSortOrder = 'asc' | 'desc';
 
 const BASE_SORT_COLUMNS: { key: LibraryTableSort; label: string }[] = [
   { key: 'state', label: 'State' },
@@ -27,7 +28,8 @@ const USAGE_SORT_COLUMN: { key: LibraryTableSort; label: string } = { key: 'usag
 export interface LibraryTableProps {
   skills: AgentSkill[];
   sortMode: LibraryTableSort;
-  onSort: (mode: LibraryTableSort) => void;
+  sortOrder: LibraryTableSortOrder;
+  onSort: (mode: LibraryTableSort, order?: LibraryTableSortOrder) => void;
   selectedNames: Set<string>;
   onToggleSelect: (skill: AgentSkill) => void;
   onSelectAll: () => void;
@@ -52,12 +54,13 @@ export interface LibraryTableProps {
 /**
  * Power-user table view of the Library. A flat, sortable list (grouping is a
  * cards-view concept) with a multi-select column. State, Name, and Files
- * headers drive the shared ?sort axis; the header checkbox selects or clears
- * all rows with an indeterminate middle state.
+ * headers drive the shared ?sort axis and flip ?order on the active column;
+ * the header checkbox selects or clears all rows with an indeterminate middle state.
  */
 export function LibraryTable({
   skills,
   sortMode,
+  sortOrder,
   onSort,
   selectedNames,
   onToggleSelect,
@@ -110,22 +113,35 @@ export function LibraryTable({
                 ) : null}
               </button>
             </th>
-            {sortColumns.map((col) => (
-              <th key={col.key} scope="col" className="px-2 py-2 text-left">
-                <button
-                  type="button"
-                  onClick={() => onSort(col.key)}
-                  aria-pressed={sortMode === col.key}
-                  className={cn(
-                    'inline-flex items-center gap-1 text-3xs uppercase tracking-wider font-medium transition-colors',
-                    sortMode === col.key ? 'text-primary' : 'text-text-muted hover:text-text-secondary',
-                  )}
+            {sortColumns.map((col) => {
+              const active = sortMode === col.key;
+              const SortIcon = sortOrder === 'asc' ? ArrowUp : ArrowDown;
+              return (
+                <th
+                  key={col.key}
+                  scope="col"
+                  aria-sort={active ? (sortOrder === 'asc' ? 'ascending' : 'descending') : 'none'}
+                  className="px-2 py-2 text-left"
                 >
-                  {col.label}
-                  {sortMode === col.key && <span aria-hidden="true">↓</span>}
-                </button>
-              </th>
-            ))}
+                  <button
+                    type="button"
+                    onClick={() => {
+                      // An inactive header selects that axis at its default
+                      // (the caller drops ?order). The active header flips.
+                      if (active) onSort(col.key, sortOrder === 'asc' ? 'desc' : 'asc');
+                      else onSort(col.key);
+                    }}
+                    className={cn(
+                      'inline-flex items-center gap-1 text-3xs uppercase tracking-wider font-medium transition-colors',
+                      active ? 'text-primary' : 'text-text-muted hover:text-text-secondary',
+                    )}
+                  >
+                    {col.label}
+                    {active && <SortIcon size={11} aria-hidden="true" />}
+                  </button>
+                </th>
+              );
+            })}
             {showCategory && (
               <th scope="col" className="px-2 py-2 text-left text-3xs uppercase tracking-wider font-medium text-text-muted">
                 Category

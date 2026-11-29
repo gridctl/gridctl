@@ -1,4 +1,4 @@
-import { memo } from 'react';
+import { memo, useId } from 'react';
 import { BookOpen, Check, GitBranch } from 'lucide-react';
 import { cn } from '../../lib/cn';
 import { ModelChip } from './ModelChip';
@@ -6,7 +6,7 @@ import { PackChip } from './PackChip';
 import { StateBadge } from './StateBadge';
 import { SkillActions } from './SkillActions';
 import { SkillGovernanceBadge } from './SkillGovernanceBadge';
-import { skillCategory, skillMetaSummary } from '../../lib/skillMeta';
+import { skillCardDescription, skillCategory, skillMetaSummary } from '../../lib/skillMeta';
 import { toTitleCase } from '../../lib/text';
 import type { AgentSkill, SkillSourceStatus } from '../../types';
 
@@ -56,9 +56,11 @@ export const SkillCard = memo(({
   };
 
   // Scannability signals, both derived from fields the skill already carries.
-  const category = skillCategory(skill.dir);
+  const category = skillCategory(skill.dir, skill.metadata);
   const metaSummary = skillMetaSummary(skill).join(' · ');
   const hasLocalEdits = source?.driftedSkills?.includes(skill.name) ?? false;
+  const descriptionId = useId();
+  const description = skillCardDescription(skill, { modified: hasLocalEdits });
 
   return (
     <div
@@ -73,7 +75,7 @@ export const SkillCard = memo(({
         className,
       )}
     >
-      {/* Top accent line — muted at rest, warms on hover/focus (and when active) */}
+      {/* Top accent line, muted at rest, warms on hover/focus (and when active) */}
       <div className={cn(
         'absolute top-0 left-0 right-0 h-px bg-gradient-to-r from-transparent to-transparent transition-colors duration-200',
         'via-text-primary/10 group-hover:via-primary/40 group-focus-within:via-primary/40',
@@ -93,24 +95,17 @@ export const SkillCard = memo(({
         )}
       />
 
-      {/* Card body — clickable to open the inspector */}
-      <div
-        className={cn('p-3 flex flex-col gap-2 flex-1 @container', onSelect && 'cursor-pointer')}
-        role={onSelect ? 'button' : undefined}
-        tabIndex={onSelect ? 0 : undefined}
-        aria-label={onSelect ? `Inspect ${skill.name}` : undefined}
-        onClick={onSelect ? () => onSelect(skill) : undefined}
-        onKeyDown={
-          onSelect
-            ? (e) => {
-                if (e.key === 'Enter' || e.key === ' ') {
-                  e.preventDefault();
-                  onSelect(skill);
-                }
-              }
-            : undefined
-        }
-      >
+      {/* Only with the inspect button. Without it, an unreferenced sr-only
+          span is announced a second time beside the visible state badge. */}
+      {onSelect && (
+        <span id={descriptionId} className="sr-only pointer-events-none">{description}</span>
+      )}
+
+      {/* Card body. Not itself a button: the name button's ::after stretches
+          to the card root, the nearest positioned ancestor. Keep the body and
+          the header statically positioned, or the hit area shrinks and covers
+          the controls that sit above it. */}
+      <div className="p-3 flex flex-col gap-2 flex-1 @container">
         {/* Header: optional select checkbox + icon + name + state badge */}
         <div className="flex items-start gap-2">
           {onToggleSelect && (
@@ -122,7 +117,7 @@ export const SkillCard = memo(({
               onClick={(e) => { e.stopPropagation(); onToggleSelect(skill); }}
               onKeyDown={(e) => { if (e.key === 'Enter' || e.key === ' ') e.stopPropagation(); }}
               className={cn(
-                'flex-shrink-0 mt-0.5 w-4 h-4 rounded border flex items-center justify-center transition-all duration-150',
+                'relative z-10 flex-shrink-0 mt-0.5 w-4 h-4 rounded border flex items-center justify-center transition-all duration-150',
                 selected
                   ? 'bg-primary/20 border-primary/50 text-primary opacity-100'
                   : 'border-border/50 text-transparent opacity-0 group-hover:opacity-100 group-focus-within:opacity-100 hover-none:opacity-100',
@@ -135,24 +130,38 @@ export const SkillCard = memo(({
           <div className="p-1.5 rounded-md border bg-surface-highlight/60 border-border/40 flex-shrink-0 mt-0.5 transition-colors duration-200 group-hover:bg-primary/10 group-hover:border-primary/20 group-focus-within:bg-primary/10 group-focus-within:border-primary/20">
             <BookOpen size={14} className="text-text-muted transition-colors duration-200 group-hover:text-primary group-focus-within:text-primary" />
           </div>
-          <span title={skill.name} className="font-semibold log-text text-text-primary truncate flex-1 min-w-0 leading-tight mt-0.5">
-            {skill.name}
-          </span>
+          {onSelect ? (
+            <button
+              type="button"
+              aria-label={`Inspect ${skill.name}`}
+              aria-describedby={descriptionId}
+              onClick={() => onSelect(skill)}
+              className="flex-1 min-w-0 mt-0.5 text-left cursor-pointer after:content-[''] after:absolute after:inset-0 after:z-0 after:rounded-xl focus-visible:after:ring-2 focus-visible:after:ring-inset focus-visible:after:ring-primary"
+            >
+              <span title={skill.name} className="relative z-10 block w-full font-semibold log-text text-text-primary truncate leading-tight">
+                {skill.name}
+              </span>
+            </button>
+          ) : (
+            <span title={skill.name} className="font-semibold log-text text-text-primary truncate flex-1 min-w-0 leading-tight mt-0.5">
+              {skill.name}
+            </span>
+          )}
           {source && (
             <span
               title={source.repo}
               aria-label={`Imported from ${source.repo}`}
-              className="flex-shrink-0 inline-flex items-center text-text-muted transition-colors group-hover:text-text-secondary mt-0.5"
+              className="relative z-10 flex-shrink-0 inline-flex items-center text-text-muted transition-colors group-hover:text-text-secondary mt-0.5"
             >
               <GitBranch size={12} />
             </span>
           )}
-          {source && <PackChip source={source.name} className="mt-0.5" />}
-          <SkillGovernanceBadge governance={skill.governance} className="mt-0.5" />
+          {source && <PackChip source={source.name} className="relative z-10 mt-0.5" />}
+          <SkillGovernanceBadge governance={skill.governance} className="relative z-10 mt-0.5" />
           {hasLocalEdits && (
             <span
               title="Edited locally; a sync will skip this unless you overwrite"
-              className="flex-shrink-0 text-3xs font-medium uppercase tracking-wider px-1.5 py-0.5 rounded-full border border-status-pending/30 bg-status-pending/10 text-status-pending mt-0.5"
+              className="relative z-10 flex-shrink-0 text-3xs font-medium uppercase tracking-wider px-1.5 py-0.5 rounded-full border border-status-pending/30 bg-status-pending/10 text-status-pending mt-0.5"
             >
               Modified
             </span>
@@ -170,12 +179,13 @@ export const SkillCard = memo(({
 
         {/* Metadata line: category + weight summary, drawn only from existing
             fields. Fixed height (h-4) keeps every card the same height and
-            reserves the trailing slot for a future validation chip — no
-            reflow when one lands. Empty when a skill has no category or
-            summary. */}
+            reserves the trailing slot for a future validation chip, so there
+            is no reflow when one lands. Empty when a skill has no category or
+            summary. On a touch screen the action cluster stays visible, so
+            the trailing padding keeps it off the model chip. */}
         <div
           data-testid="skill-meta"
-          className="flex items-center gap-1.5 h-4 min-w-0 log-text-detail text-text-muted"
+          className="flex items-center gap-1.5 h-4 min-w-0 log-text-detail text-text-muted hover-none:pr-28"
         >
           {category && (
             <span className="uppercase tracking-wider font-medium flex-shrink-0">
@@ -187,12 +197,22 @@ export const SkillCard = memo(({
           )}
           {metaSummary && <span className="truncate min-w-0">{metaSummary}</span>}
           <span className="flex-1 min-w-0" aria-hidden="true" />
-          <ModelChip modelPreference={skill.modelPreference} />
+          <ModelChip modelPreference={skill.modelPreference} className="relative z-10" />
         </div>
       </div>
 
-      {/* Footer: actions */}
-      <div className="px-3 pb-3 pt-2 border-t border-border-subtle/50 flex items-center justify-end gap-2">
+      {/* Opacity, not hidden: the buttons stay in tab order, and focusing one
+          reveals the cluster. pointer-events-none while faded so the stretched
+          inspect target still receives that click. */}
+      <div
+        className={cn(
+          'absolute bottom-2 right-2 z-10 flex items-center rounded-md border border-border bg-surface px-0.5',
+          'opacity-0 pointer-events-none transition-opacity duration-200',
+          'group-hover:opacity-100 group-hover:pointer-events-auto',
+          'group-focus-within:opacity-100 group-focus-within:pointer-events-auto',
+          'hover-none:opacity-100 hover-none:pointer-events-auto',
+        )}
+      >
         <SkillActions
           skill={skill}
           onToggle={handleToggle}

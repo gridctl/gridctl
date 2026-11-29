@@ -90,6 +90,21 @@ describe('SkillActions', () => {
     expect(onDelete).toHaveBeenCalledWith(s);
   });
 
+  it('renders the cluster at full contrast', () => {
+    const { container } = render(
+      <SkillActions
+        skill={skill({ state: 'active' })}
+        onToggle={() => {}}
+        onEdit={() => {}}
+        onDelete={() => {}}
+      />,
+    );
+    const cluster = container.firstElementChild as HTMLElement;
+    expect(cluster.className).not.toContain('opacity-60');
+    expect(cluster.className).not.toContain('group-hover:opacity-100');
+    expect(cluster.className).not.toContain('group-focus-within:opacity-100');
+  });
+
   it('hides the toggle when showToggle is false', () => {
     render(
       <SkillActions
