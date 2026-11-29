@@ -477,6 +477,9 @@ describe('VariableInspector — properties and actions', () => {
     const text = dialog.textContent ?? '';
     expect(text.indexOf('24-character')).toBeLessThan(text.indexOf('provider'));
     expect(text.indexOf('provider')).toBeLessThan(text.indexOf('github'));
+    expect(
+      within(dialog).getByRole('region', { name: 'Sites using this variable' }),
+    ).toHaveAttribute('tabindex', '0');
     expect(dialog).toHaveTextContent(/used by 2 sites in the current stack/i);
     expect(dialog).toHaveTextContent(/github · env\.API_KEY/);
     expect(dialog).toHaveTextContent(/gateway · auth\.token/);

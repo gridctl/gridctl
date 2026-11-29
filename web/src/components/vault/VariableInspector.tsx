@@ -796,7 +796,12 @@ function GenerateValueMessage({
             Used by {consumers.length} {consumers.length === 1 ? 'site' : 'sites'} in the current
             stack.
           </p>
-          <div className="max-h-40 overflow-y-auto">
+          <div
+            tabIndex={0}
+            role="region"
+            aria-label="Sites using this variable"
+            className="max-h-40 overflow-y-auto scrollbar-dark focus-visible:-outline-offset-2"
+          >
             <ConsumerList consumers={consumers} previewLimit={null} />
           </div>
           <p>Running servers keep the old value until the next apply or reload.</p>
