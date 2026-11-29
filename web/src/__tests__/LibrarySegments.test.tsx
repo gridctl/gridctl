@@ -83,8 +83,8 @@ const agents: RegistryAgent[] = [
 ];
 
 const hooks: RegistryHook[] = [
-  { name: 'block-force-push', description: 'Deny force push', dialect: 'claude-code', events: ['PreToolUse'], scripts: 1 },
-  { name: 'late-hook', description: LATE, dialect: 'claude-code', events: ['PreToolUse'], scripts: 1 },
+  { name: 'block-force-push', description: 'Deny force push', dialect: 'claude-code', events: ['PreToolUse'], scripts: 1, pin_status: 'pinned' },
+  { name: 'late-hook', description: LATE, dialect: 'claude-code', events: ['PreToolUse'], scripts: 1, pin_status: 'pinned' },
 ];
 
 function pack(name: string, description: string): PackListItem {

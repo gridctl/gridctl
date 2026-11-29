@@ -28,8 +28,10 @@ describe('useSelectionDeepLink', () => {
 
   it('toasts and clears a missing value once, then again after the parameter is removed', () => {
     const onClear = vi.fn();
-    const { rerender } = renderHook(
-      ({ selected, loaded }: { selected: string | null; loaded: boolean }) => useSelectionDeepLink({
+    // initialProps would infer selected as string. The hook clears on null
+    // when the parameter is removed, so the props type has to include null.
+    const { rerender } = renderHook<void, { selected: string | null; loaded: boolean }>(
+      ({ selected, loaded }) => useSelectionDeepLink({
         selected,
         loaded,
         exists: false,
