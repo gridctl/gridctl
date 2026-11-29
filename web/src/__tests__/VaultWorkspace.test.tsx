@@ -806,6 +806,7 @@ describe('VaultWorkspace — Lock action', () => {
     expect(dialog).toHaveTextContent(/stored file is unchanged/i);
     expect(dialog).toHaveTextContent(/cannot resolve/i);
     expect(dialog).toHaveTextContent(sourceLine);
+    expect(dialog).toHaveTextContent(/to unlock again/i);
     expect(dialog).toHaveTextContent(/you need the passphrase/i);
     expect(dialog).toHaveTextContent('gridctl var unlock');
     expect(within(dialog).getByRole('button', { name: 'Lock variables' })).not.toHaveClass('bg-danger');

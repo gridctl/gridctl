@@ -1113,8 +1113,8 @@ function LockConfirmMessage({ source }: { source: string | null }) {
       </p>
       <p>{sourceLine}</p>
       <p>
-        Enter the passphrase here, or run <code className="font-mono">gridctl var unlock</code>.
-        You need the passphrase.
+        To unlock again, enter the passphrase here, or run{' '}
+        <code className="font-mono">gridctl var unlock</code>. You need the passphrase.
       </p>
     </>
   );
