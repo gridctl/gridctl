@@ -116,6 +116,27 @@ describe('VaultEncryptForm — encrypt mode', () => {
     expect(screen.getByLabelText('Confirm passphrase')).toHaveAttribute('type', 'password');
   });
 
+  it('hides the passphrase again after a successful submit', async () => {
+    const onLock = vi.fn().mockResolvedValue(undefined);
+    render(<VaultEncryptForm onLock={onLock} onCancel={vi.fn()} />);
+    fillPassphrases('long-enough-pass');
+    fireEvent.click(screen.getByRole('button', { name: 'Show passphrase' }));
+    expect(screen.getByLabelText('New passphrase')).toHaveAttribute('type', 'text');
+    expect(screen.getByLabelText('Confirm passphrase')).toHaveAttribute('type', 'text');
+
+    await act(async () => {
+      fireEvent.click(screen.getByRole('button', { name: /^encrypt$/i }));
+    });
+
+    expect(onLock).toHaveBeenCalledWith('long-enough-pass');
+    expect(screen.getByLabelText('New passphrase')).toHaveAttribute('type', 'password');
+    expect(screen.getByLabelText('Confirm passphrase')).toHaveAttribute('type', 'password');
+    expect(screen.getByRole('button', { name: 'Show passphrase' })).toHaveAttribute(
+      'aria-pressed',
+      'false',
+    );
+  });
+
   it('rejects mismatched passphrases', () => {
     const onLock = vi.fn();
     render(<VaultEncryptForm onLock={onLock} onCancel={vi.fn()} />);
