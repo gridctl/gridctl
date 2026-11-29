@@ -10,9 +10,9 @@ export interface ParsedEnvEntry {
   // True when the source value was wrapped in single or double quotes. The UI
   // uses this to render the literal value rather than stripping quotes.
   quoted: boolean;
-  // Populated only by structured (JSON) imports that carry these explicitly.
-  // `.env` parsing leaves them undefined so the modal falls back to its
-  // secure defaults (secret, unassigned).
+  // isSecret is set by a JSON import that carries it, and by a preceding
+  // `# @public` line in `.env` (plaintext). Left undefined, the modal defaults
+  // to secret. set is set only by JSON.
   isSecret?: boolean;
   set?: string;
 	metadata?: {

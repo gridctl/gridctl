@@ -20,6 +20,8 @@ import { Button } from '../ui/Button';
 import { useFocusTrap } from '../../hooks/useFocusTrap';
 import { useNavigationGuard } from '../../hooks/useNavigationGuard';
 import { ConfirmDialog } from '../ui/ConfirmDialog';
+import { SECRET_PREVIEW } from './VariableRow';
+import { VariableSecretToggle } from './VariableSecretToggle';
 import { VariableTypeSelector } from './VariableTypeSelector';
 import { validateVariableInput } from './variableTypeHelpers';
 import { parseImport } from '../../lib/parseFile';
@@ -113,6 +115,7 @@ export function EnvImportModal({
   const titleId = useId();
   const closeRef = useRef<HTMLButtonElement | null>(null);
   const textareaRef = useRef<HTMLTextAreaElement | null>(null);
+  const fileInputRef = useRef<HTMLInputElement | null>(null);
   const panelRef = useFocusTrap<HTMLDivElement>({
     active: true,
     initialFocusRef: textareaRef,
@@ -294,6 +297,30 @@ export function EnvImportModal({
     });
   }, [allConflictsSkipped, conflictKeys]);
 
+  // One write per distinct key. A later per-row change overwrites that key,
+  // and a row parsed after this click keeps its source default.
+  const setAllVisibility = useCallback((isSecret: boolean) => {
+    const keys = [...new Set(rows.map((row) => row.key))];
+    setOverrides((prev) => {
+      const next = { ...prev };
+      for (const key of keys) {
+        next[key] = { ...(next[key] ?? {}), isSecret };
+      }
+      return next;
+    });
+  }, [rows]);
+
+  const visibilityCounts = useMemo(() => {
+    let secret = 0;
+    let plaintext = 0;
+    for (const row of rows) {
+      if (row.skipped) continue;
+      if (row.isSecret) secret++;
+      else plaintext++;
+    }
+    return { secret, plaintext };
+  }, [rows]);
+
   const handleImport = useCallback(async () => {
     const active = rows.filter((r) => !r.skipped);
     if (active.length === 0) {
@@ -429,16 +456,25 @@ export function EnvImportModal({
             </div>
 
             <div className="flex-shrink-0 flex items-center justify-between gap-2 px-4 py-2 border-t border-border-subtle">
-              <label className="flex items-center gap-1.5 text-3xs text-text-muted hover:text-text-primary cursor-pointer transition-colors">
+              {/* Native button so Tab, Enter, and Space open the file dialog.
+                  The input stays hidden and out of the tab order. */}
+              <button
+                type="button"
+                onClick={() => fileInputRef.current?.click()}
+                className="flex items-center gap-1.5 text-3xs text-text-muted hover:text-text-primary cursor-pointer transition-colors rounded"
+              >
                 <Upload size={11} />
                 Pick a file
-                <input
-                  type="file"
-                  accept=".env,.json,text/plain,application/json"
-                  onChange={onFilePicked}
-                  className="hidden"
-                />
-              </label>
+              </button>
+              <input
+                ref={fileInputRef}
+                type="file"
+                accept=".env,.json,text/plain,application/json"
+                onChange={onFilePicked}
+                tabIndex={-1}
+                aria-hidden="true"
+                className="hidden"
+              />
               <span className="text-3xs text-text-muted font-mono">
                 {text.length} chars
               </span>
@@ -462,12 +498,39 @@ export function EnvImportModal({
             )}
 
             {rows.length > 0 && (
-              <div className="flex-1 overflow-y-auto scrollbar-dark">
-                <table className="w-full text-left">
+              <div
+                role="group"
+                aria-label="Set visibility for all rows"
+                className="flex-shrink-0 flex flex-wrap items-center gap-2 px-3 py-2 border-b border-border-subtle"
+              >
+                <button
+                  type="button"
+                  onClick={() => setAllVisibility(true)}
+                  className="rounded-md border border-border/40 px-2 py-1 text-3xs text-text-secondary transition-colors hover:bg-surface-highlight hover:text-text-primary"
+                >
+                  All secret
+                </button>
+                <button
+                  type="button"
+                  onClick={() => setAllVisibility(false)}
+                  className="rounded-md border border-border/40 px-2 py-1 text-3xs text-text-secondary transition-colors hover:bg-surface-highlight hover:text-text-primary"
+                >
+                  All plaintext
+                </button>
+                <span className="text-3xs font-mono text-text-muted">
+                  {visibilityCounts.secret} secret · {visibilityCounts.plaintext} plaintext
+                </span>
+              </div>
+            )}
+
+            {rows.length > 0 && (
+              <div className="flex-1 min-h-0 overflow-auto scrollbar-dark">
+                <table className="w-full min-w-max text-left">
                   <thead className="sticky top-0 bg-surface-elevated/95 backdrop-blur-sm">
                     <tr className="text-3xs uppercase tracking-[0.18em] text-text-muted border-b border-border-subtle">
                       <th className="px-3 py-2 font-medium">Key</th>
                       <th className="px-2 py-2 font-medium">Value</th>
+                      <th className="px-2 py-2 font-medium whitespace-nowrap">Visibility</th>
                       <th className="px-2 py-2 font-medium">Type</th>
                       <th className="px-2 py-2 font-medium">Set</th>
                       <th className="px-2 py-2 font-medium w-12 text-right">Skip</th>
@@ -520,7 +583,7 @@ export function EnvImportModal({
                                 )}
                                 style={{ wordBreak: 'break-all' }}
                               >
-                                {r.revealed ? r.value : maskValue(r.value)}
+                                {r.revealed ? r.value : r.value.length === 0 ? '' : SECRET_PREVIEW}
                               </code>
                               {r.value.length > 0 && (
                                 <button
@@ -540,6 +603,13 @@ export function EnvImportModal({
                                 {rowError}
                               </p>
                             )}
+                          </td>
+                          <td className="px-2 py-2 align-top whitespace-nowrap">
+                            <VariableSecretToggle
+                              isSecret={r.isSecret}
+                              onChange={(next) => updateRow(r.key, { isSecret: next })}
+                              label={`Visibility for ${r.key}`}
+                            />
                           </td>
                           <td className="px-2 py-2 align-top">
                             <VariableTypeSelector
@@ -723,11 +793,4 @@ function importLabel(newCount: number, conflicts: number): string {
   if (conflicts === 0) return newCount > 0 ? `Import ${newCount}` : 'Import';
   if (newCount === 0) return `Overwrite ${conflicts}`;
   return `Import ${newCount}, overwrite ${conflicts}`;
-}
-
-function maskValue(value: string): string {
-  if (value.length === 0) return '';
-  // Cap at 12 dots so very long values don't blow out the column width.
-  const visible = Math.min(value.length, 12);
-  return '•'.repeat(visible);
 }

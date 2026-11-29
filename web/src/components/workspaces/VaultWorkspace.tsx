@@ -33,7 +33,7 @@ import { EmptyState, FailedState, FailureBanner } from '../ui/EmptyState';
 import { NewSetForm } from '../vault/NewSetForm';
 import { VariableInspector } from '../vault/VariableInspector';
 import { VariableQuickAddForm, type QuickAddInput } from '../vault/VariableQuickAddForm';
-import { VariableRow, VARIABLE_ROW_GRID } from '../vault/VariableRow';
+import { SECRET_PREVIEW, VariableRow, VARIABLE_ROW_GRID } from '../vault/VariableRow';
 import { ProviderReferences } from '../vault/ProviderReferences';
 import { VaultEncryptForm } from '../vault/VaultEncryptForm';
 import { VaultLockPrompt } from '../vault/VaultLockPrompt';
@@ -1343,10 +1343,6 @@ function SetPill({
 // ---------------------------------------------------------------------------
 // Body states
 // ---------------------------------------------------------------------------
-
-// Fixed-length mask for secret previews — independent of the real value's
-// length so the row leaks nothing.
-const SECRET_PREVIEW = '••••••••••';
 
 interface VariableListProps {
   variables: Variable[];

@@ -11,6 +11,10 @@ import type { Variable } from '../../lib/api';
 export const VARIABLE_ROW_GRID =
   'grid grid-cols-[minmax(0,1.6fr)_4rem_minmax(0,0.8fr)_minmax(0,1.2fr)_3.25rem] items-center gap-2';
 
+// Fixed-length mask for secret previews — independent of the real value's
+// length so the row leaks nothing.
+export const SECRET_PREVIEW = '••••••••••';
+
 export interface VariableRowProps {
   variable: Variable;
   selected: boolean;
