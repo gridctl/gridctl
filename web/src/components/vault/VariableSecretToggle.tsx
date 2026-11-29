@@ -8,15 +8,18 @@ export function VariableSecretToggle({
   isSecret,
   onChange,
   className,
+  label = 'Variable visibility',
 }: {
   isSecret: boolean;
   onChange: (next: boolean) => void;
   className?: string;
+  // Names the group when more than one toggle is on screen, such as a row key.
+  label?: string;
 }) {
   return (
     <div
       role="group"
-      aria-label="Variable visibility"
+      aria-label={label}
       className={cn(
         'inline-flex items-center rounded-md border border-border/40 bg-background/60 p-px',
         className,
@@ -24,6 +27,7 @@ export function VariableSecretToggle({
     >
       <button
         type="button"
+        aria-pressed={isSecret}
         onClick={() => onChange(true)}
         className={cn(
           'inline-flex items-center gap-1 rounded px-2 py-1 text-3xs font-medium transition-colors',
@@ -37,6 +41,7 @@ export function VariableSecretToggle({
       </button>
       <button
         type="button"
+        aria-pressed={!isSecret}
         onClick={() => onChange(false)}
         className={cn(
           'inline-flex items-center gap-1 rounded px-2 py-1 text-3xs font-medium transition-colors',

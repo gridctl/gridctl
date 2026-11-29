@@ -168,6 +168,7 @@ describe('VariablesPopover', () => {
     it('shows a secret-value hint by default (string + Secret)', async () => {
       await openCreateForm();
       expect(screen.getByPlaceholderText('secret value')).toBeInTheDocument();
+      expect(screen.getByRole('button', { name: 'Secret' })).toHaveAttribute('aria-pressed', 'true');
     });
 
     it('drops the word "secret" when Plaintext is selected', async () => {

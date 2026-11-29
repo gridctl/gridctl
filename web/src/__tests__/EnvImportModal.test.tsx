@@ -3,6 +3,7 @@ import { render, screen, fireEvent, waitFor, within, act } from '@testing-librar
 import { MemoryRouter } from 'react-router';
 import '@testing-library/jest-dom';
 import { EnvImportModal } from '../components/vault/EnvImportModal';
+import { SECRET_PREVIEW } from '../components/vault/VariableRow';
 import { NavigationGuardDialog } from '../components/shell/NavigationGuardDialog';
 import { useNavigationGuardStore } from '../stores/useNavigationGuardStore';
 import type { ImportVariableInput, Variable } from '../lib/api';
@@ -289,5 +290,233 @@ describe('EnvImportModal — discard confirm', () => {
     const dirty = new Event('beforeunload', { cancelable: true });
     window.dispatchEvent(dirty);
     expect(dirty.defaultPrevented).toBe(true);
+  });
+});
+
+function renderImport(initialText: string, existingVariables: Variable[] = []) {
+  const onClose = vi.fn();
+  const onImport = vi
+    .fn<(vars: ImportVariableInput[]) => Promise<{ imported: number }>>()
+    .mockResolvedValue({ imported: 1 });
+  render(
+    <EnvImportModal
+      onClose={onClose}
+      onImport={onImport}
+      existingVariables={existingVariables}
+      sets={[]}
+      initialText={initialText}
+    />,
+  );
+  return { onClose, onImport };
+}
+
+function rowFor(key: string): HTMLElement {
+  const row = screen.getByText(key).closest('tr');
+  if (!row) throw new Error(`no row for ${key}`);
+  return row;
+}
+
+function visibility(key: string) {
+  return within(within(rowFor(key)).getByRole('group', { name: `Visibility for ${key}` }));
+}
+
+const secretButton = (key: string) =>
+  visibility(key).getByRole('button', { name: 'Secret' });
+const plaintextButton = (key: string) =>
+  visibility(key).getByRole('button', { name: 'Plaintext' });
+
+describe('EnvImportModal — row visibility', () => {
+  it('starts unmarked rows secret and sends a per-row plaintext choice', async () => {
+    const { onImport } = renderImport('LOG_LEVEL=info\nAPI_KEY=sk_live_abc');
+
+    for (const key of ['LOG_LEVEL', 'API_KEY']) {
+      expect(within(rowFor(key)).getByRole('group', { name: `Visibility for ${key}` })).toBeInTheDocument();
+      expect(secretButton(key)).toHaveAttribute('aria-pressed', 'true');
+      expect(plaintextButton(key)).toHaveAttribute('aria-pressed', 'false');
+    }
+
+    fireEvent.click(plaintextButton('LOG_LEVEL'));
+    expect(plaintextButton('LOG_LEVEL')).toHaveAttribute('aria-pressed', 'true');
+    expect(secretButton('LOG_LEVEL')).toHaveAttribute('aria-pressed', 'false');
+    expect(secretButton('API_KEY')).toHaveAttribute('aria-pressed', 'true');
+    // Plaintext must not reveal the value in the preview.
+    expect(rowFor('LOG_LEVEL').querySelector('code')).toHaveTextContent(SECRET_PREVIEW);
+    expect(rowFor('LOG_LEVEL').textContent).not.toContain('info');
+
+    fireEvent.click(screen.getByRole('button', { name: 'Import 2' }));
+    await waitFor(() => expect(onImport).toHaveBeenCalledTimes(1));
+    expect(onImport.mock.calls[0][0]).toEqual([
+      expect.objectContaining({ key: 'LOG_LEVEL', isSecret: false }),
+      expect.objectContaining({ key: 'API_KEY', isSecret: true }),
+    ]);
+  });
+
+  it('sets every parsed row from the bulk controls and counts non-skipped rows', async () => {
+    const { onImport } = renderImport('LOG_LEVEL=info\nAPI_KEY=sk_live_abc');
+    const bulk = screen.getByRole('group', { name: 'Set visibility for all rows' });
+    const allSecret = within(bulk).getByRole('button', { name: 'All secret' });
+    const allPlaintext = within(bulk).getByRole('button', { name: 'All plaintext' });
+    expect(allSecret).toBeEnabled();
+    expect(allPlaintext).toBeEnabled();
+    expect(allSecret.textContent).not.toMatch(/^import/i);
+    expect(allPlaintext.textContent).not.toMatch(/^import/i);
+
+    fireEvent.click(allPlaintext);
+    expect(plaintextButton('LOG_LEVEL')).toHaveAttribute('aria-pressed', 'true');
+    expect(plaintextButton('API_KEY')).toHaveAttribute('aria-pressed', 'true');
+    expect(screen.getByText('0 secret · 2 plaintext')).toBeInTheDocument();
+
+    fireEvent.click(secretButton('API_KEY'));
+    expect(secretButton('API_KEY')).toHaveAttribute('aria-pressed', 'true');
+    expect(plaintextButton('LOG_LEVEL')).toHaveAttribute('aria-pressed', 'true');
+    expect(screen.getByText('1 secret · 1 plaintext')).toBeInTheDocument();
+    expect(allSecret).toBeEnabled();
+    expect(allPlaintext).toBeEnabled();
+
+    fireEvent.click(screen.getByRole('button', { name: 'Import 2' }));
+    await waitFor(() => expect(onImport).toHaveBeenCalledTimes(1));
+    const submitted = onImport.mock.calls[0][0];
+    expect(submitted.find((v) => v.key === 'LOG_LEVEL')?.isSecret).toBe(false);
+    expect(submitted.find((v) => v.key === 'API_KEY')?.isSecret).toBe(true);
+  });
+
+  it('lets All secret win after All plaintext', async () => {
+    const { onImport } = renderImport('LOG_LEVEL=info\nAPI_KEY=sk_live_abc');
+    const bulk = screen.getByRole('group', { name: 'Set visibility for all rows' });
+    fireEvent.click(within(bulk).getByRole('button', { name: 'All plaintext' }));
+    fireEvent.click(within(bulk).getByRole('button', { name: 'All secret' }));
+    expect(secretButton('LOG_LEVEL')).toHaveAttribute('aria-pressed', 'true');
+    expect(secretButton('API_KEY')).toHaveAttribute('aria-pressed', 'true');
+    expect(screen.getByText('2 secret · 0 plaintext')).toBeInTheDocument();
+
+    fireEvent.click(screen.getByRole('button', { name: 'Import 2' }));
+    await waitFor(() => expect(onImport).toHaveBeenCalledTimes(1));
+    expect(onImport.mock.calls[0][0].every((v) => v.isSecret)).toBe(true);
+  });
+
+  it('omits skipped rows from the visibility count but still sets them', () => {
+    renderImport('LOG_LEVEL=info\nAPI_KEY=sk_live_abc', [
+      { key: 'LOG_LEVEL', type: 'string', is_secret: true },
+    ]);
+    expect(screen.getByText('1 secret · 0 plaintext')).toBeInTheDocument();
+    fireEvent.click(screen.getByRole('button', { name: 'All plaintext' }));
+    expect(plaintextButton('LOG_LEVEL')).toHaveAttribute('aria-pressed', 'true');
+    expect(plaintextButton('API_KEY')).toHaveAttribute('aria-pressed', 'true');
+    expect(screen.getByText('0 secret · 1 plaintext')).toBeInTheDocument();
+  });
+
+  it('hides the bulk controls when the preview has no rows', () => {
+    renderImport('');
+    expect(screen.queryByRole('group', { name: 'Set visibility for all rows' })).toBeNull();
+    expect(screen.queryByRole('button', { name: 'All secret' })).toBeNull();
+  });
+});
+
+describe('EnvImportModal — source visibility markers', () => {
+  it('starts a # @public row as plaintext and an unmarked row as secret', () => {
+    renderImport('# @public\nREGION=us-east-1\n\nTOKEN=abc');
+    expect(plaintextButton('REGION')).toHaveAttribute('aria-pressed', 'true');
+    expect(secretButton('REGION')).toHaveAttribute('aria-pressed', 'false');
+    expect(secretButton('TOKEN')).toHaveAttribute('aria-pressed', 'true');
+    expect(plaintextButton('TOKEN')).toHaveAttribute('aria-pressed', 'false');
+    expect(screen.getByText('1 secret · 1 plaintext')).toBeInTheDocument();
+  });
+
+  it('starts a JSON row with is_secret false as plaintext', () => {
+    renderImport(
+      JSON.stringify({
+        variables: [
+          { key: 'REGION', value: 'us-east-1', is_secret: false },
+          { key: 'TOKEN', value: 'abc' },
+        ],
+      }),
+    );
+    expect(plaintextButton('REGION')).toHaveAttribute('aria-pressed', 'true');
+    expect(secretButton('TOKEN')).toHaveAttribute('aria-pressed', 'true');
+  });
+});
+
+describe('EnvImportModal — visibility survives a re-parse', () => {
+  it('keeps a per-row choice and defaults a newly appended row to secret', () => {
+    renderImport('LOG_LEVEL=info\nAPI_KEY=sk_live_abc');
+    fireEvent.click(plaintextButton('LOG_LEVEL'));
+    fireEvent.change(screen.getByRole('textbox', { name: 'Environment file content' }), {
+      target: { value: 'LOG_LEVEL=info\nAPI_KEY=sk_live_abc\nNEW=1' },
+    });
+    expect(plaintextButton('LOG_LEVEL')).toHaveAttribute('aria-pressed', 'true');
+    expect(secretButton('API_KEY')).toHaveAttribute('aria-pressed', 'true');
+    expect(secretButton('NEW')).toHaveAttribute('aria-pressed', 'true');
+  });
+
+  it('does not apply a bulk choice to a row added afterward', () => {
+    renderImport('LOG_LEVEL=info');
+    fireEvent.click(screen.getByRole('button', { name: 'All plaintext' }));
+    fireEvent.change(screen.getByRole('textbox', { name: 'Environment file content' }), {
+      target: { value: 'LOG_LEVEL=info\nNEW=1' },
+    });
+    expect(plaintextButton('LOG_LEVEL')).toHaveAttribute('aria-pressed', 'true');
+    expect(secretButton('NEW')).toHaveAttribute('aria-pressed', 'true');
+  });
+});
+
+describe('EnvImportModal — file picker', () => {
+  it('is a native enabled button that opens the hidden file input', () => {
+    renderImport('');
+    const picker = screen.getByRole('button', { name: /pick a file/i });
+    expect(picker.tagName).toBe('BUTTON');
+    expect(picker).toBeEnabled();
+    expect(picker.tabIndex).toBeGreaterThanOrEqual(0);
+    expect(picker.className).not.toMatch(/outline-none|focus-visible:ring-/);
+    picker.focus();
+    expect(document.activeElement).toBe(picker);
+
+    const input = document.querySelector('input[type="file"]') as HTMLInputElement;
+    expect(input).not.toBeNull();
+    expect(input.closest('label')).toBeNull();
+    expect(input).toHaveAttribute('accept', '.env,.json,text/plain,application/json');
+    expect(input).toHaveAttribute('tabindex', '-1');
+    expect(input).toHaveAttribute('aria-hidden', 'true');
+    expect(input).toHaveClass('hidden');
+
+    const click = vi.spyOn(HTMLInputElement.prototype, 'click').mockImplementation(() => {});
+    fireEvent.click(picker);
+    expect(click).toHaveBeenCalledTimes(1);
+    click.mockRestore();
+  });
+
+  it('loads a picked file into the preview', async () => {
+    renderImport('');
+    const input = document.querySelector('input[type="file"]') as HTMLInputElement;
+    const file = { name: 'app.env', type: '', text: () => Promise.resolve('FOO=bar') };
+    await act(async () => {
+      fireEvent.change(input, { target: { files: [file] } });
+    });
+    expect(await screen.findByText('FOO')).toBeInTheDocument();
+    expect(secretButton('FOO')).toHaveAttribute('aria-pressed', 'true');
+  });
+});
+
+describe('EnvImportModal — fixed mask', () => {
+  it('masks every non-empty unrevealed value with the shared constant', () => {
+    renderImport(`PIN=123\nLONG=${'x'.repeat(40)}\nEMPTY=`);
+    const pin = rowFor('PIN').querySelector('code');
+    const long = rowFor('LONG').querySelector('code');
+    const empty = rowFor('EMPTY').querySelector('code');
+    expect(pin?.textContent).toBe(SECRET_PREVIEW);
+    expect(long?.textContent).toBe(SECRET_PREVIEW);
+    expect(pin?.textContent).toBe(long?.textContent);
+    expect(pin?.textContent).not.toBe('•••');
+    expect(long?.textContent).not.toBe('•••');
+    expect(empty?.textContent).toBe('');
+    expect(within(rowFor('EMPTY')).queryByRole('button', { name: /reveal value/i })).toBeNull();
+    expect(within(rowFor('PIN')).getByRole('button', { name: 'Reveal value' })).toBeInTheDocument();
+  });
+
+  it('reveals the real value and hides it again', () => {
+    renderImport('PIN=123');
+    fireEvent.click(within(rowFor('PIN')).getByRole('button', { name: 'Reveal value' }));
+    expect(rowFor('PIN').querySelector('code')).toHaveTextContent('123');
+    fireEvent.click(within(rowFor('PIN')).getByRole('button', { name: 'Hide value' }));
+    expect(rowFor('PIN').querySelector('code')).toHaveTextContent(SECRET_PREVIEW);
   });
 });

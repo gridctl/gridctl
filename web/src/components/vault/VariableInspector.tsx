@@ -30,6 +30,7 @@ import { ConsumerList } from './ConsumerList';
 import { formatStampOrUnknown } from '../../lib/time';
 import { isNavigable } from './consumerHelpers';
 import { SecretGenerator } from './SecretGenerator';
+import { SECRET_PREVIEW } from './VariableRow';
 import { VariableSecretToggle } from './VariableSecretToggle';
 import { VariableTypeBadge } from './VariableTypeBadge';
 import { VariableTypeSelector } from './VariableTypeSelector';
@@ -41,10 +42,6 @@ import type {
   Variable,
   VariableType,
 } from '../../lib/api';
-
-// Fixed-length mask for unrevealed secrets — deliberately independent of the
-// real value's length so the mask leaks nothing.
-const SECRET_MASK = '••••••••••';
 
 // Sentinel option value for "remove from set" in the move select. Not a real
 // set name (mirrors the workspace's __all__/__none__ URL sentinels).
@@ -563,7 +560,7 @@ export function VariableInspector({
                     variable.is_secret ? 'Value hidden' : 'Value loading'
                   }
                 >
-                  {variable.is_secret ? SECRET_MASK : '•••'}
+                  {variable.is_secret ? SECRET_PREVIEW : '•••'}
                 </div>
               )}
               <div className="flex items-center flex-wrap gap-1.5">
