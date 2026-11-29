@@ -573,6 +573,7 @@ func (s *Server) Handler() http.Handler {
 	mux.HandleFunc("POST /api/clients/{slug}/link", s.handleLinkClient)
 	mux.HandleFunc("DELETE /api/clients/{slug}/link", s.handleUnlinkClient)
 	mux.HandleFunc("POST /api/clients/{slug}/link/preview", s.handleLinkPreview)
+	mux.HandleFunc("POST /api/clients/{slug}/unlink/preview", s.handleUnlinkPreview)
 	mux.HandleFunc("/api/clients", s.handleClients)
 	mux.HandleFunc("/api/reload", s.handleReload)
 	mux.HandleFunc("/health", s.handleHealth)

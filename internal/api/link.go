@@ -354,7 +354,110 @@ func (s *Server) handleLinkPreview(w http.ResponseWriter, r *http.Request) {
 	})
 }
 
-// resolveLinkRequest applies the guards shared by the three link handlers:
+// unlinkPreviewResponse is the dry-run payload for removing a link. Nothing
+// is written: not the client config, not the stack file, not the project
+// lockfile, and no backup.
+type unlinkPreviewResponse struct {
+	Client      string `json:"client"`
+	ServerName  string `json:"serverName"`
+	Detected    bool   `json:"detected"`
+	ConfigPath  string `json:"configPath,omitempty"`
+	Declared    bool   `json:"declared"`
+	Action      string `json:"action"`
+	Detail      string `json:"detail,omitempty"`
+	Remediation string `json:"remediation,omitempty"`
+	Before      string `json:"before,omitempty"`
+	After       string `json:"after,omitempty"`
+	StackDiff   string `json:"stackDiff,omitempty"`
+}
+
+// actionNotDetected is the preview action when the client is not installed.
+// The real unlink may still drop a record; the preview does not, and does
+// not claim one exists.
+const actionNotDetected = "not-detected"
+
+// handleUnlinkPreview reports what unlinking would change without writing
+// the client config, the stack file, the project lockfile, or a backup.
+//
+// POST /api/clients/{slug}/unlink/preview
+func (s *Server) handleUnlinkPreview(w http.ResponseWriter, r *http.Request) {
+	prov, entry, _, ok := s.resolveLinkRequest(w, r)
+	if !ok {
+		return
+	}
+
+	original, err := os.ReadFile(s.stackFile)
+	if err != nil {
+		writeJSONError(w, "Failed to read stack file: "+err.Error(), http.StatusInternalServerError)
+		return
+	}
+
+	// The declared entry fixes the server name, matching handleUnlinkClient
+	// so a group link previews gridctl-<group> rather than the default.
+	if declared, found := declaredEntryFromBytes(original, entry.Client); found {
+		entry = declared
+	}
+	serverName := entry.EffectiveName()
+
+	updated, patchErr := stackedit.RemoveLinkEntry(original, entry.Client)
+	notDeclared := errors.Is(patchErr, stackedit.ErrNoLinkBlock) || errors.Is(patchErr, stackedit.ErrEntryNotDeclared)
+	if patchErr != nil && !notDeclared {
+		writeJSONError(w, "Failed to update stack: "+patchErr.Error(), http.StatusInternalServerError)
+		return
+	}
+
+	resp := unlinkPreviewResponse{
+		Client:     entry.Client,
+		ServerName: serverName,
+		Declared:   !notDeclared,
+	}
+	if !notDeclared {
+		resp.StackDiff = unifiedDiff(string(original), string(updated), 3)
+	}
+
+	configPath, found := prov.Detect()
+	if !found {
+		resp.Action = actionNotDetected
+		writeJSON(w, resp)
+		return
+	}
+	resp.Detected = true
+	resp.ConfigPath = configPath
+
+	before, after, err := provisioner.DryRunUnlinkDiff(configPath, prov, serverName)
+	if err != nil {
+		writeJSONError(w, "Failed to compute config diff: "+err.Error(), http.StatusInternalServerError)
+		return
+	}
+
+	mgr, err := s.wiringMgr()
+	if err != nil {
+		writeJSONError(w, "Failed to open wiring records: "+err.Error(), http.StatusInternalServerError)
+		return
+	}
+	res, err := mgr.UnlinkClient(r.Context(), prov, configPath, serverName, false, true)
+	if err != nil {
+		writeJSONError(w, "Failed to preview unlink: "+err.Error(), http.StatusInternalServerError)
+		return
+	}
+
+	resp.Action = res.Action
+	resp.Detail = res.Detail
+	resp.Remediation = res.Remediation
+	if res.Action == wiring.ActionError {
+		resp.Detail = res.Error
+	}
+	resp.Before = before
+	// Anything other than would-remove leaves the config untouched.
+	if res.Action == wiring.ActionWouldRemove {
+		resp.After = after
+	} else {
+		resp.After = before
+	}
+	writeJSON(w, resp)
+}
+
+// resolveLinkRequest applies the guards shared by the link handlers:
 // provisioner registry present, stack file configured, known slug, and a
 // parseable optional body. Writes the error response itself when ok is
 // false. The parsed request rides back for options (Force) that live
