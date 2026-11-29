@@ -1295,7 +1295,7 @@ describe('LibraryWorkspace', () => {
         target: { value: 'incident' },
       });
       const bar = await screen.findByRole('region', { name: 'Bulk actions' });
-      expect(bar).toHaveTextContent('2 not shown by the current filter');
+      expect(bar).toHaveTextContent('3 selected, 2 not shown by the current filter');
     });
 
     it('lists every selected skill in the disable and delete confirms', async () => {
@@ -1442,6 +1442,22 @@ describe('LibraryWorkspace', () => {
       expect(screen.getByRole('textbox', { name: 'Search skills' })).toHaveFocus();
       (document.activeElement as HTMLElement).blur();
       fireEvent.keyDown(document.body, { key: 'n' });
+      expect(screen.getByTestId('skill-editor')).toBeInTheDocument();
+    });
+
+    it('does not handle list keys while the skill editor is open', () => {
+      let currentSearch = '';
+      renderAt('/library?group=none', (search) => { currentSearch = search; });
+      fireEvent.keyDown(document.body, { key: 'n' });
+      expect(screen.getByTestId('skill-editor')).toBeInTheDocument();
+      // The editor stub is not aria-modal. These keys stay inert only because
+      // the Skills hook is disabled while the editor is open.
+      expect(fireEvent.keyDown(document.body, { key: 'j' })).toBe(true);
+      expect(fireEvent.keyDown(document.body, { key: 'k' })).toBe(true);
+      expect(fireEvent.keyDown(document.body, { key: '/' })).toBe(true);
+      expect(fireEvent.keyDown(document.body, { key: 'n' })).toBe(true);
+      expect(currentSearch).not.toContain('selected=');
+      expect(screen.getByRole('textbox', { name: 'Search skills' })).not.toHaveFocus();
       expect(screen.getByTestId('skill-editor')).toBeInTheDocument();
     });
 

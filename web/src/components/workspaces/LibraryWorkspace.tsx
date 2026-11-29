@@ -1592,7 +1592,7 @@ function BulkActionBar({ count, allSelected, onSelectAll, onEnable, onDisable, o
       <span aria-live="polite" className="text-xs font-medium text-text-secondary">
         {count} selected
         {hiddenCount > 0 && (
-          <span className="font-normal"> {hiddenCount} not shown by the current filter</span>
+          <span className="font-normal">, {hiddenCount} not shown by the current filter</span>
         )}
       </span>
       {!allSelected && (
