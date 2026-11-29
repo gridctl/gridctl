@@ -4,7 +4,7 @@ import { render, screen, fireEvent, waitFor } from '@testing-library/react';
 import { SkillFileTree } from '../SkillFileTree';
 import { showToast } from '../../ui/Toast';
 import { sortSkillFiles } from '../../../lib/skillFiles';
-import { deleteSkillFile, fetchSkillFiles, writeSkillFile } from '../../../lib/api';
+import { deleteSkillFile, fetchSkillFile, fetchSkillFiles, writeSkillFile } from '../../../lib/api';
 import type { SkillFile } from '../../../types';
 
 vi.mock('../../ui/Toast', () => ({
@@ -15,6 +15,7 @@ vi.mock('../../ui/Toast', () => ({
 vi.mock('../../../lib/api', async () => ({
   ...(await vi.importActual<typeof import('../../../lib/api')>('../../../lib/api')),
   fetchSkillFiles: vi.fn(),
+  fetchSkillFile: vi.fn(),
   writeSkillFile: vi.fn(),
   deleteSkillFile: vi.fn(),
 }));
@@ -205,5 +206,86 @@ describe('SkillFileTree', () => {
 
     await waitFor(() => expect(screen.queryByRole('alert')).not.toBeInTheDocument());
     expect(fileNames()).toEqual(['alpha.sh', 'middle.sh', 'zebra.sh']);
+  });
+
+  it('previews a text file and closes it', async () => {
+    vi.mocked(fetchSkillFile).mockResolvedValue('hello from alpha');
+    render(<SkillFileTree skillName="docx" readOnly />);
+    fireEvent.click(await screen.findByRole('button', { name: 'alpha.sh' }));
+
+    const preview = await screen.findByRole('region', { name: 'Preview of scripts/alpha.sh' });
+    expect(preview).toHaveTextContent('hello from alpha');
+    expect(preview).toHaveTextContent('scripts/alpha.sh');
+    expect(fetchSkillFile).toHaveBeenCalledTimes(1);
+    expect(fetchSkillFile).toHaveBeenCalledWith('docx', 'scripts/alpha.sh');
+    expect(screen.getByRole('button', { name: 'alpha.sh' })).toHaveAttribute('aria-current', 'true');
+    expect(preview.querySelector('img')).toBeNull();
+
+    fireEvent.click(screen.getByRole('button', { name: 'Close preview' }));
+    expect(screen.queryByRole('region', { name: 'Preview of scripts/alpha.sh' })).not.toBeInTheDocument();
+  });
+
+  it('renders markup as text and creates no img element', async () => {
+    vi.mocked(fetchSkillFile).mockResolvedValue('<img src=x onerror=alert(1)>');
+    const { container } = render(<SkillFileTree skillName="docx" readOnly />);
+    fireEvent.click(await screen.findByRole('button', { name: 'alpha.sh' }));
+    expect(await screen.findByText('<img src=x onerror=alert(1)>')).toBeInTheDocument();
+    expect(container.querySelector('img')).toBeNull();
+  });
+
+  it('does not fetch a file that is too large or a denied type', async () => {
+    vi.mocked(fetchSkillFiles).mockResolvedValue([
+      { path: 'assets/diagram.png', size: 20, isDir: false },
+      { path: 'references/huge.md', size: 256 * 1024 + 1, isDir: false },
+    ]);
+    render(<SkillFileTree skillName="docx" readOnly />);
+    fireEvent.click(await screen.findByRole('button', { name: 'diagram.png' }));
+    expect(screen.getByRole('region', { name: 'Preview of assets/diagram.png' })).toHaveTextContent(
+      'No preview for this file type.',
+    );
+    fireEvent.click(screen.getByRole('button', { name: 'huge.md' }));
+    expect(screen.getByRole('region', { name: 'Preview of references/huge.md' })).toHaveTextContent(
+      /Too large to preview/,
+    );
+    expect(fetchSkillFile).not.toHaveBeenCalled();
+  });
+
+  it('shows a binary file and an empty file without rendering their bytes', async () => {
+    vi.mocked(fetchSkillFile).mockResolvedValueOnce('a\u0000b').mockResolvedValueOnce('');
+    render(<SkillFileTree skillName="docx" readOnly />);
+    fireEvent.click(await screen.findByRole('button', { name: 'alpha.sh' }));
+    expect(await screen.findByText('Binary file, no preview.')).toBeInTheDocument();
+    fireEvent.click(screen.getByRole('button', { name: 'middle.sh' }));
+    expect(await screen.findByText('Empty file.')).toBeInTheDocument();
+  });
+
+  it('shows a failed preview and retries the fetch', async () => {
+    vi.mocked(fetchSkillFile).mockRejectedValueOnce(new Error('offline')).mockResolvedValueOnce('recovered');
+    render(<SkillFileTree skillName="docx" readOnly />);
+    fireEvent.click(await screen.findByRole('button', { name: 'alpha.sh' }));
+    expect(await screen.findByText(/Preview failed: offline/)).toBeInTheDocument();
+    fireEvent.click(screen.getByRole('button', { name: 'Retry' }));
+    expect(await screen.findByText('recovered')).toBeInTheDocument();
+    expect(fetchSkillFile).toHaveBeenCalledTimes(2);
+  });
+
+  it('keeps only the later file when the first response arrives late', async () => {
+    let resolveFirst: (value: string) => void = () => {};
+    vi.mocked(fetchSkillFile).mockImplementation((_name, path) => {
+      if (path === 'scripts/alpha.sh') {
+        return new Promise((resolve) => {
+          resolveFirst = resolve;
+        });
+      }
+      return Promise.resolve('from middle');
+    });
+    render(<SkillFileTree skillName="docx" readOnly />);
+    fireEvent.click(await screen.findByRole('button', { name: 'alpha.sh' }));
+    fireEvent.click(screen.getByRole('button', { name: 'middle.sh' }));
+    expect(await screen.findByText('from middle')).toBeInTheDocument();
+    resolveFirst('from alpha');
+    await Promise.resolve();
+    expect(screen.queryByText('from alpha')).not.toBeInTheDocument();
+    expect(screen.getByRole('region', { name: 'Preview of scripts/middle.sh' })).toBeInTheDocument();
   });
 });

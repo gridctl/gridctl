@@ -1292,8 +1292,11 @@ export async function fetchSkillFiles(skillName: string): Promise<SkillFile[]> {
 }
 
 export async function fetchSkillFile(skillName: string, filePath: string): Promise<string> {
+  // Encode each segment so a name with a space, #, or ? still resolves, and
+  // keep the slashes so the route sees the same relative path.
+  const encodedPath = filePath.split('/').map(encodeURIComponent).join('/');
   const response = await fetch(
-    `${API_BASE}/api/registry/skills/${encodeURIComponent(skillName)}/files/${filePath}`,
+    `${API_BASE}/api/registry/skills/${encodeURIComponent(skillName)}/files/${encodedPath}`,
     { headers: buildHeaders() }
   );
   if (response.status === 401) throw new AuthError('Authentication required');

@@ -17,6 +17,13 @@ export const FILE_SORTS: { key: FileSort; label: string }[] = [
 
 const baseName = (path: string) => path.split('/').pop() ?? path;
 
+/** Compact size for a file row or preview header. Matches the tree's previous labels. */
+export function formatFileSize(bytes: number): string {
+  if (bytes < 1024) return `${bytes}B`;
+  if (bytes < 1024 * 1024) return `${(bytes / 1024).toFixed(1)}K`;
+  return `${(bytes / (1024 * 1024)).toFixed(1)}M`;
+}
+
 /** Sort a copy of the file list; never mutates the fetched array. */
 export function sortSkillFiles(files: SkillFile[], sort: FileSort): SkillFile[] {
   const byPath = (a: SkillFile, b: SkillFile) => a.path.localeCompare(b.path);

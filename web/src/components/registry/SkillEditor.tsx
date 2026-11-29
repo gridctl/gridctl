@@ -443,6 +443,7 @@ export function SkillEditor({
   const [forkName, setForkName] = useState('');
   const [reconciling, setReconciling] = useState(false);
   const [showFiles, setShowFiles] = useState(false);
+  const [filePreviewOpen, setFilePreviewOpen] = useState(false);
 
   // Editor state
   const [name, setName] = useState('');
@@ -1195,13 +1196,15 @@ export function SkillEditor({
               {showFiles ? <ChevronDown size={12} /> : <ChevronRight size={12} />}
             </button>
             {showFiles && (
-              <div className="max-h-[22vh] overflow-y-auto scrollbar-dark border-t border-border/20">
-                <SkillFileTree
-                  skillName={skill.name}
-                  onSelectFile={(path) => {
-                    showToast('success', `Selected: ${path}`);
-                  }}
-                />
+              <div
+                className={cn(
+                  'overflow-y-auto scrollbar-dark border-t border-border/20',
+                  // A preview needs more than the collapsed tree cap, or the
+                  // text sits under the fold of a 22vh box.
+                  filePreviewOpen ? 'max-h-[55vh]' : 'max-h-[22vh]',
+                )}
+              >
+                <SkillFileTree skillName={skill.name} onPreviewOpenChange={setFilePreviewOpen} />
               </div>
             )}
           </div>

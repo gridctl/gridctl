@@ -1,4 +1,4 @@
-import { useState, useEffect } from 'react';
+import { useState, useEffect, useMemo } from 'react';
 import {
   File,
   FolderOpen,
@@ -10,22 +10,24 @@ import {
 } from 'lucide-react';
 import { cn } from '../../lib/cn';
 import { fetchSkillFiles, writeSkillFile, deleteSkillFile } from '../../lib/api';
-import { FILE_SORTS, groupFilesByDir, type FileSort } from '../../lib/skillFiles';
+import { FILE_SORTS, formatFileSize, groupFilesByDir, type FileSort } from '../../lib/skillFiles';
 import { showToast } from '../ui/Toast';
 import { ConfirmDialog } from '../ui/ConfirmDialog';
 import { FailureBanner } from '../ui/EmptyState';
 import type { SkillFile } from '../../types';
 import { describeError, isCancellation } from '../../lib/describeError';
+import { SkillFilePreview } from './SkillFilePreview';
 
 interface SkillFileTreeProps {
   skillName: string;
-  onSelectFile?: (path: string, content: string) => void;
   /** Hide the write affordances (add file, delete file) for read-only surfaces
    *  like the Library inspector. Defaults to false (full editor behavior). */
   readOnly?: boolean;
+  /** Lets the editor raise its height cap while a preview is open. */
+  onPreviewOpenChange?: (open: boolean) => void;
 }
 
-export function SkillFileTree({ skillName, onSelectFile, readOnly = false }: SkillFileTreeProps) {
+export function SkillFileTree({ skillName, readOnly = false, onPreviewOpenChange }: SkillFileTreeProps) {
   const [files, setFiles] = useState<SkillFile[]>([]);
   const [sort, setSort] = useState<FileSort>('name');
   const [loading, setLoading] = useState(!!skillName);
@@ -35,6 +37,7 @@ export function SkillFileTree({ skillName, onSelectFile, readOnly = false }: Ski
   const [pendingDelete, setPendingDelete] = useState<string | null>(null);
   const [loadError, setLoadError] = useState<string | null>(null);
   const [attempt, setAttempt] = useState(0);
+  const [selectedPath, setSelectedPath] = useState<string | null>(null);
 
   // Flag loading when the skill changes (state adjustment during render, so
   // the spinner commits together with the switch).
@@ -44,6 +47,7 @@ export function SkillFileTree({ skillName, onSelectFile, readOnly = false }: Ski
     setLoading(!!skillName);
     setLoadError(null);
     setFiles([]);
+    setSelectedPath(null);
   }
 
   // Fetch files on mount and when skill changes
@@ -118,6 +122,16 @@ export function SkillFileTree({ skillName, onSelectFile, readOnly = false }: Ski
   };
 
   const grouped = groupFilesByDir(files, sort);
+  const selectedFile = useMemo(
+    () => (selectedPath ? files.find((file) => file.path === selectedPath) ?? null : null),
+    [files, selectedPath],
+  );
+  const previewOpen = selectedFile !== null;
+
+  useEffect(() => {
+    onPreviewOpenChange?.(previewOpen);
+    return () => onPreviewOpenChange?.(false);
+  }, [previewOpen, onPreviewOpenChange]);
 
   if (loading) {
     return <p className="text-3xs text-text-muted p-2">Loading files...</p>;
@@ -183,11 +197,18 @@ export function SkillFileTree({ skillName, onSelectFile, readOnly = false }: Ski
                   {dirFiles.map((file) => (
                     <div
                       key={file.path}
-                      className="flex items-center gap-1.5 px-1 py-0.5 rounded hover:bg-surface-highlight/50 group"
+                      className={cn(
+                        'flex items-center gap-1.5 px-1 py-0.5 rounded hover:bg-surface-highlight/50 group',
+                        selectedPath === file.path && 'bg-primary/10',
+                      )}
                     >
                       <File size={9} className="text-text-muted flex-shrink-0" />
                       <button
-                        onClick={() => onSelectFile?.(file.path, '')}
+                        type="button"
+                        onClick={() =>
+                          setSelectedPath((current) => (current === file.path ? null : file.path))
+                        }
+                        aria-current={selectedPath === file.path ? 'true' : undefined}
                         className="text-3xs font-mono text-text-secondary hover:text-primary flex-1 text-left truncate transition-colors"
                       >
                         {file.path.split('/').pop()}
@@ -213,6 +234,13 @@ export function SkillFileTree({ skillName, onSelectFile, readOnly = false }: Ski
             </div>
           ))}
         </div>
+      )}
+      {selectedFile && (
+        <SkillFilePreview
+          skillName={skillName}
+          file={selectedFile}
+          onClose={() => setSelectedPath(null)}
+        />
       )}
       {!readOnly && (
         <ConfirmDialog
@@ -266,8 +294,4 @@ function FileSortControl({ sort, onChange }: { sort: FileSort; onChange: (s: Fil
   );
 }
 
-function formatFileSize(bytes: number): string {
-  if (bytes < 1024) return `${bytes}B`;
-  if (bytes < 1024 * 1024) return `${(bytes / 1024).toFixed(1)}K`;
-  return `${(bytes / (1024 * 1024)).toFixed(1)}M`;
-}
+
