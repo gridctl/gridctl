@@ -491,7 +491,7 @@ describe('VaultWorkspace — inspector selection', () => {
     const before = within(list).getAllByRole('option');
     expect(before.filter((option) => option.tabIndex === 0)).toEqual([before[0]]);
     expect(before[0]).toHaveAccessibleName(/POSTGRES_URL/i);
-    const usedBy = within(list).getByText('used by', { hidden: true });
+    const usedBy = within(list).getByText('used by');
     expect(usedBy).toHaveClass('whitespace-nowrap');
     expect(usedBy.parentElement).toHaveClass('grid-cols-[minmax(0,1.6fr)_4rem_minmax(0,0.8fr)_minmax(0,1.2fr)_4.5rem]');
 
