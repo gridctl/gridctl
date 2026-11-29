@@ -1412,7 +1412,7 @@ describe('LibraryWorkspace', () => {
       useRegistryStore.setState({
         skills: [{
           ...SAMPLE_SKILLS[0],
-          governance: { findingsCount: 2, maxFindingSeverity: 'medium' },
+          governance: { findingsCount: 2, maxFindingSeverity: 'warn' },
         }],
       });
       let location = '';
