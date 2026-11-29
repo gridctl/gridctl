@@ -472,6 +472,7 @@ web/src/components/
 ├── canvas/           CanvasBase                                              ← shared React Flow scaffolding
 ├── graph/            Stack Canvas + custom node types
 ├── stack/            Stack toolbar, table view, and Access Lens
+├── library/          Library segment frame (LibrarySegmentShell, LibraryInspector)
 ├── registry/         Library workspace (LibraryGrid, SkillEditor, …)
 ├── context/          Library Context segment (ContextWorkspace, GlobalContextEditor, ContextInspector)
 ├── palette/          CommandPalette (workspace-scoped via useCommandRegistry)
