@@ -1,6 +1,6 @@
 import { useCallback, useEffect, useId, useMemo, useState } from 'react';
 import { FileDiff } from 'lucide-react';
-import { InspectorHeader } from '../../inspector';
+import { LibraryInspector } from '../../library/LibraryInspector';
 import { Button } from '../../ui/Button';
 import { FailureBanner } from '../../ui/EmptyState';
 import { showToast } from '../../ui/Toast';
@@ -57,22 +57,28 @@ export function ProposalDetailPanel({ proposal, onClose, onChanged }: ProposalDe
 
   if (!proposal) {
     return (
-      <div className="h-full flex items-center justify-center text-xs text-text-muted p-6">
-        Select a proposal to review it.
-      </div>
+      <LibraryInspector
+        label="Proposal details"
+        emptyIcon={FileDiff}
+        emptyText="Select a proposal to review it."
+      />
     );
   }
 
   const shown = detail ?? proposal;
   return (
-    <div className="h-full flex flex-col min-h-0">
-      <InspectorHeader
-        title={`${shown.kind}/${escapeNonPrintable(shown.target)}`}
-        subtitle={`Proposal ${shown.id}`}
-        icon={FileDiff}
-        accent="secondary"
-        onClose={onClose}
-      />
+    <LibraryInspector
+      label="Proposal details"
+      emptyIcon={FileDiff}
+      emptyText="Select a proposal to review it."
+      header={{
+        title: `${shown.kind}/${escapeNonPrintable(shown.target)}`,
+        subtitle: `Proposal ${shown.id}`,
+        icon: FileDiff,
+        accent: 'secondary',
+        onClose,
+      }}
+    >
       <div className="flex-1 overflow-auto p-4 flex flex-col gap-4">
         {detailError && <FailureBanner message={detailError} onRetry={retry} className="mx-0 mt-0" />}
         <ProposalSummary proposal={shown} refreshed={detail !== null} failed={detailError !== null} />
@@ -103,7 +109,7 @@ export function ProposalDetailPanel({ proposal, onClose, onChanged }: ProposalDe
           onChanged={onChanged}
         />
       )}
-    </div>
+    </LibraryInspector>
   );
 }
 

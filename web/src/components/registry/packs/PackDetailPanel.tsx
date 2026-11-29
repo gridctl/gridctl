@@ -1,6 +1,6 @@
 import { useCallback, useEffect, useRef, useState } from 'react';
 import { useNavigate } from 'react-router';
-import { AlertTriangle, Package, RefreshCw, Trash2, Upload, X, GitBranch } from 'lucide-react';
+import { AlertTriangle, Package, RefreshCw, Trash2, Upload, GitBranch } from 'lucide-react';
 import { cn } from '../../../lib/cn';
 import { Button } from '../../ui/Button';
 import { IconButton } from '../../ui/IconButton';
@@ -19,6 +19,7 @@ import { PackApplyForceDialog } from './PackApplyForceDialog';
 import { PackRemoveDialog } from './PackRemoveDialog';
 import { PackUpdateDialog } from './PackUpdateDialog';
 import { describeError, isCancellation } from '../../../lib/describeError';
+import { LibraryInspector } from '../../library/LibraryInspector';
 
 interface PackDetailPanelProps {
   name: string | null;
@@ -153,17 +154,22 @@ export function PackDetailPanel({ name, onClose, onChanged }: PackDetailPanelPro
 
   if (!name) {
     return (
-      <div className="h-full flex flex-col items-center justify-center text-text-muted gap-2 p-6 text-center">
-        <Package size={24} className="text-text-muted" />
-        <span className="text-xs">Select a pack to inspect its resources.</span>
-      </div>
+      <LibraryInspector
+        label="Pack details"
+        emptyIcon={Package}
+        emptyText="Select a pack to inspect its resources."
+      />
     );
   }
 
   if (collisionMessage) {
     return (
-      <div className="h-full flex flex-col">
-        <PanelHeader name={name} onClose={onClose} />
+      <LibraryInspector
+        label="Pack details"
+        emptyIcon={Package}
+        emptyText="Select a pack to inspect its resources."
+        header={{ title: name, icon: Package, accent: 'secondary', onClose }}
+      >
         <div
           role="alert"
           className="m-4 rounded-xl border border-status-error/30 bg-status-error/10 p-4 text-xs text-text-primary space-y-2"
@@ -178,14 +184,17 @@ export function PackDetailPanel({ name, onClose, onChanged }: PackDetailPanelPro
             name.
           </p>
         </div>
-      </div>
+      </LibraryInspector>
     );
   }
 
   return (
-    <div className="h-full flex flex-col overflow-hidden">
-      <PanelHeader name={name} onClose={onClose} />
-
+    <LibraryInspector
+      label="Pack details"
+      emptyIcon={Package}
+      emptyText="Select a pack to inspect its resources."
+      header={{ title: name, icon: Package, accent: 'secondary', onClose }}
+    >
       {detail === null && loadError ? (
         <FailedState
           feature="Pack"
@@ -346,17 +355,7 @@ export function PackDetailPanel({ name, onClose, onChanged }: PackDetailPanelPro
           }}
         />
       )}
-    </div>
-  );
-}
-
-function PanelHeader({ name, onClose }: { name: string; onClose: () => void }) {
-  return (
-    <div className="flex items-center gap-2 px-4 py-2.5 border-b border-border/30 flex-shrink-0">
-      <Package size={14} className="text-text-muted" aria-hidden="true" />
-      <span className="text-sm font-medium text-text-primary truncate flex-1">{name}</span>
-      <IconButton icon={X} onClick={onClose} tooltip="Close" size="sm" variant="ghost" />
-    </div>
+    </LibraryInspector>
   );
 }
 

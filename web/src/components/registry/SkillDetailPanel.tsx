@@ -14,7 +14,7 @@ import { originLabel } from '../../lib/skillGovernance';
 import { formatLastUsed } from '../../lib/toolAudit';
 import { escapeNonPrintable } from '../../lib/nonPrintable';
 import { formatRelativeTime } from '../../lib/time';
-import { InspectorHeader, PaneAnchor } from '../inspector';
+import { LibraryInspector } from '../library/LibraryInspector';
 import { Tab, Tabs } from '../ui/Tabs';
 import { IconButton } from '../ui/IconButton';
 import { ZoomControls } from '../ui/ZoomControls';
@@ -172,9 +172,11 @@ export function SkillDetailPanel({
 
   if (!skill) {
     return (
-      <aside aria-label="Skill details" className="relative h-full flex flex-col bg-surface-elevated border-l border-border">
-        <SkillDetailEmpty />
-      </aside>
+      <LibraryInspector
+        label="Skill details"
+        emptyIcon={BookOpen}
+        emptyText="Select a skill to inspect its details, instructions, and files."
+      />
     );
   }
 
@@ -183,14 +185,16 @@ export function SkillDetailPanel({
 
 
   return (
-    <aside aria-label="Skill details" className="relative h-full flex flex-col bg-surface-elevated border-l border-border">
-      <PaneAnchor />
-      <InspectorHeader
-        title={skill.name}
-        icon={BookOpen}
-        accent="primary"
-        onClose={onClose}
-        subtitle={
+    <LibraryInspector
+      label="Skill details"
+      emptyIcon={BookOpen}
+      emptyText="Select a skill to inspect its details, instructions, and files."
+      header={{
+        title: skill.name,
+        icon: BookOpen,
+        accent: 'primary',
+        onClose,
+        subtitle: (
           <div className="flex items-center gap-1.5 flex-wrap mt-0.5">
             <StateBadge state={skill.state} />
             {source && (
@@ -235,8 +239,8 @@ export function SkillDetailPanel({
               </span>
             )}
           </div>
-        }
-        actions={
+        ),
+        actions: (
           <div className="flex items-center gap-0.5">
             <button
               type="button"
@@ -262,8 +266,9 @@ export function SkillDetailPanel({
               className="hover:text-status-error"
             />
           </div>
-        }
-      />
+        ),
+      }}
+    >
 
       <Tabs ariaLabel={`${skill.name} detail tabs`}>
         {TABS.map((tab) => (
@@ -359,7 +364,7 @@ export function SkillDetailPanel({
           onTookUpstream={() => { setShowCompare(false); onRefresh?.(); }}
         />
       )}
-    </aside>
+    </LibraryInspector>
   );
 }
 
@@ -773,20 +778,5 @@ function Section({ title, children }: { title: string; children: ReactNode }) {
       <h3 className="text-3xs uppercase tracking-[0.18em] text-text-muted">{title}</h3>
       {children}
     </section>
-  );
-}
-
-function SkillDetailEmpty() {
-  return (
-    <div className="h-full flex items-center justify-center px-6 text-center">
-      <div className="space-y-3">
-        <div className="mx-auto w-12 h-12 rounded-2xl bg-surface-highlight/40 border border-border/40 flex items-center justify-center">
-          <BookOpen size={20} className="text-text-muted" aria-hidden="true" />
-        </div>
-        <p className="text-xs text-text-muted leading-relaxed max-w-[220px]">
-          Select a skill to inspect its details, instructions, and files.
-        </p>
-      </div>
-    </div>
   );
 }

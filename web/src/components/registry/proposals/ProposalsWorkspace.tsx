@@ -1,15 +1,13 @@
-import { useCallback, useEffect, useId, useMemo, useState, createElement, type ReactNode } from 'react';
+import { useCallback, useEffect, useMemo, useState, createElement, type ReactNode } from 'react';
 import { useSearchParams } from 'react-router';
-import { Bot, Globe, List, Package, RefreshCw, Webhook } from 'lucide-react';
+import { Bot, FileDiff, Globe, List, Package, RefreshCw, Webhook } from 'lucide-react';
 import { cn } from '../../../lib/cn';
-import { WORKSPACE_LABELS } from '../../../types/workspace';
 import { IconButton } from '../../ui/IconButton';
-import { WorkspaceHeader } from '../../ui/WorkspaceHeader';
-import { useUIStore } from '../../../stores/useUIStore';
-import { FailedState, FailureBanner } from '../../ui/EmptyState';
-import { WorkspaceShell } from '../../layout/WorkspaceShell';
 import { useCommandRegistry } from '../../../hooks/useCommandRegistry';
-import { LibraryKindSwitch } from '../LibraryKindSwitch';
+import { useFuzzySearch } from '../../../hooks/useFuzzySearch';
+import { LibrarySegmentShell } from '../../library/LibrarySegmentShell';
+import { useInspectorEscape } from '../../library/useInspectorEscape';
+import { useSelectionDeepLink } from '../../library/useSelectionDeepLink';
 import type { RegistryKind } from '../../../lib/registryKind';
 import { fetchProposals } from '../../../lib/api';
 import { describeError, isCancellation } from '../../../lib/describeError';
@@ -31,9 +29,15 @@ interface ProposalsWorkspaceProps {
   onKindChange: (kind: RegistryKind) => void;
 }
 
+// Module-level so the Fuse index is not rebuilt on every render.
+const PROPOSAL_SEARCH_KEYS = [
+  { name: 'target', weight: 2 },
+  { name: 'id', weight: 2 },
+  { name: 'kind', weight: 1 },
+  { name: 'path', weight: 1 },
+];
+
 export function ProposalsWorkspace({ onKindChange }: ProposalsWorkspaceProps) {
-  const headingId = useId();
-  const compact = useUIStore((st) => st.compactMode.library);
   const [searchParams, setSearchParams] = useSearchParams();
   const [proposals, setProposals] = useState<Proposal[] | null>(null);
   const [skipped, setSkipped] = useState<ProposalSkipped[]>([]);
@@ -41,7 +45,17 @@ export function ProposalsWorkspace({ onKindChange }: ProposalsWorkspaceProps) {
   const [loadError, setLoadError] = useState<string | null>(null);
   const statusParam = searchParams.get('status');
   const status: ProposalStatusFilter = isProposalStatusFilter(statusParam) ? statusParam : 'pending';
+  const searchQuery = searchParams.get('q') ?? '';
   const selectedId = searchParams.get('selected');
+
+  const setSearchQuery = useCallback((value: string) => {
+    setSearchParams((prev) => {
+      const next = new URLSearchParams(prev);
+      if (value.trim()) next.set('q', value);
+      else next.delete('q');
+      return next;
+    }, { replace: true });
+  }, [setSearchParams]);
 
   const setStatus = useCallback((next: ProposalStatusFilter) => {
     setSearchParams((prev) => {
@@ -142,108 +156,107 @@ export function ProposalsWorkspace({ onKindChange }: ProposalsWorkspaceProps) {
     return () => unregisterCommands('library-proposals');
   }, [registerCommands, unregisterCommands, refresh, onKindChange]);
 
-  const sorted = useMemo(() => sortProposals(proposals ?? []), [proposals]);
+  // Search first, then the segment's own sort, then the status filter, so a
+  // query miss and a filter miss stay distinct. A query set wins the no-match copy.
+  const matched = useFuzzySearch(proposals ?? [], searchQuery, { keys: PROPOSAL_SEARCH_KEYS });
+  const sorted = useMemo(() => sortProposals(matched), [matched]);
   const visible = useMemo(() => filterProposals(sorted, status), [sorted, status]);
+
+  const clearSelected = useCallback(() => setSelectedId(null), [setSelectedId]);
+  useInspectorEscape(selectedId !== null, clearSelected);
+  useSelectionDeepLink({
+    selected: selectedId,
+    loaded: proposals !== null,
+    exists: selectedId !== null && (proposals ?? []).some((p) => p.id === selectedId),
+    kindLabel: 'Proposal',
+    onClear: clearSelected,
+  });
+
+  const retry = useCallback(() => {
+    setLoadError(null);
+    void refresh();
+  }, [refresh]);
   const pending = useMemo(() => countPending(proposals), [proposals]);
   const selected = useMemo(
-    () => (selectedId ? sorted.find((p) => p.id === selectedId) ?? null : null),
-    [selectedId, sorted],
+    () => (selectedId ? (proposals ?? []).find((p) => p.id === selectedId) ?? null : null),
+    [selectedId, proposals],
   );
 
+  const note = (skipped.length > 0 || truncated) ? (
+    <p role="note" className="text-2xs text-status-pending px-6 pt-4">
+      {skipped.length > 0 && `${skipped.length} proposal ${skipped.length === 1 ? 'file' : 'files'} could not be loaded (${[...new Set(skipped.map((s) => s.category))].join(', ')}). `}
+      {truncated && 'The list stopped at the file limit.'}
+    </p>
+  ) : null;
+
   return (
-    <div className="absolute inset-0 flex flex-col bg-background text-text-primary overflow-hidden">
-      <WorkspaceShell
-        workspace="library"
-        defaultRightPct={40}
-        minRightPx={340}
-        rightKey={selected?.id ?? null}
-        right={(
-          <ProposalDetailPanel
-            key={selected?.id ?? 'none'}
-            proposal={selected}
-            onClose={() => setSelectedId(null)}
-            onChanged={refresh}
-          />
-        )}
-      >
-        <section aria-labelledby={headingId} className="flex flex-col h-full overflow-hidden">
-          <WorkspaceHeader
-            title={WORKSPACE_LABELS.library}
-            headingId={headingId}
-            compact={compact}
-            switcher={(
-              <LibraryKindSwitch
-                kind="proposal"
-                onChange={onKindChange}
-                pendingProposals={proposals === null ? undefined : pending}
-              />
-            )}
-            summary={proposals === null ? undefined : (
-              <span className="font-mono">
-                {proposals.length} {proposals.length === 1 ? 'proposal' : 'proposals'}
-              </span>
-            )}
-            actions={<IconButton icon={RefreshCw} onClick={() => void refresh()} tooltip="Refresh" size="sm" variant="ghost" />}
-          />
-          <div className="px-6 py-2 flex items-center gap-1" role="group" aria-label="Proposal status filter">
-            {PROPOSAL_STATUS_FILTERS.map((opt) => (
-              <button
-                key={opt.key}
-                type="button"
-                onClick={() => setStatus(opt.key)}
-                aria-pressed={status === opt.key}
-                className={cn(
-                  'px-2 py-1 rounded-md text-2xs font-medium transition-colors border',
-                  status === opt.key
-                    ? 'bg-primary/10 text-primary border-primary/25'
-                    : 'text-text-muted hover:text-text-secondary hover:bg-surface-highlight border-transparent',
-                )}
-              >
-                {opt.label}
-              </button>
-            ))}
-          </div>
-          <div className="flex-1 overflow-auto px-6 pb-6 flex flex-col gap-2">
-            {proposals === null && loadError && (
-              <FailedState
-                feature="Proposals"
-                message={loadError}
-                onRetry={() => {
-                  setLoadError(null);
-                  void refresh();
-                }}
-                className="flex-1"
-              />
-            )}
-            {proposals !== null && loadError && (
-              <FailureBanner message={loadError} onRetry={() => void refresh()} className="mx-0 mt-0" />
-            )}
-            {proposals === null && !loadError && <p className="text-xs text-text-muted">Loading proposals…</p>}
-            {proposals !== null && proposals.length === 0 && (
-              <p className="text-xs text-text-muted">
-                No proposals. Stage one with <span className="font-mono">gridctl propose</span>.
-              </p>
-            )}
-            {proposals !== null && proposals.length > 0 && visible.length === 0 && (
-              <p className="text-xs text-text-muted">No {status} proposals.</p>
-            )}
-            {(skipped.length > 0 || truncated) && (
-              <p role="note" className="text-2xs text-status-pending">
-                {skipped.length > 0 && `${skipped.length} proposal ${skipped.length === 1 ? 'file' : 'files'} could not be loaded (${[...new Set(skipped.map((s) => s.category))].join(', ')}). `}
-                {truncated && 'The list stopped at the file limit.'}
-              </p>
-            )}
-            <ul className="flex flex-col gap-2" aria-label="Proposals">
-              {visible.map((p) => (
-                <li key={p.id}>
-                  <ProposalRow proposal={p} isActive={p.id === selectedId} onSelect={() => setSelectedId(p.id)} />
-                </li>
-              ))}
-            </ul>
-          </div>
-        </section>
-      </WorkspaceShell>
-    </div>
+    <LibrarySegmentShell
+      kind="proposal"
+      onKindChange={onKindChange}
+      pendingProposals={proposals === null ? undefined : pending}
+      summary={proposals === null ? undefined : (
+        <span className="font-mono">
+          {proposals.length} {proposals.length === 1 ? 'proposal' : 'proposals'}
+        </span>
+      )}
+      headerActions={<IconButton icon={RefreshCw} onClick={() => void refresh()} tooltip="Refresh" size="sm" variant="ghost" />}
+      search={{ plural: 'proposals', value: searchQuery, onChange: setSearchQuery }}
+      toolbar={(
+        <div className="flex items-center gap-1" role="group" aria-label="Proposal status filter">
+          {PROPOSAL_STATUS_FILTERS.map((opt) => (
+            <button
+              key={opt.key}
+              type="button"
+              onClick={() => setStatus(opt.key)}
+              aria-pressed={status === opt.key}
+              className={cn(
+                'px-2 py-1 rounded-md text-2xs font-medium transition-colors border',
+                status === opt.key
+                  ? 'bg-primary/10 text-primary border-primary/25'
+                  : 'text-text-muted hover:text-text-secondary hover:bg-surface-highlight border-transparent',
+              )}
+            >
+              {opt.label}
+            </button>
+          ))}
+        </div>
+      )}
+      note={note}
+      catalog={{
+        label: 'Proposals',
+        plural: 'proposals',
+        loaded: proposals !== null,
+        total: (proposals ?? []).length,
+        visibleCount: visible.length,
+        error: loadError,
+        onRetry: retry,
+        empty: {
+          icon: FileDiff,
+          title: 'No proposals',
+          description: <>Stage one with <span className="font-mono">gridctl propose</span>.</>,
+        },
+        noMatch: { title: `No ${status} proposals.` },
+      }}
+      defaultRightPct={40}
+      minRightPx={340}
+      rightKey={selected?.id ?? null}
+      inspector={(
+        <ProposalDetailPanel
+          key={selected?.id ?? 'none'}
+          proposal={selected}
+          onClose={clearSelected}
+          onChanged={refresh}
+        />
+      )}
+    >
+      <ul className="px-6 pb-6 pt-2 flex flex-col gap-2" aria-label="Proposals">
+        {visible.map((p) => (
+          <li key={p.id}>
+            <ProposalRow proposal={p} isActive={p.id === selectedId} onSelect={() => setSelectedId(p.id)} />
+          </li>
+        ))}
+      </ul>
+    </LibrarySegmentShell>
   );
 }
 

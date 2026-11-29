@@ -1,6 +1,6 @@
 import { useEffect, useState } from 'react';
 import { Webhook } from 'lucide-react';
-import { InspectorHeader } from '../../inspector';
+import { LibraryInspector } from '../../library/LibraryInspector';
 import { Tab, Tabs } from '../../ui/Tabs';
 import { Button } from '../../ui/Button';
 import { StatePill } from '../../ui/StatePill';
@@ -65,17 +65,23 @@ export function HookDetailPanel({ hook, statuses, unsupported, onClose, onRefres
 
   if (!hook) {
     return (
-      <div className="h-full flex items-center justify-center text-xs text-text-muted p-6">
-        Select a hook to inspect it.
-      </div>
+      <LibraryInspector
+        label="Hook details"
+        emptyIcon={Webhook}
+        emptyText="Select a hook to inspect it."
+      />
     );
   }
 
   const shown = detail ?? hook;
   const scriptDir = statuses.find((row) => row.script_dir)?.script_dir;
   return (
-    <div className="h-full flex flex-col min-h-0">
-      <InspectorHeader title={hook.name} subtitle="Hook" icon={Webhook} accent="secondary" onClose={onClose} />
+    <LibraryInspector
+      label="Hook details"
+      emptyIcon={Webhook}
+      emptyText="Select a hook to inspect it."
+      header={{ title: hook.name, subtitle: 'Hook', icon: Webhook, accent: 'secondary', onClose }}
+    >
       <Tabs ariaLabel="Hook detail tabs">
         <Tab id="hook-tabbtn-definition" selected={tab === 'definition'} onSelect={() => setTab('definition')} controls="hook-tab-definition">Definition</Tab>
         <Tab id="hook-tabbtn-projection" selected={tab === 'projection'} onSelect={() => setTab('projection')} controls="hook-tab-projection">Projection</Tab>
@@ -105,7 +111,7 @@ export function HookDetailPanel({ hook, statuses, unsupported, onClose, onRefres
           </div>
         )}
       </div>
-    </div>
+    </LibraryInspector>
   );
 }
 
