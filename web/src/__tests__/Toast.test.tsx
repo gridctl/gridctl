@@ -1,7 +1,7 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import '@testing-library/jest-dom';
 import { act, cleanup, fireEvent, render, screen } from '@testing-library/react';
-import { ToastContainer, dismissToast, showToast } from '../components/ui/Toast';
+import { ToastContainer, copySecretWithToast, dismissToast, showToast } from '../components/ui/Toast';
 import { useFocusTrap } from '../hooks/useFocusTrap';
 import { enterModal } from '../lib/modalPresence';
 
@@ -65,6 +65,25 @@ describe('ToastContainer', () => {
     });
     expect(screen.getByRole('status')).toHaveTextContent('saved');
     expect(screen.getByRole('button', { name: 'View' })).toHaveAttribute('type', 'button');
+  });
+
+  it('expires an action toast when persistent is explicitly false', () => {
+    render(<ToastContainer />);
+    act(() => {
+      showToast('success', 'secret held', {
+        action: { label: 'Clear clipboard', onClick: () => undefined },
+        persistent: false,
+        duration: 30_000,
+      });
+    });
+    act(() => {
+      vi.advanceTimersByTime(29_999);
+    });
+    expect(screen.getByRole('button', { name: 'Clear clipboard' })).toBeInTheDocument();
+    act(() => {
+      vi.advanceTimersByTime(1);
+    });
+    expect(screen.queryByRole('status')).not.toBeInTheDocument();
   });
 
   it('pauses a timed toast while the pointer is over it', () => {
@@ -171,6 +190,103 @@ describe('ToastContainer', () => {
       vi.advanceTimersByTime(1);
     });
     expect(screen.queryByRole('status')).not.toBeInTheDocument();
+  });
+
+  it('offers a timed clear action for a secret copy and none without the clipboard API', async () => {
+    const writeText = vi.fn().mockResolvedValue(undefined);
+    Object.defineProperty(navigator, 'clipboard', { value: { writeText }, configurable: true });
+    render(<ToastContainer />);
+    await act(async () => {
+      await copySecretWithToast('s3cret-value');
+    });
+    expect(writeText).toHaveBeenCalledTimes(1);
+    expect(writeText).toHaveBeenCalledWith('s3cret-value');
+    expect(screen.getByRole('status')).toHaveTextContent('Secret copied');
+    expect(screen.queryByText('s3cret-value')).not.toBeInTheDocument();
+    const clear = screen.getByRole('button', { name: 'Clear clipboard' });
+    act(() => {
+      vi.advanceTimersByTime(29_999);
+    });
+    expect(clear).toBeInTheDocument();
+    expect(writeText).toHaveBeenCalledTimes(1);
+    act(() => {
+      vi.advanceTimersByTime(1);
+    });
+    expect(screen.queryByText('Secret copied')).not.toBeInTheDocument();
+    expect(writeText).not.toHaveBeenCalledWith('');
+
+    writeText.mockClear();
+    fireEvent.click(screen.queryAllByRole('button', { name: 'Dismiss' })[0] ?? document.body);
+    Object.defineProperty(navigator, 'clipboard', { value: undefined, configurable: true });
+    Object.defineProperty(document, 'execCommand', { value: () => true, configurable: true, writable: true });
+    await act(async () => {
+      await copySecretWithToast('s3cret-value');
+    });
+    expect(screen.getByText('Secret copied')).toBeInTheDocument();
+    expect(screen.queryByRole('button', { name: 'Clear clipboard' })).not.toBeInTheDocument();
+    Object.defineProperty(document, 'execCommand', { value: undefined, configurable: true, writable: true });
+  });
+
+  it('clears the clipboard from the toast action and reports a refusal', async () => {
+    const writeText = vi.fn().mockResolvedValue(undefined);
+    Object.defineProperty(navigator, 'clipboard', { value: { writeText }, configurable: true });
+    render(<ToastContainer />);
+    await act(async () => {
+      await copySecretWithToast('s3cret-value');
+    });
+    fireEvent.click(screen.getByRole('button', { name: 'Clear clipboard' }));
+    await act(async () => {
+      await Promise.resolve();
+    });
+    expect(writeText).toHaveBeenCalledWith('');
+    expect(screen.getByText('Clipboard cleared')).toBeInTheDocument();
+    expect(screen.queryByText('s3cret-value')).not.toBeInTheDocument();
+
+    writeText.mockResolvedValue(undefined);
+    await act(async () => {
+      await copySecretWithToast('other-secret');
+    });
+    writeText.mockRejectedValueOnce(new Error('denied'));
+    fireEvent.click(screen.getByRole('button', { name: 'Clear clipboard' }));
+    await act(async () => {
+      await Promise.resolve();
+    });
+    expect(screen.getByRole('alert')).toHaveTextContent('Could not clear the clipboard');
+    expect(screen.queryByText('other-secret')).not.toBeInTheDocument();
+  });
+
+  it('does not let a plaintext copy and a secret copy share a toast', async () => {
+    const writeText = vi.fn().mockResolvedValue(undefined);
+    Object.defineProperty(navigator, 'clipboard', { value: { writeText }, configurable: true });
+    render(<ToastContainer />);
+    act(() => {
+      showToast('success', 'Copied');
+    });
+    await act(async () => {
+      await copySecretWithToast('s3cret-value');
+    });
+    expect(screen.getByText('Copied')).toBeInTheDocument();
+    expect(screen.getByRole('button', { name: 'Clear clipboard' })).toBeInTheDocument();
+
+    screen.queryAllByRole('button', { name: 'Dismiss' }).forEach((button) => {
+      fireEvent.click(button);
+    });
+    await act(async () => {
+      await copySecretWithToast('s3cret-value');
+    });
+    act(() => {
+      showToast('success', 'Copied');
+    });
+    const copied = screen.getByText('Copied').closest('[role="status"]') as HTMLElement;
+    expect(copied.textContent).toBe('Copied');
+    expect(copied.querySelector('button[aria-label="Dismiss"]')).not.toBeNull();
+    act(() => {
+      vi.advanceTimersByTime(3_000);
+    });
+    expect(screen.queryByText('Copied')).not.toBeInTheDocument();
+    expect(screen.getByText('Secret copied')).toBeInTheDocument();
+    expect(screen.getByRole('button', { name: 'Clear clipboard' })).toBeInTheDocument();
+    expect(writeText).not.toHaveBeenCalledWith('');
   });
 
   it('keeps an error toast with a duration until it is dismissed', () => {

@@ -24,3 +24,14 @@ export async function copyTextToClipboard(text: string): Promise<void> {
     textArea.remove();
   }
 }
+
+// Clears the clipboard through the async API only. The legacy execCommand
+// path copies the current selection, so an empty write would not clear it.
+// Rejects when the API is missing or the write is refused.
+export async function clearClipboard(): Promise<void> {
+  const clipboard = navigator.clipboard;
+  if (!clipboard || typeof clipboard.writeText !== 'function') {
+    throw new Error('Clipboard is unavailable');
+  }
+  await clipboard.writeText('');
+}
