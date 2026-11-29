@@ -525,7 +525,11 @@ export function EnvImportModal({
 
             {rows.length > 0 && (
               <div className="flex-1 min-h-0 overflow-auto scrollbar-dark">
-                <table className="w-full min-w-max text-left">
+                {/* w-full only. min-width: max-content ignores break-all and
+                    sizes the table to an unwrapped value, which scrolls the
+                    controls out of view. Visibility stays nowrap; this
+                    scroller still scrolls if the control columns do not fit. */}
+                <table className="w-full text-left">
                   <thead className="sticky top-0 bg-surface-elevated/95 backdrop-blur-sm">
                     <tr className="text-3xs uppercase tracking-[0.18em] text-text-muted border-b border-border-subtle">
                       <th className="px-3 py-2 font-medium">Key</th>
