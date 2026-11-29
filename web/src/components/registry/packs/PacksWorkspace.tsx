@@ -1,4 +1,4 @@
-import { useCallback, useEffect, useMemo, useState, createElement } from 'react';
+import { useCallback, useEffect, useMemo, useRef, useState, createElement } from 'react';
 import { useSearchParams } from 'react-router';
 import { Copy, Download, List, Package, RefreshCw, Bot, Webhook, FileDiff, Globe } from 'lucide-react';
 import { cn } from '../../../lib/cn';
@@ -10,7 +10,9 @@ import { useRegistryStore } from '../../../stores/useRegistryStore';
 import { useWizardStore } from '../../../stores/useWizardStore';
 import { LibrarySegmentShell } from '../../library/LibrarySegmentShell';
 import { useInspectorEscape } from '../../library/useInspectorEscape';
+import { useLibraryListKeys } from '../../library/useLibraryListKeys';
 import { useSelectionDeepLink } from '../../library/useSelectionDeepLink';
+import { listNavProps } from '../../../hooks/useListNav';
 import type { RegistryKind } from '../../../lib/registryKind';
 import { PackDetailPanel } from './PackDetailPanel';
 import { packNeedsAttention, sortPacks } from './packModel';
@@ -104,6 +106,8 @@ export function PacksWorkspace({ onKindChange }: PacksWorkspaceProps) {
 
   const clearSelected = useCallback(() => setSelectedName(null), [setSelectedName]);
   useInspectorEscape(selectedName !== null, clearSelected);
+  const searchRef = useRef<HTMLInputElement>(null);
+  const listRef = useRef<HTMLUListElement>(null);
   // Wait for this segment's own fetch, not a list the store cached earlier.
   useSelectionDeepLink({
     selected: selectedName,
@@ -195,6 +199,14 @@ export function PacksWorkspace({ onKindChange }: PacksWorkspaceProps) {
 
   const matched = useFuzzySearch(packs ?? [], searchQuery);
   const sorted = useMemo(() => sortPacks(matched), [matched]);
+  const listNames = useMemo(() => sorted.map((pack) => pack.name), [sorted]);
+  useLibraryListKeys({
+    names: listNames,
+    selected: selectedName,
+    onSelect: (name) => setSelectedName(name),
+    containerRef: listRef,
+    searchRef,
+  });
   const attentionCount = useMemo(
     () => (packs ?? []).filter(packNeedsAttention).length,
     [packs],
@@ -229,7 +241,7 @@ export function PacksWorkspace({ onKindChange }: PacksWorkspaceProps) {
           <PackKpi label="Attention" value={isLoading ? null : attentionCount} />
         </div>
       )}
-      search={{ plural: 'packs', value: searchQuery, onChange: setSearchQuery }}
+      search={{ plural: 'packs', value: searchQuery, onChange: setSearchQuery, inputRef: searchRef }}
       catalog={{
         label: 'Packs',
         plural: 'packs',
@@ -284,7 +296,7 @@ export function PacksWorkspace({ onKindChange }: PacksWorkspaceProps) {
         />
       )}
     >
-      <ul className="p-4 flex flex-col gap-2 max-w-3xl" aria-label="Installed packs">
+      <ul ref={listRef} {...listNavProps} className="p-4 flex flex-col gap-2 max-w-3xl" aria-label="Installed packs">
         {sorted.map((p) => (
           <PackCard
             key={`${p.origin.source}:${p.name}`}

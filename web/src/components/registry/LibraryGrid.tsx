@@ -3,20 +3,10 @@ import { cn } from '../../lib/cn';
 import { toTitleCase } from '../../lib/text';
 import { SkillCard } from './SkillCard';
 import { SourceGroupHeader } from './SourceGroupHeader';
-import { skillCategory } from '../../lib/skillMeta';
+import { orderSkillsForGrid, type GroupMode } from '../../lib/skillGrid';
 import type { AgentSkill, SkillSourceStatus } from '../../types';
 
-export type GroupMode = 'source' | 'category' | 'none';
-
-function groupSkills(skills: AgentSkill[]): Map<string, AgentSkill[]> {
-  const groups = new Map<string, AgentSkill[]>();
-  for (const skill of skills) {
-    const key = skillCategory(skill.dir, skill.metadata);
-    if (!groups.has(key)) groups.set(key, []);
-    groups.get(key)!.push(skill);
-  }
-  return groups;
-}
+export type { GroupMode };
 
 const GRID_STYLE: React.CSSProperties = {
   display: 'grid',
@@ -61,11 +51,8 @@ export interface LibraryGridProps {
 
 /**
  * Card grid used by both the in-app Library workspace and the detached
- * /library-window page. With `groupMode` omitted (or `'category'`), it groups
- * skills by their top-level directory when the structure is meaningful (2+
- * groups with at least one populated group) and otherwise renders a flat grid.
- * `groupMode='source'` groups by provenance ("My Skills" + one section per
- * imported source); `groupMode='none'` renders a flat grid.
+ * /library-window page. Section order comes from orderSkillsForGrid so
+ * keyboard movement and the painted cards stay the same list.
  */
 export function LibraryGrid({
   skills,
@@ -90,6 +77,7 @@ export function LibraryGrid({
   // An existing selection already pins the checkboxes; Select mode pins them
   // up front so the affordance is findable before the first click.
   const selectionActive = selectMode || (selectedNames?.size ?? 0) > 0;
+  const sections = orderSkillsForGrid(skills, groupMode, sourceMap);
 
   const renderCard = (skill: AgentSkill, i: number) => (
     <SkillCard
@@ -110,95 +98,47 @@ export function LibraryGrid({
     />
   );
 
-  // Provenance grouping: "My Skills" first, then imported sources by name.
-  if (groupMode === 'source' && sourceMap) {
-    const local: AgentSkill[] = [];
-    const bySource = new Map<string, { source: SkillSourceStatus; skills: AgentSkill[] }>();
-    for (const skill of skills) {
-      const src = sourceMap.get(skill.name);
-      if (!src) {
-        local.push(skill);
-        continue;
-      }
-      const group = bySource.get(src.name);
-      if (group) group.skills.push(skill);
-      else bySource.set(src.name, { source: src, skills: [skill] });
-    }
-    const sourceGroups = Array.from(bySource.values()).sort((a, b) =>
-      a.source.name.localeCompare(b.source.name),
-    );
-
-    return (
-      <div className={cn('p-4', className)} style={GRID_STYLE}>
-        {local.length > 0 && (
-          <>
+  return (
+    <div className={cn('p-4', className)} style={GRID_STYLE}>
+      {sections.map((section) => (
+        <Fragment key={section.key}>
+          {section.kind === 'local' && (
             <SourceGroupHeader
-              count={local.length}
+              count={section.skills.length}
               hasSearch={hasSearch}
               isActive={activeSource === 'local'}
               onToggle={() => onIsolateSource?.(activeSource === 'local' ? null : 'local')}
             />
-            {local.map(renderCard)}
-          </>
-        )}
-        {sourceGroups.map(({ source, skills: groupSkills }) => (
-          <Fragment key={source.name}>
+          )}
+          {section.kind === 'source' && (
             <SourceGroupHeader
-              source={source}
-              count={groupSkills.length}
+              source={section.source}
+              count={section.skills.length}
               hasSearch={hasSearch}
-              isActive={activeSource === source.name}
-              onToggle={() => onIsolateSource?.(activeSource === source.name ? null : source.name)}
+              isActive={activeSource === section.source.name}
+              onToggle={() =>
+                onIsolateSource?.(activeSource === section.source.name ? null : section.source.name)
+              }
               onUpdated={onRefresh}
             />
-            {groupSkills.map(renderCard)}
-          </Fragment>
-        ))}
-      </div>
-    );
-  }
-
-  // Explicit flat mode.
-  if (groupMode === 'none') {
-    return (
-      <div className={cn('p-4', className)} style={GRID_STYLE}>
-        {skills.map(renderCard)}
-      </div>
-    );
-  }
-
-  // Legacy / category mode: group by top-level directory when meaningful.
-  const groups = groupSkills(skills);
-  const hasMeaningfulGrouping =
-    groups.size > 1 && Array.from(groups.values()).some((g) => g.length > 1);
-
-  if (!hasMeaningfulGrouping) {
-    return (
-      <div className={cn('p-4', className)} style={GRID_STYLE}>
-        {skills.map(renderCard)}
-      </div>
-    );
-  }
-
-  return (
-    <div className={cn('p-4', className)} style={GRID_STYLE}>
-      {Array.from(groups.entries()).map(([key, groupSkillList]) => (
-        <Fragment key={key || '__ungrouped__'}>
-          <div
-            style={{ gridColumn: '1 / -1' }}
-            className="flex flex-col gap-1 mt-2 first:mt-0 animate-fade-in-scale"
-          >
-            <div className="flex items-center justify-between">
-              <span className="text-3xs uppercase tracking-widest text-text-muted font-medium">
-                {key ? toTitleCase(key) : 'Other'}
-              </span>
-              <span className="text-3xs px-1.5 rounded-full bg-surface-highlight text-text-muted">
-                {groupSkillList.length} {hasSearch ? 'matched' : 'skills'}
-              </span>
+          )}
+          {section.kind === 'category' && (
+            <div
+              style={{ gridColumn: '1 / -1' }}
+              className="flex flex-col gap-1 mt-2 first:mt-0 animate-fade-in-scale"
+            >
+              <div className="flex items-center justify-between">
+                <span className="text-3xs uppercase tracking-widest text-text-muted font-medium">
+                  {section.categoryKey ? toTitleCase(section.categoryKey) : 'Other'}
+                </span>
+                <span className="text-3xs px-1.5 rounded-full bg-surface-highlight text-text-muted">
+                  {section.skills.length} {hasSearch ? 'matched' : 'skills'}
+                </span>
+              </div>
+              <div className="border-b border-border/30" />
             </div>
-            <div className="border-b border-border/30" />
-          </div>
-          {groupSkillList.map(renderCard)}
+          )}
+          {section.skills.map(renderCard)}
         </Fragment>
       ))}
     </div>

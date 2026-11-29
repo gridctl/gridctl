@@ -71,6 +71,8 @@ export interface SkillDetailPanelProps {
    * tests render it bare); the workspace wires it to navigate.
    */
   onOpenPinDrift?: (skillName: string) => void;
+  /** Deep-link into the Pins findings review. Rendered only when provided. */
+  onOpenFindings?: (skillName: string) => void;
   /**
    * Bumped by the workspace after an in-window change to skill bodies (an
    * editor save, take upstream, or a sync). A change refetches the selected
@@ -99,6 +101,7 @@ export function SkillDetailPanel({
   onSelectRelated,
   onRefresh,
   onOpenPinDrift,
+  onOpenFindings,
   bodyRevision,
 }: SkillDetailPanelProps) {
   const [activeTab, setActiveTab] = useState<SkillTab>('overview');
@@ -306,6 +309,7 @@ export function SkillDetailPanel({
               observedSince={observedSince}
               onSelectRelated={onSelectRelated}
               onOpenPinDrift={onOpenPinDrift}
+              onOpenFindings={onOpenFindings}
             />
           )}
         </div>
@@ -517,6 +521,7 @@ function SkillOverview({
   observedSince,
   onSelectRelated,
   onOpenPinDrift,
+  onOpenFindings,
 }: {
   skill: AgentSkill;
   body: string | null;
@@ -529,6 +534,7 @@ function SkillOverview({
   observedSince?: string | null;
   onSelectRelated?: (name: string) => void;
   onOpenPinDrift?: (skillName: string) => void;
+  onOpenFindings?: (skillName: string) => void;
 }) {
   const categoryKey = skillCategory(skill.dir, skill.metadata);
   const category = categoryKey ? toTitleCase(categoryKey) : null;
@@ -619,9 +625,24 @@ function SkillOverview({
             {(skill.governance.findingsCount ?? 0) > 0 && (
               <MetaRow
                 label="Findings"
-                value={`${skill.governance.findingsCount} advisory finding${
-                  (skill.governance.findingsCount ?? 0) > 1 ? 's' : ''
-                }${skill.governance.maxFindingSeverity ? ` (${skill.governance.maxFindingSeverity})` : ''}`}
+                value={
+                  <span className="inline-flex items-center gap-2">
+                    <span>
+                      {`${skill.governance.findingsCount} advisory finding${
+                        (skill.governance.findingsCount ?? 0) > 1 ? 's' : ''
+                      }${skill.governance.maxFindingSeverity ? ` (${skill.governance.maxFindingSeverity})` : ''}`}
+                    </span>
+                    {onOpenFindings && (
+                      <button
+                        type="button"
+                        onClick={() => onOpenFindings(skill.name)}
+                        className="text-primary hover:underline"
+                      >
+                        Review in Pins
+                      </button>
+                    )}
+                  </span>
+                }
               />
             )}
             {skill.governance.policyDenied && (

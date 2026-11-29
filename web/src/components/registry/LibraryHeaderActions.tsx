@@ -111,8 +111,7 @@ export function LibraryHeaderActions({
           The stateful Sync pill keeps its distinct alert styling. */}
       {newSkill}
       {/* Adding a git source belongs where sources are managed. Opens the
-          same import wizard the registry sidebar does, skipping the
-          generic resource-type step. */}
+          import wizard for skills, skipping the generic resource-type step. */}
       <button
         onClick={onImportSkill}
         className={ACTION_CLASS}
@@ -163,8 +162,7 @@ function SyncSourcesButton({ hasSources, updateCount, syncing, onClick }: SyncSo
   if (hasUpdates) {
     // Pill mirrors the per-source pill in SourceGroupHeader so the two
     // affordances read as the same family. Brand tokens rather than the warning
-    // family: an available update is informational and optional, matching the
-    // "N updates" pill in RegistrySidebar.
+    // family: an available update is informational and optional.
     return (
       <button
         type="button"

@@ -1,4 +1,4 @@
-import { useCallback, useEffect, useMemo, useState, createElement } from 'react';
+import { useCallback, useEffect, useMemo, useRef, useState, createElement } from 'react';
 import { useSearchParams } from 'react-router';
 import { Bot, Download, FileDiff, Globe, List, Package, RefreshCw, Webhook } from 'lucide-react';
 import { cn } from '../../../lib/cn';
@@ -11,7 +11,9 @@ import { useRegistryStore } from '../../../stores/useRegistryStore';
 import { useWizardStore } from '../../../stores/useWizardStore';
 import { LibrarySegmentShell } from '../../library/LibrarySegmentShell';
 import { useInspectorEscape } from '../../library/useInspectorEscape';
+import { useLibraryListKeys } from '../../library/useLibraryListKeys';
 import { useSelectionDeepLink } from '../../library/useSelectionDeepLink';
+import { listNavProps } from '../../../hooks/useListNav';
 import type { RegistryKind } from '../../../lib/registryKind';
 import { AgentCard } from './AgentCard';
 import { AgentDetailPanel } from './AgentDetailPanel';
@@ -105,6 +107,8 @@ export function AgentsWorkspace({ onKindChange }: AgentsWorkspaceProps) {
 
   const clearSelected = useCallback(() => setSelectedName(null), [setSelectedName]);
   useInspectorEscape(selectedName !== null, clearSelected);
+  const searchRef = useRef<HTMLInputElement>(null);
+  const listRef = useRef<HTMLDivElement>(null);
   useSelectionDeepLink({
     selected: selectedName,
     loaded: segmentLoaded,
@@ -284,6 +288,18 @@ export function AgentsWorkspace({ onKindChange }: AgentsWorkspaceProps) {
       .sort((a, b) => a.source.localeCompare(b.source));
   }, [visibleAgents]);
 
+  const listNames = useMemo(
+    () => groups.flatMap((group) => group.members.map((agent) => agent.name)),
+    [groups],
+  );
+  useLibraryListKeys({
+    names: listNames,
+    selected: selectedName,
+    onSelect: (name) => setSelectedName(name),
+    containerRef: listRef,
+    searchRef,
+  });
+
   const selectedAgent = useMemo(
     () => (selectedName ? (agents ?? []).find((a) => a.name === selectedName) ?? null : null),
     [selectedName, agents],
@@ -337,7 +353,7 @@ export function AgentsWorkspace({ onKindChange }: AgentsWorkspaceProps) {
           <AgentKpi label="Drifted" value={isLoading ? null : kpis.drifted} />
         </div>
       )}
-      search={{ plural: 'agents', value: searchQuery, onChange: setSearchQuery }}
+      search={{ plural: 'agents', value: searchQuery, onChange: setSearchQuery, inputRef: searchRef }}
       catalog={{
         label: 'Agents',
         plural: 'agents',
@@ -414,7 +430,7 @@ export function AgentsWorkspace({ onKindChange }: AgentsWorkspaceProps) {
         </>
       )}
     >
-      <div className="p-4 flex flex-col gap-5">
+      <div ref={listRef} {...listNavProps} className="p-4 flex flex-col gap-5">
         {groups.map((group) => (
           <section key={group.source} aria-label={`Agents from ${group.source}`}>
             <div className="flex items-center gap-2 mb-2">
