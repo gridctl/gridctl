@@ -77,6 +77,17 @@ import { describeError, isCancellation } from '../../lib/describeError';
 
 type FilterTab = 'all' | ItemState;
 type SortMode = 'name' | 'state' | 'files' | 'usage';
+type SortOrder = 'asc' | 'desc';
+
+// Defaults reproduce the historical order: name and state ascending, files
+// and usage descending (more files, more recently used). ?order is omitted
+// at the default so an existing ?sort link stays canonical.
+const DEFAULT_SORT_ORDER: Record<SortMode, SortOrder> = {
+  name: 'asc',
+  state: 'asc',
+  files: 'desc',
+  usage: 'desc',
+};
 
 // The usage axis. `unused` is "no recorded calls ever"; `stale` is "called at
 // some point, but not inside the selected window". They are separate questions,
@@ -101,6 +112,10 @@ function isFilterTab(value: string | null): value is FilterTab {
 
 function isSortMode(value: string | null): value is SortMode {
   return value === 'name' || value === 'state' || value === 'files' || value === 'usage';
+}
+
+function isSortOrder(value: string | null): value is SortOrder {
+  return value === 'asc' || value === 'desc';
 }
 
 type SkillsFrameProps = Omit<
@@ -360,15 +375,23 @@ export function LibraryWorkspace() {
     );
   }, [setSearchParams]);
 
-  // Sort axis — URL-synced as ?sort, with the default ('name') omitted.
+  // Sort axis and direction. ?sort omits the default axis ('name'). ?order
+  // omits the axis default, and an absent or invalid value means that default.
   const sortParam = searchParams.get('sort');
   const sortMode: SortMode = isSortMode(sortParam) ? sortParam : 'name';
-  const setSortMode = useCallback((mode: SortMode) => {
+  const orderParam = searchParams.get('order');
+  const sortOrder: SortOrder = isSortOrder(orderParam) ? orderParam : DEFAULT_SORT_ORDER[sortMode];
+  // Called without an order, this always deletes ?order, including when the
+  // axis is already selected, so the cards-view control and the sort chip
+  // reset the direction. Sort and order update in one history entry.
+  const setSortMode = useCallback((mode: SortMode, order?: SortOrder) => {
     setSearchParams(
       (prev) => {
         const next = new URLSearchParams(prev);
         if (mode === 'name') next.delete('sort');
         else next.set('sort', mode);
+        if (order && order !== DEFAULT_SORT_ORDER[mode]) next.set('order', order);
+        else next.delete('order');
         return next;
       },
       { replace: true },
@@ -445,6 +468,7 @@ export function LibraryWorkspace() {
         next.delete('filter');
         next.delete('source');
         next.delete('sort');
+        next.delete('order');
         next.delete('usage');
         next.delete('window');
         return next;
@@ -764,17 +788,21 @@ export function LibraryWorkspace() {
   // group order itself is decided by the grid and unaffected.
   const sortedSkills = useMemo(() => {
     const byName = (a: AgentSkill, b: AgentSkill) => a.name.localeCompare(b.name);
+    // Negate the axis comparison only. Reversing the whole comparator would
+    // also reverse the name tiebreak, so equal-key rows would jump.
+    const dir = sortOrder === 'asc' ? 1 : -1;
     const copy = [...visibleSkills];
     if (sortMode === 'state') {
       const order: Record<ItemState, number> = { active: 0, draft: 1, disabled: 2 };
-      return copy.sort((a, b) => order[a.state] - order[b.state] || byName(a, b));
+      return copy.sort((a, b) => dir * (order[a.state] - order[b.state]) || byName(a, b));
     }
     if (sortMode === 'files') {
-      return copy.sort((a, b) => b.fileCount - a.fileCount || byName(a, b));
+      return copy.sort((a, b) => dir * (a.fileCount - b.fileCount) || byName(a, b));
     }
     if (sortMode === 'usage') {
-      // Most recently used first, then by call count, then by name. A missing
-      // timestamp or count sorts as zero, so never-used skills sink to the end.
+      // The order applies to both parts: descending is most recently used,
+      // then most calls; ascending is oldest (never-used, timestamp zero)
+      // first, then fewest calls. A missing timestamp or count sorts as zero.
       const lastMs = (name: string) => {
         const t = usageMap?.get(name)?.lastCalledAt;
         const ms = t ? Date.parse(t) : 0;
@@ -782,11 +810,11 @@ export function LibraryWorkspace() {
       };
       const calls = (name: string) => usageMap?.get(name)?.calls ?? 0;
       return copy.sort(
-        (a, b) => lastMs(b.name) - lastMs(a.name) || calls(b.name) - calls(a.name) || byName(a, b),
+        (a, b) => dir * (lastMs(a.name) - lastMs(b.name)) || dir * (calls(a.name) - calls(b.name)) || byName(a, b),
       );
     }
-    return copy.sort(byName);
-  }, [visibleSkills, sortMode, usageMap]);
+    return copy.sort((a, b) => dir * byName(a, b));
+  }, [visibleSkills, sortMode, sortOrder, usageMap]);
 
   // "Never used" KPI count: active skills with zero recorded calls, computed
   // within the search results (search-aware, like the state KPIs). null means
@@ -994,6 +1022,7 @@ export function LibraryWorkspace() {
               searchQuery={searchQuery}
               activeTab={activeTab}
               sortMode={sortMode}
+              sortOrder={sortOrder}
               sourceLabel={groupMode === 'source' ? activeSourceLabel : null}
               usageUnused={usageFilterActive}
               usageStale={staleFilterActive ? windowLabel : null}
@@ -1078,6 +1107,7 @@ export function LibraryWorkspace() {
           <LibraryTable
             skills={sortedSkills}
             sortMode={sortMode}
+            sortOrder={sortOrder}
             onSort={setSortMode}
             selectedNames={selectedNames}
             onToggleSelect={toggleSelect}
@@ -1302,6 +1332,7 @@ interface FacetChipsProps {
   searchQuery: string;
   activeTab: FilterTab;
   sortMode: SortMode;
+  sortOrder: SortOrder;
   sourceLabel: string | null;
   usageUnused: boolean;
   /** Window label when the stale facet is active, else null. */
@@ -1324,6 +1355,7 @@ function FacetChips({
   searchQuery,
   activeTab,
   sortMode,
+  sortOrder,
   sourceLabel,
   usageUnused,
   usageStale,
@@ -1340,7 +1372,16 @@ function FacetChips({
   if (sourceLabel) chips.push({ key: 'source', label: 'Source', value: sourceLabel, onClear: onClearSource });
   if (usageUnused) chips.push({ key: 'usage', label: 'Usage', value: 'Never used', onClear: onClearUsage });
   if (usageStale) chips.push({ key: 'usage', label: 'Usage', value: `Stale over ${usageStale}`, onClear: onClearUsage });
-  if (sortMode !== 'name') chips.push({ key: 'sort', label: 'Sort', value: SORT_LABEL[sortMode], onClear: onClearSort });
+  // Name ascending is the unset sort. Any other axis, or a reversed name
+  // order, gets a chip. The direction is named only when it is not that
+  // axis's default, so ?sort=files still reads "Files".
+  if (sortMode !== 'name' || sortOrder !== 'asc') {
+    const base = SORT_LABEL[sortMode];
+    const value = sortOrder === DEFAULT_SORT_ORDER[sortMode]
+      ? base
+      : `${base}, ${sortOrder === 'asc' ? 'ascending' : 'descending'}`;
+    chips.push({ key: 'sort', label: 'Sort', value, onClear: onClearSort });
+  }
 
   if (chips.length === 0) return null;
 
