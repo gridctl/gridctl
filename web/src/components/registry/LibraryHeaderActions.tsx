@@ -111,8 +111,7 @@ export function LibraryHeaderActions({
           The stateful Sync pill keeps its distinct alert styling. */}
       {newSkill}
       {/* Adding a git source belongs where sources are managed. Opens the
-          same import wizard the registry sidebar does, skipping the
-          generic resource-type step. */}
+          import wizard for skills, skipping the generic resource-type step. */}
       <button
         onClick={onImportSkill}
         className={ACTION_CLASS}
