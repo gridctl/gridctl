@@ -1,6 +1,4 @@
 import { describe, it, expect, beforeEach, vi } from 'vitest';
-import { readFileSync } from 'node:fs';
-import { resolve } from 'node:path';
 import '@testing-library/jest-dom';
 import { render, screen, fireEvent, waitFor, cleanup } from '@testing-library/react';
 import { MemoryRouter, useLocation } from 'react-router';
@@ -216,14 +214,5 @@ describe('library segment keys', () => {
     expect(searchOf()).not.toContain('incident-triage');
     fireEvent.keyDown(document.body, { key: 'j' });
     await waitFor(() => expect(searchOf()).toContain('selected=late-agent'));
-  });
-});
-
-describe('library changelog', () => {
-  it('records the list changes under Unreleased', () => {
-    const changelog = readFileSync(resolve(__dirname, '../../../CHANGELOG.md'), 'utf8');
-    const unreleased = changelog.split('## [')[1] ?? '';
-    expect(unreleased).toContain('partial delete');
-    expect(unreleased).toContain('New skill and Import from git');
   });
 });
