@@ -52,7 +52,8 @@ export function orderSkillsForGrid(
     for (const group of sourceGroups) {
       sections.push({
         kind: 'source',
-        key: group.source.name,
+        // Prefixed so a source named "local" cannot share the local section's key.
+        key: `source:${group.source.name}`,
         source: group.source,
         skills: group.skills,
       });

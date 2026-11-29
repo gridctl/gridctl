@@ -37,8 +37,14 @@ describe('orderSkillsForGrid', () => {
       ['alpha', source('acme', 'alpha')],
     ]);
     const sections = orderSkillsForGrid(skills, 'source', sourceMap);
-    expect(sections.map((section) => section.key)).toEqual(['local', 'acme', 'zeta']);
+    expect(sections.map((section) => section.key)).toEqual(['local', 'source:acme', 'source:zeta']);
     expect(skillGridNames(sections)).toEqual(['mid', 'alpha', 'zebra']);
+  });
+
+  it('does not reuse the local section key for a source named local', () => {
+    const sourceMap = new Map<string, SkillSourceStatus>([['alpha', source('local', 'alpha')]]);
+    const sections = orderSkillsForGrid([skill('mid'), skill('alpha')], 'source', sourceMap);
+    expect(sections.map((section) => section.key)).toEqual(['local', 'source:local']);
   });
 
   it('groups by category only when the grouping is meaningful', () => {
