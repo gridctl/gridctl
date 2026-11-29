@@ -142,7 +142,15 @@ describe('VaultEncryptForm — encrypt mode', () => {
     render(<VaultEncryptForm onLock={onLock} onCancel={vi.fn()} />);
     fillPassphrases('long-enough-pass', 'different-pass');
     fireEvent.click(screen.getByRole('button', { name: /^encrypt$/i }));
-    expect(screen.getByText(/do not match/i)).toBeInTheDocument();
+    const alert = screen.getByRole('alert');
+    expect(alert).toHaveTextContent(/do not match/i);
+    expect(screen.getByLabelText('New passphrase')).toHaveAttribute('aria-invalid', 'true');
+    expect(screen.getByLabelText('Confirm passphrase')).toHaveAttribute('aria-invalid', 'true');
+    expect(screen.getByLabelText('New passphrase')).toHaveAttribute(
+      'aria-describedby',
+      expect.stringContaining(alert.id),
+    );
+    expect(screen.getByLabelText('Confirm passphrase')).toHaveAttribute('aria-describedby', alert.id);
     expect(onLock).not.toHaveBeenCalled();
   });
 });

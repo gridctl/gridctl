@@ -18,7 +18,7 @@ describe('VaultLockPrompt', () => {
     fireEvent.change(input, { target: { value: 'secret' } });
     fireEvent.submit(input.closest('form')!);
 
-    expect(await screen.findByText('Wrong passphrase')).toBeInTheDocument();
+    expect(await screen.findByRole('alert')).toHaveTextContent('Wrong passphrase');
     expect(input).toHaveAttribute('aria-invalid', 'true');
     const described = document.getElementById(input.getAttribute('aria-describedby') ?? '');
     expect(described).toHaveTextContent('Wrong passphrase');

@@ -22,7 +22,7 @@ import { CodeViewer } from '../ui/CodeViewer';
 import { ConfirmDialog } from '../ui/ConfirmDialog';
 import { IconButton } from '../ui/IconButton';
 import { copySecretWithToast, showToast } from '../ui/Toast';
-import { describeError } from '../../lib/describeError';
+import { describeError, isCancellation } from '../../lib/describeError';
 import { InspectorHeader, PaneAnchor } from '../inspector';
 import { generateSecret } from '../../lib/generateSecret';
 import { useRevealedValues } from '../../hooks/useRevealedValues';
@@ -47,6 +47,16 @@ import type {
 // Sentinel option value for "remove from set" in the move select. Not a real
 // set name (mirrors the workspace's __all__/__none__ URL sentinels).
 const UNASSIGN_OPTION = '__unassign__';
+
+function toastFailure(err: unknown, context: string) {
+  if (isCancellation(err)) return;
+  const described = describeError(err, context);
+  showToast(
+    'error',
+    described.text,
+    described.fullDetail ? { detail: described.fullDetail } : undefined,
+  );
+}
 
 // Rotated secrets use the generator's defaults: 24 chars, all classes.
 const ROTATE_OPTIONS = {
@@ -147,6 +157,10 @@ export function VariableInspector({
 }: VariableInspectorProps) {
   const { revealed, reveal, hide } = useRevealedValues();
   const [editing, setEditing] = useState(false);
+  // Set when edit opens and cleared on a type change. The value editor
+  // remounts when the type changes, and autoFocus on that remount would take
+  // the arrow key's focus off the newly checked type radio.
+  const [autofocusEditor, setAutofocusEditor] = useState(false);
   const [editValue, setEditValue] = useState('');
   const [editType, setEditType] = useState<VariableType>('string');
   const [editIsSecret, setEditIsSecret] = useState(true);
@@ -197,6 +211,7 @@ export function VariableInspector({
       const seeded = toInputForm(variable.type, current);
       setSeededInput({ type: variable.type, value: seeded });
       setEditValue(seeded);
+      setAutofocusEditor(true);
       setEditing(true);
       return;
     }
@@ -208,10 +223,11 @@ export function VariableInspector({
       const seeded = toInputForm(variable.type, detail.value);
       setSeededInput({ type: variable.type, value: seeded });
       setEditValue(seeded);
+      setAutofocusEditor(true);
       setEditing(true);
-    } catch {
+    } catch (err) {
       if (currentKeyRef.current !== forKey) return;
-      showToast('error', `Failed to load ${forKey} for editing`);
+      toastFailure(err, 'Load value for editing');
     }
   }, [variable, revealed, getValue]);
 
@@ -223,6 +239,7 @@ export function VariableInspector({
   if (key !== prevKey) {
     setPrevKey(key);
     setEditing(false);
+    setAutofocusEditor(false);
     setEditValue('');
     setShowEditValue(false);
     setConfirmRotate(false);
@@ -281,7 +298,7 @@ export function VariableInspector({
       variable.key,
       async () => (await getValue(variable.key)).value,
       true,
-    ).catch(() => showToast('error', `Failed to reveal ${variable.key}`));
+    ).catch((err) => toastFailure(err, 'Reveal'));
   }, [variable, reveal, getValue]);
 
   // Copy-without-reveal: fetches the value and puts it on the clipboard while
@@ -297,8 +314,8 @@ export function VariableInspector({
       }
       await navigator.clipboard.writeText(detail.value);
       showToast('success', 'Copied');
-    } catch {
-      showToast('error', 'Failed to copy value');
+    } catch (err) {
+      toastFailure(err, 'Copy value');
     }
   }, [variable, getValue]);
 
@@ -309,6 +326,7 @@ export function VariableInspector({
 
   const cancelEdit = useCallback(() => {
     setEditing(false);
+    setAutofocusEditor(false);
     setEditValue('');
     setShowEditValue(false);
   }, []);
@@ -334,8 +352,8 @@ export function VariableInspector({
       // Drop the stale revealed value: secrets re-mask, plaintext refetches.
       hide(variable.key);
       showToast('success', `Variable "${variable.key}" updated`);
-    } catch {
-      showToast('error', 'Failed to update variable');
+    } catch (err) {
+      toastFailure(err, 'Update variable');
     }
   }, [variable, editValue, editType, editIsSecret, onUpdate, hide]);
 
@@ -346,6 +364,7 @@ export function VariableInspector({
   // persist as an empty value.
   const handleEditTypeChange = useCallback(
     (next: VariableType) => {
+      setAutofocusEditor(false);
       if (editType === 'bool' || next === 'bool') {
         setEditValue(
           seededInput && seededInput.type === next ? seededInput.value : '',
@@ -396,8 +415,8 @@ export function VariableInspector({
       }
       showToast('success', `Generated a new value for "${forKey}"`);
     } catch (err) {
-      const described = describeError(err, 'Generate new value');
-      showToast('error', described.text, { detail: described.fullDetail });
+      // The action is labeled Generate new value; keep that name in the toast.
+      toastFailure(err, 'Generate new value');
     } finally {
       setConfirmRotate(false);
     }
@@ -544,7 +563,7 @@ export function VariableInspector({
                 onRequestSubmit={handleSave}
                 onRequestCancel={cancelEdit}
                 compact={compact}
-                autoFocus
+                autoFocus={autofocusEditor}
               />
               <div className="flex flex-wrap items-center gap-2">
                 <VariableTypeSelector

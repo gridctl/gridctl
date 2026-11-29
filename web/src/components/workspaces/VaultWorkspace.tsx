@@ -62,6 +62,7 @@ import {
   type RefFilter,
 } from '../../lib/varFilter';
 import { HTTPError, type Consumer, type Variable } from '../../lib/api';
+import { describeError, isCancellation } from '../../lib/describeError';
 
 const ALL_SETS_KEY = '__all__';
 // URL sentinel for the "Unassigned" rail filter (?set=__none__). Like
@@ -77,6 +78,16 @@ const UNENCRYPTED_BANNER_DISMISSED_KEY = 'gridctl-vault-unencrypted-dismissed';
 // has to surface again. The unencrypted banner it borrows from is a binary
 // condition, so one flag is enough there.
 const DRIFT_BANNER_DISMISSED_KEY = 'gridctl-vault-drift-dismissed';
+
+function toastFailure(err: unknown, context: string) {
+  if (isCancellation(err)) return;
+  const described = describeError(err, context);
+  showToast(
+    'error',
+    described.text,
+    described.fullDetail ? { detail: described.fullDetail } : undefined,
+  );
+}
 
 function isBannerDismissed(storageKey: string): boolean {
   try {
@@ -385,10 +396,7 @@ export function VaultWorkspace() {
       const status = await relock();
       if (status === 'locked') showToast('success', 'Variables locked');
     } catch (err) {
-      showToast(
-        'error',
-        err instanceof Error && err.message ? `Lock failed: ${err.message}` : 'Lock failed',
-      );
+      toastFailure(err, 'Lock');
     }
   }, [relock]);
 
@@ -439,8 +447,8 @@ export function VaultWorkspace() {
       // The inspector falls back to its overview once its subject is gone.
       if (confirmDelete === selectedKey) setSelectedKey(null);
       showToast('success', `Variable "${confirmDelete}" deleted`);
-    } catch {
-      showToast('error', 'Failed to delete variable');
+    } catch (err) {
+      toastFailure(err, 'Delete variable');
     }
   }, [confirmDelete, deleteVar, selectedKey, setSelectedKey]);
 
@@ -454,10 +462,7 @@ export function VaultWorkspace() {
       setActiveSet(name);
       showToast('success', `Set "${name}" created`);
     } catch (err) {
-      showToast(
-        'error',
-        err instanceof Error ? err.message : 'Failed to create set',
-      );
+      toastFailure(err, 'Create set');
     }
   }, [newSetName, createSet, setActiveSet]);
 
@@ -467,8 +472,8 @@ export function VaultWorkspace() {
       await deleteSet(confirmDeleteSet);
       if (activeSet === confirmDeleteSet) setActiveSet(ALL_SETS_KEY);
       showToast('success', `Set "${confirmDeleteSet}" deleted`);
-    } catch {
-      showToast('error', 'Failed to delete set');
+    } catch (err) {
+      toastFailure(err, 'Delete set');
     } finally {
       setConfirmDeleteSet(null);
     }
@@ -478,8 +483,8 @@ export function VaultWorkspace() {
     async (key: string, name: string) => {
       try {
         await assignToSet(key, name);
-      } catch {
-        showToast('error', 'Failed to assign set');
+      } catch (err) {
+        toastFailure(err, 'Move to set');
       }
     },
     [assignToSet],
@@ -1427,6 +1432,9 @@ function VariableList({
 }: VariableListProps) {
   const headerLabel =
     'text-3xs uppercase tracking-[0.24em] text-text-muted';
+  const tabStopKey = variables.some((variable) => variable.key === selectedKey)
+    ? selectedKey
+    : variables[0]?.key;
   return (
     <div role="listbox" aria-label="Variables" className="pb-4" {...listNavProps}>
       <div
@@ -1441,13 +1449,14 @@ function VariableList({
         <span className={headerLabel}>type</span>
         <span className={headerLabel}>set</span>
         <span className={headerLabel}>value</span>
-        <span className={cn(headerLabel, 'text-right')}>used by</span>
+        <span className={cn(headerLabel, 'text-right whitespace-nowrap')}>used by</span>
       </div>
       {variables.map((variable) => (
         <VariableRow
           key={variable.key}
           variable={variable}
           selected={variable.key === selectedKey}
+          tabStop={variable.key === tabStopKey}
           onSelect={onSelect}
           onActivate={onActivate}
           preview={

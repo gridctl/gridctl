@@ -9,7 +9,7 @@ import type { Variable } from '../../lib/api';
 // Shared column template so the sticky header row and every variable row
 // align: Key | Type | Set | Value preview | Used by.
 export const VARIABLE_ROW_GRID =
-  'grid grid-cols-[minmax(0,1.6fr)_4rem_minmax(0,0.8fr)_minmax(0,1.2fr)_3.25rem] items-center gap-2';
+  'grid grid-cols-[minmax(0,1.6fr)_4rem_minmax(0,0.8fr)_minmax(0,1.2fr)_4.5rem] items-center gap-2';
 
 // Fixed-length mask for secret previews — independent of the real value's
 // length so the row leaks nothing.
@@ -26,6 +26,9 @@ export interface VariableRowProps {
   preview: string;
   consumerCount: number;
   compact?: boolean;
+  // Exactly one rendered row is a tab stop: the selected row, or the first
+  // when the selection is not in this list.
+  tabStop: boolean;
 }
 
 // VariableRow is the workspace's table-like list row. Unlike the former sidebar row (the
@@ -39,12 +42,25 @@ export const VariableRow = memo(function VariableRow({
   preview,
   consumerCount,
   compact,
+  tabStop,
 }: VariableRowProps) {
   const ref = useRef<HTMLButtonElement>(null);
 
   // Keep the selected row visible when selection moves via keyboard.
+  // Move focus only when it is already inside this listbox, on another element.
   useEffect(() => {
-    if (selected) ref.current?.scrollIntoView?.({ block: 'nearest' });
+    if (!selected || !ref.current) return;
+    ref.current.scrollIntoView?.({ block: 'nearest' });
+    const listbox = ref.current.closest('[role="listbox"]');
+    const active = document.activeElement;
+    if (
+      listbox &&
+      active instanceof HTMLElement &&
+      active !== ref.current &&
+      listbox.contains(active)
+    ) {
+      ref.current.focus();
+    }
   }, [selected]);
 
   return (
@@ -53,6 +69,7 @@ export const VariableRow = memo(function VariableRow({
       type="button"
       role="option"
       aria-selected={selected}
+      tabIndex={tabStop ? 0 : -1}
       {...listNavRowProps}
       onClick={() => onSelect(variable.key)}
       onKeyDown={(e) => {

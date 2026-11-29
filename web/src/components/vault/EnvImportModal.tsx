@@ -744,7 +744,9 @@ export function EnvImportModal({
 
           <div className="flex items-center gap-3">
             {submitError && (
-              <span className="text-3xs text-status-error">{submitError}</span>
+              <span role="alert" className="text-3xs text-status-error">
+                {submitError}
+              </span>
             )}
             <button
               onClick={requestClose}

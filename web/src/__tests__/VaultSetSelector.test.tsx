@@ -32,6 +32,14 @@ function TrappedSelector() {
   );
 }
 
+describe('VaultSetSelector', () => {
+  it('names an empty selection as variable sets', () => {
+    render(<VaultSetSelector value={[]} onChange={() => undefined} />);
+    expect(screen.getByText('No variable sets referenced')).toBeInTheDocument();
+    expect(screen.queryByText(/secret sets/i)).not.toBeInTheDocument();
+  });
+});
+
 describe('VaultSetSelector inside a focus trap', () => {
   it('keeps Tab inside the portaled dropdown', async () => {
     render(<TrappedSelector />);
