@@ -788,10 +788,10 @@ the server name, including a group link (`gridctl-<group>`).
 | `action` | `would-remove`, `not-linked`, `skipped-foreign`, `skipped-drift`, `error`, or `not-detected` when the client is not installed |
 | `detail` | Wiring detail, or the error text when `action` is `error`. Omitted when unset |
 | `remediation` | Wiring remediation. Omitted when unset |
-| `before`, `after` | Client config before and after. Present when detected. `after` equals `before` unless `action` is `would-remove` |
-| `stackDiff` | Unified diff of the `link:` removal, hunks only. Empty when the client is not declared |
+| `before`, `after` | Client config before and after. Present when detected; omitted otherwise. When `action` is not `would-remove`, `after` equals `before`. A `would-remove` result can still have identical `before` and `after` when the entry is already gone from the file |
+| `stackDiff` | Unified diff of the `link:` removal, hunks only (no `---` or `+++` file headers). Omitted when the client is not declared |
 
-A client that is neither linked nor declared returns 200 with `action: "not-linked"` and `declared: false`. An unknown slug returns `404 unknown_client`. A stack file that fails to parse returns the same 500 as `DELETE /api/clients/{slug}/link`.
+A client that is neither linked nor declared returns 200 with `action: "not-linked"` and `declared: false`. An unknown slug returns `404 unknown_client`. A stack file that fails to patch, other than a missing `link:` block or an undeclared entry, returns the same 500 as `DELETE /api/clients/{slug}/link` (`Failed to update stack: ...`) and writes nothing.
 
 ```json
 {
@@ -3244,7 +3244,7 @@ curl -X POST -H "Authorization: Bearer $TOKEN" -H "Content-Type: application/jso
 }
 ```
 
-**Action values:** `"created"` | `"updated"` | `"unchanged"` | `"skipped-drift"` | `"skipped-unavailable"` | `"error"`, plus `"would-create"` | `"would-update"` under `dry_run`
+**Action values:** `"created"` | `"updated"` | `"unchanged"` | `"skipped-drift"` | `"skipped-unavailable"` | `"error"`, plus `"would-create"` | `"would-update"` | `"would-remove"` under `dry_run`
 
 The response adds `pins` (`drifted`, `missing`, `unpinned`, never null). A result row whose fragment, or the whole document in single-file and compiled modes, is in pin drift carries `pin_drift: true`. `dry_run: false` pins unseen fragments. `dry_run: true` does not pin. Pin drift does not fail the request.
 
