@@ -511,6 +511,15 @@ describe('VaultWorkspace — inspector selection', () => {
     expect(redis).toBe(document.activeElement);
   });
 
+  it('moves focus when a click selects another row in the focused list', async () => {
+    renderWorkspace();
+    const postgres = await screen.findByRole('option', { name: /POSTGRES_URL/i });
+    postgres.focus();
+    fireEvent.click(screen.getByRole('option', { name: /REDIS_URL/i }));
+    const redis = await screen.findByRole('option', { name: /REDIS_URL/i, selected: true });
+    expect(redis).toBe(document.activeElement);
+  });
+
   it('moves selection without taking focus from the search field', async () => {
     renderWorkspace();
     await screen.findByRole('option', { name: /POSTGRES_URL/i });

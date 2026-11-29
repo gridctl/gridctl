@@ -738,6 +738,40 @@ describe('VariableInspector — dirty edit reporting', () => {
   });
 });
 
+describe('VariableInspector — type selector focus', () => {
+  it('keeps arrow focus on the type radio when the value editor remounts', async () => {
+    const listVar: Variable = {
+      key: 'TAGS',
+      type: 'list',
+      is_secret: true,
+    };
+    render(
+      <VariableInspector
+        {...makeProps({
+          variable: listVar,
+          allVariables: [listVar],
+          getValue: vi.fn().mockResolvedValue({ value: '["a","b"]' }),
+        })}
+      />,
+    );
+    fireEvent.click(screen.getByRole('button', { name: /edit value/i }));
+    await flush();
+    expect(screen.getByRole('textbox', { name: 'Add list item' })).toHaveFocus();
+
+    const group = screen.getByRole('radiogroup', { name: 'Variable type' });
+    const list = within(group).getByRole('radio', { name: 'list' });
+    list.focus();
+    fireEvent.keyDown(list, { key: 'ArrowRight' });
+
+    const number = within(group).getByRole('radio', { name: 'number' });
+    expect(number).toHaveAttribute('aria-checked', 'true');
+    expect(number).toHaveFocus();
+    // The carried list text is not a number. A blur from the remounted editor
+    // would mark it touched and show that error; an arrow must not.
+    expect(screen.queryByText(/invalid number/i)).not.toBeInTheDocument();
+  });
+});
+
 describe('VariableInspector — action errors', () => {
   function renderInspector(
     overrides: Partial<Parameters<typeof VariableInspector>[0]> = {},

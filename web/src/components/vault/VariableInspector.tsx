@@ -157,6 +157,10 @@ export function VariableInspector({
 }: VariableInspectorProps) {
   const { revealed, reveal, hide } = useRevealedValues();
   const [editing, setEditing] = useState(false);
+  // Set when edit opens and cleared on a type change. The value editor
+  // remounts when the type changes, and autoFocus on that remount would take
+  // the arrow key's focus off the newly checked type radio.
+  const [autofocusEditor, setAutofocusEditor] = useState(false);
   const [editValue, setEditValue] = useState('');
   const [editType, setEditType] = useState<VariableType>('string');
   const [editIsSecret, setEditIsSecret] = useState(true);
@@ -207,6 +211,7 @@ export function VariableInspector({
       const seeded = toInputForm(variable.type, current);
       setSeededInput({ type: variable.type, value: seeded });
       setEditValue(seeded);
+      setAutofocusEditor(true);
       setEditing(true);
       return;
     }
@@ -218,6 +223,7 @@ export function VariableInspector({
       const seeded = toInputForm(variable.type, detail.value);
       setSeededInput({ type: variable.type, value: seeded });
       setEditValue(seeded);
+      setAutofocusEditor(true);
       setEditing(true);
     } catch (err) {
       if (currentKeyRef.current !== forKey) return;
@@ -233,6 +239,7 @@ export function VariableInspector({
   if (key !== prevKey) {
     setPrevKey(key);
     setEditing(false);
+    setAutofocusEditor(false);
     setEditValue('');
     setShowEditValue(false);
     setConfirmRotate(false);
@@ -319,6 +326,7 @@ export function VariableInspector({
 
   const cancelEdit = useCallback(() => {
     setEditing(false);
+    setAutofocusEditor(false);
     setEditValue('');
     setShowEditValue(false);
   }, []);
@@ -356,6 +364,7 @@ export function VariableInspector({
   // persist as an empty value.
   const handleEditTypeChange = useCallback(
     (next: VariableType) => {
+      setAutofocusEditor(false);
       if (editType === 'bool' || next === 'bool') {
         setEditValue(
           seededInput && seededInput.type === next ? seededInput.value : '',
@@ -554,7 +563,7 @@ export function VariableInspector({
                 onRequestSubmit={handleSave}
                 onRequestCancel={cancelEdit}
                 compact={compact}
-                autoFocus
+                autoFocus={autofocusEditor}
               />
               <div className="flex flex-wrap items-center gap-2">
                 <VariableTypeSelector
