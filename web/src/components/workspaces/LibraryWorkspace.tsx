@@ -1,4 +1,4 @@
-import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
+import { useCallback, useEffect, useMemo, useRef, useState, type ComponentProps, type ReactNode } from 'react';
 import { useNavigate, useParams, useSearchParams } from 'react-router';
 import {
   AlignJustify,
@@ -39,7 +39,6 @@ import { stateDotClasses } from '../../lib/stateColors';
 import { useUIStore } from '../../stores/useUIStore';
 import { useWizardStore } from '../../stores/useWizardStore';
 import { useLibraryCommands, type LibraryFilter } from '../library/useLibraryCommands';
-
 import { LibraryHeaderActions } from '../registry/LibraryHeaderActions';
 import { shouldCollapseLibraryActions } from '../../lib/libraryHeader';
 import { useContainerWidth } from '../../hooks/useContainerWidth';
@@ -73,7 +72,6 @@ import {
   syncAllSources,
 } from '../../lib/api';
 import { extractRepoInfo } from '../../lib/repo';
-
 import type { AgentSkill, ItemState, SkillSourceStatus, SkillUsageStat, SourceSyncResult } from '../../types';
 import { describeError, isCancellation } from '../../lib/describeError';
 
@@ -103,6 +101,34 @@ function isFilterTab(value: string | null): value is FilterTab {
 
 function isSortMode(value: string | null): value is SortMode {
   return value === 'name' || value === 'state' || value === 'files' || value === 'usage';
+}
+
+type SkillsFrameProps = Omit<
+  ComponentProps<typeof LibrarySegmentShell>,
+  'headerRowRef' | 'headerActions'
+> & {
+  hasUpdates: boolean;
+  headerActions: (collapsed: boolean) => ReactNode;
+};
+
+/**
+ * Skills frame with header-row measurement. Mounts only while Skills is
+ * showing. LibraryWorkspace stays mounted across kind switches, and
+ * useContainerWidth reads its ref only when its effects run, so the ref
+ * has to be created here.
+ */
+function SkillsFrame({ hasUpdates, headerActions, children, ...shellProps }: SkillsFrameProps) {
+  const headerRowRef = useRef<HTMLDivElement>(null);
+  const { width } = useContainerWidth(headerRowRef);
+  return (
+    <LibrarySegmentShell
+      {...shellProps}
+      headerRowRef={headerRowRef}
+      headerActions={headerActions(shouldCollapseLibraryActions(width, hasUpdates))}
+    >
+      {children}
+    </LibrarySegmentShell>
+  );
 }
 
 /**
@@ -518,8 +544,6 @@ export function LibraryWorkspace() {
     onClear: clearSkillSelection,
   });
 
-  const headerRowRef = useRef<HTMLDivElement>(null);
-  const { width: headerRowWidth } = useContainerWidth(headerRowRef);
   const registryDetached = useUIStore((s) => s.registryDetached);
   const retrySkills = useCallback(() => {
     useRegistryStore.getState().setError(null);
@@ -892,49 +916,49 @@ export function LibraryWorkspace() {
 
   return (
     <>
-    <LibrarySegmentShell
-      kind="skill"
-      onKindChange={setKind}
-      summary={skills === null ? undefined : (
-        <span className="font-mono">
-          {skills.length} {skills.length === 1 ? 'skill' : 'skills'}
-        </span>
-      )}
-      headerRowRef={headerRowRef}
-      headerActions={(
-        <LibraryHeaderActions
-          onNewSkill={handleNewSkill}
-          onImportSkill={handleImportSkill}
-          onRefresh={refreshRegistry}
-          onSync={handleSyncAll}
-          onPopout={handlePopout}
-          hasSources={hasSources}
-          updateCount={updateCount}
-          syncing={syncing}
-          detached={registryDetached}
-          collapsed={shouldCollapseLibraryActions(headerRowWidth, updateCount > 0)}
-        />
-      )}
-      headerBelow={(
-        <SkillKpiStrip
-          counts={tabCounts}
-          activeTab={activeTab}
-          onSelectFilter={setActiveTab}
-          usageTracked={usageAvailable}
-          neverUsedCount={neverUsedCount}
-          coldCaveat={coldCaveat}
-          usageFilterActive={usageFilterActive}
-          onToggleNeverUsed={toggleNeverUsed}
-          staleCount={staleCount}
-          staleUnknownReason={staleUnknown}
-          staleFilterActive={staleFilterActive}
-          onToggleStale={toggleStale}
-          compact={compact}
-        />
-      )}
-      search={{ plural: 'skills', value: searchQuery, onChange: setSearchQuery }}
-      toolbar={(
-        <>
+      <SkillsFrame
+        hasUpdates={updateCount > 0}
+        kind="skill"
+        onKindChange={setKind}
+        summary={skills === null ? undefined : (
+          <span className="font-mono">
+            {skills.length} {skills.length === 1 ? 'skill' : 'skills'}
+          </span>
+        )}
+        headerActions={(collapsed) => (
+          <LibraryHeaderActions
+            onNewSkill={handleNewSkill}
+            onImportSkill={handleImportSkill}
+            onRefresh={refreshRegistry}
+            onSync={handleSyncAll}
+            onPopout={handlePopout}
+            hasSources={hasSources}
+            updateCount={updateCount}
+            syncing={syncing}
+            detached={registryDetached}
+            collapsed={collapsed}
+          />
+        )}
+        headerBelow={(
+          <SkillKpiStrip
+            counts={tabCounts}
+            activeTab={activeTab}
+            onSelectFilter={setActiveTab}
+            usageTracked={usageAvailable}
+            neverUsedCount={neverUsedCount}
+            coldCaveat={coldCaveat}
+            usageFilterActive={usageFilterActive}
+            onToggleNeverUsed={toggleNeverUsed}
+            staleCount={staleCount}
+            staleUnknownReason={staleUnknown}
+            staleFilterActive={staleFilterActive}
+            onToggleStale={toggleStale}
+            compact={compact}
+          />
+        )}
+        search={{ plural: 'skills', value: searchQuery, onChange: setSearchQuery }}
+        toolbar={(
+          <>
             {/* Controls row: sort axis (always), then view controls, plus the
                 grouping axis in cards view when sources exist. */}
             <div className="flex items-center justify-between gap-2 flex-wrap">
@@ -980,99 +1004,99 @@ export function LibraryWorkspace() {
               onClearUsage={() => setUsageFilter(null)}
               onClearAll={clearAllFacets}
             />
-        </>
-      )}
-      banner={liveSelected.length > 0 ? (
-        <BulkActionBar
-          count={liveSelected.length}
-          allSelected={allSelected}
-          onSelectAll={selectAllVisible}
-          onEnable={() => handleBulkState('active')}
-          onDisable={() => setConfirmBulkDisable(true)}
-          onDelete={() => setConfirmBulkDelete(true)}
-          onClear={clearSelection}
-          caveat={coldCaveat}
-        />
-      ) : undefined}
-      catalog={{
-        label: 'Skills',
-        plural: 'skills',
-        loaded: skills !== null,
-        total: (skills ?? []).length,
-        visibleCount: visibleSkills.length,
-        error: registryError,
-        onRetry: retrySkills,
-        loadingFallback: (
-          <div
-            data-testid="skill-skeletons"
-            className="p-4"
-            style={{
-              display: 'grid',
-              gridTemplateColumns: 'repeat(auto-fill, minmax(280px, 1fr))',
-              gap: '12px',
-            }}
-          >
-            {Array.from({ length: 8 }).map((_, i) => (
-              <SkillCardSkeleton key={i} />
-            ))}
-          </div>
-        ),
-        empty: {
-          icon: BookOpen,
-          title: 'No skills registered',
-          description: 'Create a SKILL.md to get started',
-        },
-        noMatch: { title: 'No skills match this filter' },
-      }}
-      defaultRightPct={30}
-      minRightPx={300}
-      rightKey={selectedSkillObj?.name ?? null}
-      inspector={inspector}
-    >
-            {viewMode === 'cards' && (
-              <LibraryGrid
-                skills={sortedSkills}
-                hasSearch={searchQuery.length > 0}
-                groupMode={groupMode}
-                sourceMap={sourceMap}
-                activeSource={activeSource}
-                onIsolateSource={setActiveSource}
-                onRefresh={refreshAll}
-                onEnable={handleEnable}
-                onDisable={handleDisable}
-                onEdit={(s) => { setEditingSkill(s); setShowEditor(true); }}
-                onDelete={(s) => setConfirmDelete(s.name)}
-                onSelect={(s) => setSelectedName(s.name)}
-                activeSkillName={selectedName}
-                selectedNames={selectedNames}
-                onToggleSelect={toggleSelect}
-                selectMode={selectMode}
-              />
-            )}
+          </>
+        )}
+        banner={liveSelected.length > 0 ? (
+          <BulkActionBar
+            count={liveSelected.length}
+            allSelected={allSelected}
+            onSelectAll={selectAllVisible}
+            onEnable={() => handleBulkState('active')}
+            onDisable={() => setConfirmBulkDisable(true)}
+            onDelete={() => setConfirmBulkDelete(true)}
+            onClear={clearSelection}
+            caveat={coldCaveat}
+          />
+        ) : undefined}
+        catalog={{
+          label: 'Skills',
+          plural: 'skills',
+          loaded: skills !== null,
+          total: (skills ?? []).length,
+          visibleCount: visibleSkills.length,
+          error: registryError,
+          onRetry: retrySkills,
+          loadingFallback: (
+            <div
+              data-testid="skill-skeletons"
+              className="p-4"
+              style={{
+                display: 'grid',
+                gridTemplateColumns: 'repeat(auto-fill, minmax(280px, 1fr))',
+                gap: '12px',
+              }}
+            >
+              {Array.from({ length: 8 }).map((_, i) => (
+                <SkillCardSkeleton key={i} />
+              ))}
+            </div>
+          ),
+          empty: {
+            icon: BookOpen,
+            title: 'No skills registered',
+            description: 'Create a SKILL.md to get started',
+          },
+          noMatch: { title: 'No skills match this filter' },
+        }}
+        defaultRightPct={30}
+        minRightPx={300}
+        rightKey={selectedSkillObj?.name ?? null}
+        inspector={inspector}
+      >
+        {viewMode === 'cards' && (
+          <LibraryGrid
+            skills={sortedSkills}
+            hasSearch={searchQuery.length > 0}
+            groupMode={groupMode}
+            sourceMap={sourceMap}
+            activeSource={activeSource}
+            onIsolateSource={setActiveSource}
+            onRefresh={refreshAll}
+            onEnable={handleEnable}
+            onDisable={handleDisable}
+            onEdit={(s) => { setEditingSkill(s); setShowEditor(true); }}
+            onDelete={(s) => setConfirmDelete(s.name)}
+            onSelect={(s) => setSelectedName(s.name)}
+            activeSkillName={selectedName}
+            selectedNames={selectedNames}
+            onToggleSelect={toggleSelect}
+            selectMode={selectMode}
+          />
+        )}
 
-            {!isLoading && visibleSkills.length > 0 && viewMode === 'table' && (
-              <LibraryTable
-                skills={sortedSkills}
-                sortMode={sortMode}
-                onSort={setSortMode}
-                selectedNames={selectedNames}
-                onToggleSelect={toggleSelect}
-                onSelectAll={selectAllVisible}
-                onClearSelection={clearSelection}
-                allSelected={allSelected}
-                someSelected={someSelected}
-                onSelect={(s) => setSelectedName(s.name)}
-                activeSkillName={selectedName}
-                sourceMap={sourceMap}
-                usageMap={usageMap ?? undefined}
-                onEnable={handleEnable}
-                onDisable={handleDisable}
-                onEdit={(s) => { setEditingSkill(s); setShowEditor(true); }}
-                onDelete={(s) => setConfirmDelete(s.name)}
-                compact={compact}
-              />
-            )}
-    </LibrarySegmentShell>
+        {!isLoading && visibleSkills.length > 0 && viewMode === 'table' && (
+          <LibraryTable
+            skills={sortedSkills}
+            sortMode={sortMode}
+            onSort={setSortMode}
+            selectedNames={selectedNames}
+            onToggleSelect={toggleSelect}
+            onSelectAll={selectAllVisible}
+            onClearSelection={clearSelection}
+            allSelected={allSelected}
+            someSelected={someSelected}
+            onSelect={(s) => setSelectedName(s.name)}
+            activeSkillName={selectedName}
+            sourceMap={sourceMap}
+            usageMap={usageMap ?? undefined}
+            onEnable={handleEnable}
+            onDisable={handleDisable}
+            onEdit={(s) => { setEditingSkill(s); setShowEditor(true); }}
+            onDelete={(s) => setConfirmDelete(s.name)}
+            compact={compact}
+          />
+        )}
+      </SkillsFrame>
 
       <ConfirmDialog
         isOpen={confirmDelete !== null}

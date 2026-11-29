@@ -1,4 +1,4 @@
-import { describe, it, expect, beforeEach, vi } from 'vitest';
+import { describe, it, expect, beforeEach, afterEach, vi } from 'vitest';
 import '@testing-library/jest-dom';
 import { act, render, screen, fireEvent, waitFor, within } from '@testing-library/react';
 import { MemoryRouter, Route, Routes, useLocation } from 'react-router';
@@ -1032,6 +1032,52 @@ describe('LibraryWorkspace', () => {
       const trigger = await screen.findByTestId('run-view-context');
       fireEvent.click(trigger);
       await waitFor(() => expect(latestSearch).toBe('?kind=context'));
+    });
+  });
+
+  describe('Skills header collapse after a kind switch', () => {
+    function rect(width: number): DOMRect {
+      return {
+        width,
+        height: 40,
+        x: 0,
+        y: 0,
+        top: 0,
+        left: 0,
+        right: width,
+        bottom: 40,
+        toJSON: () => ({}),
+      } as DOMRect;
+    }
+
+    afterEach(() => {
+      vi.restoreAllMocks();
+    });
+
+    it('collapses secondary actions when Skills is opened from another segment', () => {
+      vi.spyOn(HTMLElement.prototype, 'getBoundingClientRect').mockReturnValue(rect(400));
+      renderAt('/library?kind=agent');
+
+      fireEvent.click(screen.getByRole('button', { name: 'Skills' }));
+
+      expect(screen.getByRole('button', { name: 'More actions' })).toBeInTheDocument();
+      expect(screen.queryByRole('button', { name: 'Import' })).not.toBeInTheDocument();
+      expect(screen.queryByRole('button', { name: 'Refresh' })).not.toBeInTheDocument();
+      expect(screen.getByRole('button', { name: /New Skill/ })).toBeInTheDocument();
+    });
+
+    it('remeasures the row after leaving Skills and returning', () => {
+      const box = vi.spyOn(HTMLElement.prototype, 'getBoundingClientRect').mockReturnValue(rect(1200));
+      renderAt('/library');
+      expect(screen.queryByRole('button', { name: 'More actions' })).not.toBeInTheDocument();
+      expect(screen.getByRole('button', { name: 'Import' })).toBeInTheDocument();
+
+      fireEvent.click(screen.getByRole('button', { name: 'Agents' }));
+      box.mockReturnValue(rect(400));
+      fireEvent.click(screen.getByRole('button', { name: 'Skills' }));
+
+      expect(screen.getByRole('button', { name: 'More actions' })).toBeInTheDocument();
+      expect(screen.queryByRole('button', { name: 'Import' })).not.toBeInTheDocument();
     });
   });
 });

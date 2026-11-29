@@ -380,37 +380,37 @@ export function AgentsWorkspace({ onKindChange }: AgentsWorkspaceProps) {
       )}
       overlay={(
         <>
-      <ConfirmDialog
-        isOpen={confirmDelete !== null}
-        onClose={() => setConfirmDelete(null)}
-        onConfirm={() => void handleDeleteConfirm()}
-        title="Delete agent"
-        message={
-          <>
-            <p>
-              Delete <span className="font-mono text-primary">{confirmDelete}</span> from the
-              canonical store?
-            </p>
-            <p>
-              Its projected copies in client directories are removed with it. This action cannot
-              be undone.
-            </p>
-          </>
-        }
-        confirmLabel={
-          <span>
-            Delete <span className="font-mono">"{confirmDelete}"</span>
-          </span>
-        }
-        variant="danger"
-      />
+          <ConfirmDialog
+            isOpen={confirmDelete !== null}
+            onClose={() => setConfirmDelete(null)}
+            onConfirm={() => void handleDeleteConfirm()}
+            title="Delete agent"
+            message={
+              <>
+                <p>
+                  Delete <span className="font-mono text-primary">{confirmDelete}</span> from the
+                  canonical store?
+                </p>
+                <p>
+                  Its projected copies in client directories are removed with it. This action cannot
+                  be undone.
+                </p>
+              </>
+            }
+            confirmLabel={
+              <span>
+                Delete <span className="font-mono">"{confirmDelete}"</span>
+              </span>
+            }
+            variant="danger"
+          />
 
-      <AgentEditor
-        isOpen={editorAgent !== null}
-        agent={editorAgent}
-        onClose={() => setEditorAgent(null)}
-        onSaved={refresh}
-      />
+          <AgentEditor
+            isOpen={editorAgent !== null}
+            agent={editorAgent}
+            onClose={() => setEditorAgent(null)}
+            onSaved={refresh}
+          />
         </>
       )}
     >
