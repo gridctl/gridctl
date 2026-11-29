@@ -192,6 +192,46 @@ func DryRunDiff(configPath string, prov ClientProvisioner, opts LinkOptions) (be
 	return before, after, nil
 }
 
+// DryRunUnlinkDiff returns the before/after config for removing serverName.
+// It reads and formats the file the same way DryRunDiff does, then removes
+// the entry from a deep copy. A missing file, container, or entry yields
+// after == before. It never writes and never creates a backup.
+func DryRunUnlinkDiff(configPath string, prov ClientProvisioner, serverName string) (before, after string, err error) {
+	if isYAMLProvisioner(prov) {
+		data, err := readOrCreateYAMLFile(configPath)
+		if err != nil {
+			return "", "", err
+		}
+		before = formatYAML(data)
+		dataCopy := deepCopyMap(data)
+		simulateUnlink(dataCopy, prov, serverName)
+		after = formatYAML(dataCopy)
+		return before, after, nil
+	}
+
+	if isTOMLProvisioner(prov) {
+		data, err := readOrCreateTOMLFile(configPath)
+		if err != nil {
+			return "", "", err
+		}
+		before = formatTOML(data)
+		dataCopy := deepCopyMap(data)
+		simulateUnlink(dataCopy, prov, serverName)
+		after = formatTOML(dataCopy)
+		return before, after, nil
+	}
+
+	data, _, err := readOrCreateJSONFile(configPath)
+	if err != nil {
+		return "", "", err
+	}
+	before = formatJSON(data)
+	dataCopy := deepCopyMap(data)
+	simulateUnlink(dataCopy, prov, serverName)
+	after = formatJSON(dataCopy)
+	return before, after, nil
+}
+
 // isYAMLProvisioner returns true if the provisioner uses YAML config format.
 func isYAMLProvisioner(prov ClientProvisioner) bool {
 	_, ok := prov.(*Goose)
@@ -212,11 +252,26 @@ func simulateLink(data map[string]any, prov ClientProvisioner, opts LinkOptions)
 		servers[opts.ServerName] = p.buildEntry(opts)
 		data["servers"] = servers
 	case *ContinueDev:
+		// Match ContinueDev.Link: read both keys, replace an entry with the
+		// same name in place or append, and write back under the current key
+		// so a legacy mcpServers list is migrated rather than appended to.
 		experimental := getOrCreateMap(data, "experimental")
+		servers := p.getMCPServersFromMap(experimental)
 		entry := p.buildEntry(opts)
-		servers, _ := experimental["mcpServers"].([]any)
-		servers = append(servers, entry)
-		experimental["mcpServers"] = servers
+		replaced := false
+		for i, s := range servers {
+			m, ok := s.(map[string]any)
+			if !ok || m["name"] != opts.ServerName {
+				continue
+			}
+			servers[i] = entry
+			replaced = true
+			break
+		}
+		if !replaced {
+			servers = append(servers, entry)
+		}
+		setContinueServers(experimental, servers)
 		data["experimental"] = experimental
 	case *Zed:
 		servers := getOrCreateMap(data, "context_servers")
@@ -247,6 +302,65 @@ func simulateLink(data map[string]any, prov ClientProvisioner, opts LinkOptions)
 			data["mcpServers"] = servers
 		}
 	}
+}
+
+// simulateUnlink removes serverName from a data map without writing to disk.
+// Container keys match each provisioner's Unlink. A missing container or
+// entry leaves data unchanged.
+func simulateUnlink(data map[string]any, prov ClientProvisioner, serverName string) {
+	switch p := prov.(type) {
+	case *VSCode:
+		removeMapEntry(data, "servers", serverName)
+	case *ContinueDev:
+		simulateContinueUnlink(data, p, serverName)
+	case *Zed:
+		removeMapEntry(data, "context_servers", serverName)
+	case *OpenCode:
+		removeMapEntry(data, "mcp", serverName)
+	case *Goose:
+		removeMapEntry(data, "extensions", serverName)
+	case *GrokBuild:
+		removeMapEntry(data, "mcp_servers", serverName)
+	default:
+		if _, ok := getProvisionerBase(prov); ok {
+			removeMapEntry(data, "mcpServers", serverName)
+		}
+	}
+}
+
+func removeMapEntry(data map[string]any, key, serverName string) {
+	servers := getMap(data, key)
+	if servers == nil {
+		return
+	}
+	if _, exists := servers[serverName]; !exists {
+		return
+	}
+	delete(servers, serverName)
+	data[key] = servers
+}
+
+func simulateContinueUnlink(data map[string]any, p *ContinueDev, serverName string) {
+	experimental := getMap(data, "experimental")
+	if experimental == nil {
+		return
+	}
+	servers := p.getMCPServersFromMap(experimental)
+	found := false
+	filtered := make([]any, 0, len(servers))
+	for _, s := range servers {
+		m, ok := s.(map[string]any)
+		if ok && m["name"] == serverName {
+			found = true
+			continue
+		}
+		filtered = append(filtered, s)
+	}
+	if !found {
+		return
+	}
+	setContinueServers(experimental, filtered)
+	data["experimental"] = experimental
 }
 
 // getProvisionerBase extracts the mcpServersProvisioner base from known types.
