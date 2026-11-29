@@ -1,5 +1,5 @@
-import { useState } from 'react';
-import { Lock } from 'lucide-react';
+import { useId, useState } from 'react';
+import { Eye, EyeOff, Lock } from 'lucide-react';
 import { cn } from '../../lib/cn';
 import { Button } from '../ui/Button';
 
@@ -15,6 +15,10 @@ export interface VaultEncryptFormProps {
   className?: string;
 }
 
+function hasEdgeSpace(value: string): boolean {
+  return value.length > 0 && value !== value.trim();
+}
+
 // Inline passphrase + confirm form used by both the sidebar and the
 // detached page when the user clicks "Encrypt." Owns its own passphrase
 // state so the parent doesn't have to thread it through.
@@ -25,19 +29,25 @@ export function VaultEncryptForm({
 }: VaultEncryptFormProps) {
   const [passphrase, setPassphrase] = useState('');
   const [confirm, setConfirm] = useState('');
+  const [showPassphrase, setShowPassphrase] = useState(false);
   const [error, setError] = useState<string | null>(null);
   const [isLocking, setIsLocking] = useState(false);
+  const notesId = useId();
+  const edgeNoteId = useId();
 
-  const tooShort = passphrase.trim().length < MIN_PASSPHRASE_LENGTH;
+  const tooShort = passphrase.length < MIN_PASSPHRASE_LENGTH;
+  const edgeSpace = hasEdgeSpace(passphrase);
+  const inputType = showPassphrase ? 'text' : 'password';
 
   const reset = () => {
     setPassphrase('');
     setConfirm('');
+    setShowPassphrase(false);
     setError(null);
   };
 
   const handleSubmit = async () => {
-    if (!passphrase.trim() || tooShort) return;
+    if (passphrase.length === 0 || confirm.length === 0 || tooShort) return;
     if (passphrase !== confirm) {
       setError('Passphrases do not match');
       return;
@@ -45,10 +55,7 @@ export function VaultEncryptForm({
     setIsLocking(true);
     setError(null);
     try {
-      // Trimmed to match what VaultLockPrompt submits on unlock — an
-      // untrimmed pasted passphrase would otherwise encrypt a vault the web
-      // UI can never unlock.
-      await onLock(passphrase.trim());
+      await onLock(passphrase);
       reset();
     } catch (err) {
       setError(err instanceof Error ? err.message : 'Failed to encrypt variables');
@@ -63,12 +70,12 @@ export function VaultEncryptForm({
   };
 
   // Non-blocking strength guidance for first-time encryption: a hard floor at
-  // 8 characters, a nudge up to 12.
+  // 8 characters, a nudge up to 12. Length is the raw string, including spaces.
   const guidance =
     passphrase.length > 0
       ? tooShort
         ? `Passphrase must be at least ${MIN_PASSPHRASE_LENGTH} characters.`
-        : passphrase.trim().length < RECOMMENDED_PASSPHRASE_LENGTH
+        : passphrase.length < RECOMMENDED_PASSPHRASE_LENGTH
           ? 'Short passphrases are easy to brute-force; 12+ characters recommended.'
           : null
       : null;
@@ -78,20 +85,42 @@ export function VaultEncryptForm({
       <div className="text-xs text-text-secondary mb-2">
         Encrypt the variable store with a passphrase:
       </div>
+      <div id={notesId} className="space-y-1 text-3xs text-text-muted leading-relaxed">
+        <p>There is no recovery. If the passphrase is lost, the stored values cannot be decrypted.</p>
+        <p>
+          The store stays unlocked in this gateway until it is locked or the daemon stops. A
+          restarted daemon loads it locked. Unlock it here, or run gridctl var unlock. To have the
+          daemon unlock itself at start, set GRIDCTL_VAULT_PASSPHRASE or
+          GRIDCTL_VAULT_PASSPHRASE_FILE in its environment, or start the stack with gridctl apply
+          in a terminal.
+        </p>
+      </div>
+      <div className="relative">
+        <input
+          type={inputType}
+          value={passphrase}
+          onChange={(e) => {
+            setPassphrase(e.target.value);
+            setError(null);
+          }}
+          placeholder="New passphrase"
+          aria-label="New passphrase"
+          aria-describedby={edgeSpace ? `${notesId} ${edgeNoteId}` : notesId}
+          autoFocus
+          className="w-full bg-surface border border-border rounded-lg px-3 py-2 pr-10 text-xs font-mono text-text-primary placeholder:text-text-muted transition-colors"
+        />
+        <button
+          type="button"
+          onClick={() => setShowPassphrase((shown) => !shown)}
+          aria-label={showPassphrase ? 'Hide passphrase' : 'Show passphrase'}
+          aria-pressed={showPassphrase}
+          className="absolute right-2.5 top-1/2 -translate-y-1/2 p-1 rounded text-text-muted hover:text-text-primary transition-colors"
+        >
+          {showPassphrase ? <EyeOff size={14} /> : <Eye size={14} />}
+        </button>
+      </div>
       <input
-        type="password"
-        value={passphrase}
-        onChange={(e) => {
-          setPassphrase(e.target.value);
-          setError(null);
-        }}
-        placeholder="New passphrase"
-        aria-label="New passphrase"
-        autoFocus
-        className="w-full bg-surface border border-border rounded-lg px-3 py-2 text-xs font-mono text-text-primary placeholder:text-text-muted transition-colors"
-      />
-      <input
-        type="password"
+        type={inputType}
         value={confirm}
         onChange={(e) => {
           setConfirm(e.target.value);
@@ -104,6 +133,11 @@ export function VaultEncryptForm({
           if (e.key === 'Enter') handleSubmit();
         }}
       />
+      {edgeSpace && (
+        <p id={edgeNoteId} className="text-3xs text-text-secondary leading-relaxed">
+          The passphrase starts or ends with a space, and that space is part of the passphrase.
+        </p>
+      )}
       {guidance && (
         <p
           className={cn(
@@ -127,7 +161,7 @@ export function VaultEncryptForm({
           size="sm"
           onClick={handleSubmit}
           disabled={
-            !passphrase.trim() || !confirm.trim() || tooShort || isLocking
+            passphrase.length === 0 || confirm.length === 0 || tooShort || isLocking
           }
         >
           <Lock size={12} />

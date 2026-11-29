@@ -49,14 +49,71 @@ describe('VaultEncryptForm — encrypt mode', () => {
     expect(onLock).toHaveBeenCalledWith('ninechars');
   });
 
-  it('trims the passphrase before locking, matching what unlock submits', async () => {
+  it('submits the passphrase exactly as typed, including a trailing space', async () => {
     const onLock = vi.fn().mockResolvedValue(undefined);
     render(<VaultEncryptForm onLock={onLock} onCancel={vi.fn()} />);
-    fillPassphrases('padded-passphrase \n');
+    fillPassphrases('padded-passphrase ');
+    expect(
+      screen.getByText(/starts or ends with a space, and that space is part of the passphrase/i),
+    ).toBeInTheDocument();
+    expect(screen.getByRole('button', { name: /^encrypt$/i })).toBeEnabled();
     await act(async () => {
       fireEvent.click(screen.getByRole('button', { name: /^encrypt$/i }));
     });
-    expect(onLock).toHaveBeenCalledWith('padded-passphrase');
+    expect(onLock).toHaveBeenCalledWith('padded-passphrase ');
+  });
+
+  it('counts a trailing space toward the 8 character minimum', async () => {
+    const onLock = vi.fn().mockResolvedValue(undefined);
+    render(<VaultEncryptForm onLock={onLock} onCancel={vi.fn()} />);
+    fillPassphrases('1234567 ');
+    expect(screen.queryByText(/must be at least 8 characters/i)).not.toBeInTheDocument();
+    const submit = screen.getByRole('button', { name: /^encrypt$/i });
+    expect(submit).toBeEnabled();
+    await act(async () => {
+      fireEvent.click(submit);
+    });
+    expect(onLock).toHaveBeenCalledWith('1234567 ');
+  });
+
+  it('shows the no-recovery and restart notes before submit and toggles both fields', () => {
+    const onCancel = vi.fn();
+    render(<VaultEncryptForm onLock={vi.fn()} onCancel={onCancel} />);
+    expect(
+      screen.getByText(/there is no recovery. if the passphrase is lost/i),
+    ).toBeInTheDocument();
+    const restart = screen.getByText(/restarted daemon loads it locked/i);
+    expect(restart).toHaveTextContent('gridctl var unlock');
+    expect(restart).toHaveTextContent('unlock itself at start');
+    expect(restart).toHaveTextContent('GRIDCTL_VAULT_PASSPHRASE');
+    expect(restart).toHaveTextContent('GRIDCTL_VAULT_PASSPHRASE_FILE');
+    const restartText = restart.textContent ?? '';
+    expect(restartText.indexOf('gridctl apply')).toBeGreaterThan(restartText.indexOf('at start'));
+    expect(restartText).not.toMatch(/unlock a running daemon/i);
+
+    const passphrase = screen.getByLabelText('New passphrase');
+    const confirm = screen.getByLabelText('Confirm passphrase');
+    const notesId = passphrase.getAttribute('aria-describedby');
+    expect(notesId).toBeTruthy();
+    expect(document.getElementById(notesId ?? '')).toHaveTextContent('There is no recovery');
+    expect(passphrase).toHaveAttribute('type', 'password');
+    expect(confirm).toHaveAttribute('type', 'password');
+
+    const show = screen.getByRole('button', { name: 'Show passphrase' });
+    expect(show).toHaveAttribute('type', 'button');
+    expect(show).toHaveAttribute('aria-pressed', 'false');
+    fireEvent.click(show);
+    expect(passphrase).toHaveAttribute('type', 'text');
+    expect(confirm).toHaveAttribute('type', 'text');
+    expect(screen.getByRole('button', { name: 'Hide passphrase' })).toHaveAttribute(
+      'aria-pressed',
+      'true',
+    );
+
+    fireEvent.click(screen.getByRole('button', { name: 'Cancel' }));
+    expect(onCancel).toHaveBeenCalled();
+    expect(screen.getByLabelText('New passphrase')).toHaveAttribute('type', 'password');
+    expect(screen.getByLabelText('Confirm passphrase')).toHaveAttribute('type', 'password');
   });
 
   it('rejects mismatched passphrases', () => {
