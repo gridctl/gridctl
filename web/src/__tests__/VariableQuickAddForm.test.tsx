@@ -22,7 +22,7 @@ describe('VariableQuickAddForm — secret generator', () => {
 
   it('hides the generator for non-string types', async () => {
     renderForm();
-    fireEvent.click(screen.getByRole('button', { name: 'json' }));
+    fireEvent.click(screen.getByRole('radio', { name: 'json' }));
     await screen.findByLabelText('JSON value');
     expect(screen.queryByRole('button', { name: 'Generate value' })).toBeNull();
   });
@@ -45,13 +45,26 @@ describe('VariableQuickAddForm — secret generator', () => {
 describe('VariableQuickAddForm — type switching', () => {
   it('does not carry the bool default value into another type', async () => {
     renderForm();
-    fireEvent.click(screen.getByRole('button', { name: 'bool' }));
+    fireEvent.click(screen.getByRole('radio', { name: 'bool' }));
     // bool seeds a concrete toggle (shows "false").
     expect(screen.getByRole('switch')).toBeInTheDocument();
-    fireEvent.click(screen.getByRole('button', { name: 'list' }));
+    fireEvent.click(screen.getByRole('radio', { name: 'list' }));
     // The list tag-input should be empty — no stray "false" chip.
     expect(screen.getByRole('textbox', { name: 'Add list item' })).toBeInTheDocument();
     expect(screen.queryByText('false')).toBeNull();
+  });
+});
+
+describe('VariableQuickAddForm — submit error', () => {
+  it('announces a failed submit', async () => {
+    const onSubmit = vi.fn().mockRejectedValue(new Error('gateway is down'));
+    render(
+      <VariableQuickAddForm setNames={[]} existingVariables={[]} onSubmit={onSubmit} />,
+    );
+    fireEvent.change(screen.getByLabelText('Variable key'), { target: { value: 'API_KEY' } });
+    fireEvent.change(screen.getByPlaceholderText('secret value'), { target: { value: 's3cret' } });
+    fireEvent.click(screen.getByRole('button', { name: 'Add' }));
+    expect(await screen.findByRole('alert')).toHaveTextContent('gateway is down');
   });
 });
 

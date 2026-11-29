@@ -318,7 +318,11 @@ export function VariableQuickAddForm({
           </div>
         )}
       </div>
-      {error && <p className="mt-1.5 text-3xs text-status-error">{error}</p>}
+      {error && (
+        <p role="alert" className="mt-1.5 text-3xs text-status-error">
+          {error}
+        </p>
+      )}
     </form>
   );
 }

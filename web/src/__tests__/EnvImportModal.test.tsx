@@ -215,7 +215,7 @@ describe('EnvImportModal — discard confirm', () => {
   it('counts a type choice as a change', () => {
     const { onClose } = renderPlain('C=3');
     fireEvent.click(
-      within(screen.getByRole('group', { name: 'Variable type' })).getByRole('button', {
+      within(screen.getByRole('radiogroup', { name: 'Variable type' })).getByRole('radio', {
         name: 'number',
       }),
     );
@@ -317,28 +317,28 @@ function rowFor(key: string): HTMLElement {
 }
 
 function visibility(key: string) {
-  return within(within(rowFor(key)).getByRole('group', { name: `Visibility for ${key}` }));
+  return within(within(rowFor(key)).getByRole('radiogroup', { name: `Visibility for ${key}` }));
 }
 
 const secretButton = (key: string) =>
-  visibility(key).getByRole('button', { name: 'Secret' });
+  visibility(key).getByRole('radio', { name: 'Secret' });
 const plaintextButton = (key: string) =>
-  visibility(key).getByRole('button', { name: 'Plaintext' });
+  visibility(key).getByRole('radio', { name: 'Plaintext' });
 
 describe('EnvImportModal — row visibility', () => {
   it('starts unmarked rows secret and sends a per-row plaintext choice', async () => {
     const { onImport } = renderImport('LOG_LEVEL=info\nAPI_KEY=sk_live_abc');
 
     for (const key of ['LOG_LEVEL', 'API_KEY']) {
-      expect(within(rowFor(key)).getByRole('group', { name: `Visibility for ${key}` })).toBeInTheDocument();
-      expect(secretButton(key)).toHaveAttribute('aria-pressed', 'true');
-      expect(plaintextButton(key)).toHaveAttribute('aria-pressed', 'false');
+      expect(within(rowFor(key)).getByRole('radiogroup', { name: `Visibility for ${key}` })).toBeInTheDocument();
+      expect(secretButton(key)).toHaveAttribute('aria-checked', 'true');
+      expect(plaintextButton(key)).toHaveAttribute('aria-checked', 'false');
     }
 
     fireEvent.click(plaintextButton('LOG_LEVEL'));
-    expect(plaintextButton('LOG_LEVEL')).toHaveAttribute('aria-pressed', 'true');
-    expect(secretButton('LOG_LEVEL')).toHaveAttribute('aria-pressed', 'false');
-    expect(secretButton('API_KEY')).toHaveAttribute('aria-pressed', 'true');
+    expect(plaintextButton('LOG_LEVEL')).toHaveAttribute('aria-checked', 'true');
+    expect(secretButton('LOG_LEVEL')).toHaveAttribute('aria-checked', 'false');
+    expect(secretButton('API_KEY')).toHaveAttribute('aria-checked', 'true');
     // Plaintext must not reveal the value in the preview.
     expect(rowFor('LOG_LEVEL').querySelector('code')).toHaveTextContent(SECRET_PREVIEW);
     expect(rowFor('LOG_LEVEL').textContent).not.toContain('info');
@@ -362,13 +362,13 @@ describe('EnvImportModal — row visibility', () => {
     expect(allPlaintext.textContent).not.toMatch(/^import/i);
 
     fireEvent.click(allPlaintext);
-    expect(plaintextButton('LOG_LEVEL')).toHaveAttribute('aria-pressed', 'true');
-    expect(plaintextButton('API_KEY')).toHaveAttribute('aria-pressed', 'true');
+    expect(plaintextButton('LOG_LEVEL')).toHaveAttribute('aria-checked', 'true');
+    expect(plaintextButton('API_KEY')).toHaveAttribute('aria-checked', 'true');
     expect(screen.getByText('0 secret · 2 plaintext')).toBeInTheDocument();
 
     fireEvent.click(secretButton('API_KEY'));
-    expect(secretButton('API_KEY')).toHaveAttribute('aria-pressed', 'true');
-    expect(plaintextButton('LOG_LEVEL')).toHaveAttribute('aria-pressed', 'true');
+    expect(secretButton('API_KEY')).toHaveAttribute('aria-checked', 'true');
+    expect(plaintextButton('LOG_LEVEL')).toHaveAttribute('aria-checked', 'true');
     expect(screen.getByText('1 secret · 1 plaintext')).toBeInTheDocument();
     expect(allSecret).toBeEnabled();
     expect(allPlaintext).toBeEnabled();
@@ -385,8 +385,8 @@ describe('EnvImportModal — row visibility', () => {
     const bulk = screen.getByRole('group', { name: 'Set visibility for all rows' });
     fireEvent.click(within(bulk).getByRole('button', { name: 'All plaintext' }));
     fireEvent.click(within(bulk).getByRole('button', { name: 'All secret' }));
-    expect(secretButton('LOG_LEVEL')).toHaveAttribute('aria-pressed', 'true');
-    expect(secretButton('API_KEY')).toHaveAttribute('aria-pressed', 'true');
+    expect(secretButton('LOG_LEVEL')).toHaveAttribute('aria-checked', 'true');
+    expect(secretButton('API_KEY')).toHaveAttribute('aria-checked', 'true');
     expect(screen.getByText('2 secret · 0 plaintext')).toBeInTheDocument();
 
     fireEvent.click(screen.getByRole('button', { name: 'Import 2' }));
@@ -400,8 +400,8 @@ describe('EnvImportModal — row visibility', () => {
     ]);
     expect(screen.getByText('1 secret · 0 plaintext')).toBeInTheDocument();
     fireEvent.click(screen.getByRole('button', { name: 'All plaintext' }));
-    expect(plaintextButton('LOG_LEVEL')).toHaveAttribute('aria-pressed', 'true');
-    expect(plaintextButton('API_KEY')).toHaveAttribute('aria-pressed', 'true');
+    expect(plaintextButton('LOG_LEVEL')).toHaveAttribute('aria-checked', 'true');
+    expect(plaintextButton('API_KEY')).toHaveAttribute('aria-checked', 'true');
     expect(screen.getByText('0 secret · 1 plaintext')).toBeInTheDocument();
   });
 
@@ -415,10 +415,10 @@ describe('EnvImportModal — row visibility', () => {
 describe('EnvImportModal — source visibility markers', () => {
   it('starts a # @public row as plaintext and an unmarked row as secret', () => {
     renderImport('# @public\nREGION=us-east-1\n\nTOKEN=abc');
-    expect(plaintextButton('REGION')).toHaveAttribute('aria-pressed', 'true');
-    expect(secretButton('REGION')).toHaveAttribute('aria-pressed', 'false');
-    expect(secretButton('TOKEN')).toHaveAttribute('aria-pressed', 'true');
-    expect(plaintextButton('TOKEN')).toHaveAttribute('aria-pressed', 'false');
+    expect(plaintextButton('REGION')).toHaveAttribute('aria-checked', 'true');
+    expect(secretButton('REGION')).toHaveAttribute('aria-checked', 'false');
+    expect(secretButton('TOKEN')).toHaveAttribute('aria-checked', 'true');
+    expect(plaintextButton('TOKEN')).toHaveAttribute('aria-checked', 'false');
     expect(screen.getByText('1 secret · 1 plaintext')).toBeInTheDocument();
   });
 
@@ -431,8 +431,8 @@ describe('EnvImportModal — source visibility markers', () => {
         ],
       }),
     );
-    expect(plaintextButton('REGION')).toHaveAttribute('aria-pressed', 'true');
-    expect(secretButton('TOKEN')).toHaveAttribute('aria-pressed', 'true');
+    expect(plaintextButton('REGION')).toHaveAttribute('aria-checked', 'true');
+    expect(secretButton('TOKEN')).toHaveAttribute('aria-checked', 'true');
   });
 });
 
@@ -443,9 +443,9 @@ describe('EnvImportModal — visibility survives a re-parse', () => {
     fireEvent.change(screen.getByRole('textbox', { name: 'Environment file content' }), {
       target: { value: 'LOG_LEVEL=info\nAPI_KEY=sk_live_abc\nNEW=1' },
     });
-    expect(plaintextButton('LOG_LEVEL')).toHaveAttribute('aria-pressed', 'true');
-    expect(secretButton('API_KEY')).toHaveAttribute('aria-pressed', 'true');
-    expect(secretButton('NEW')).toHaveAttribute('aria-pressed', 'true');
+    expect(plaintextButton('LOG_LEVEL')).toHaveAttribute('aria-checked', 'true');
+    expect(secretButton('API_KEY')).toHaveAttribute('aria-checked', 'true');
+    expect(secretButton('NEW')).toHaveAttribute('aria-checked', 'true');
   });
 
   it('does not apply a bulk choice to a row added afterward', () => {
@@ -454,8 +454,8 @@ describe('EnvImportModal — visibility survives a re-parse', () => {
     fireEvent.change(screen.getByRole('textbox', { name: 'Environment file content' }), {
       target: { value: 'LOG_LEVEL=info\nNEW=1' },
     });
-    expect(plaintextButton('LOG_LEVEL')).toHaveAttribute('aria-pressed', 'true');
-    expect(secretButton('NEW')).toHaveAttribute('aria-pressed', 'true');
+    expect(plaintextButton('LOG_LEVEL')).toHaveAttribute('aria-checked', 'true');
+    expect(secretButton('NEW')).toHaveAttribute('aria-checked', 'true');
   });
 });
 
@@ -492,7 +492,7 @@ describe('EnvImportModal — file picker', () => {
       fireEvent.change(input, { target: { files: [file] } });
     });
     expect(await screen.findByText('FOO')).toBeInTheDocument();
-    expect(secretButton('FOO')).toHaveAttribute('aria-pressed', 'true');
+    expect(secretButton('FOO')).toHaveAttribute('aria-checked', 'true');
   });
 });
 
@@ -518,5 +518,23 @@ describe('EnvImportModal — fixed mask', () => {
     expect(rowFor('PIN').querySelector('code')).toHaveTextContent('123');
     fireEvent.click(within(rowFor('PIN')).getByRole('button', { name: 'Hide value' }));
     expect(rowFor('PIN').querySelector('code')).toHaveTextContent(SECRET_PREVIEW);
+  });
+});
+
+describe('EnvImportModal — submit error', () => {
+  it('announces a rejected import', async () => {
+    const onImport = vi.fn().mockRejectedValue(new Error('gateway is down'));
+    render(
+      <EnvImportModal
+        onClose={vi.fn()}
+        onImport={onImport}
+        existingVariables={[]}
+        sets={[]}
+        initialText="C=3"
+      />,
+    );
+    fireEvent.click(screen.getByRole('button', { name: 'Import 1' }));
+    expect(await screen.findByRole('alert')).toHaveTextContent('gateway is down');
+    expect(onImport).toHaveBeenCalledTimes(1);
   });
 });

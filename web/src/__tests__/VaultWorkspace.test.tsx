@@ -456,6 +456,8 @@ describe('VaultWorkspace — inspector selection', () => {
     expect(
       screen.queryByRole('option', { name: /POSTGRES_URL/i }),
     ).not.toBeInTheDocument();
+    const visible = screen.getByRole('option', { name: /REDIS_URL/i });
+    expect(visible).toHaveAttribute('tabindex', '0');
   });
 
   it('clears the selection after deleting the inspected variable', async () => {
@@ -481,6 +483,44 @@ describe('VaultWorkspace — inspector selection', () => {
     await screen.findByRole('heading', { name: 'POSTGRES_URL' });
     fireEvent.click(screen.getByRole('button', { name: /close inspector/i }));
     expect(await screen.findByText('Variables overview')).toBeInTheDocument();
+  });
+
+  it('keeps exactly one row in the tab order', async () => {
+    renderWorkspace();
+    const list = await screen.findByRole('listbox', { name: 'Variables' });
+    const before = within(list).getAllByRole('option');
+    expect(before.filter((option) => option.tabIndex === 0)).toEqual([before[0]]);
+    expect(before[0]).toHaveAccessibleName(/POSTGRES_URL/i);
+    const usedBy = within(list).getByText('used by', { hidden: true });
+    expect(usedBy).toHaveClass('whitespace-nowrap');
+    expect(usedBy.parentElement).toHaveClass('grid-cols-[minmax(0,1.6fr)_4rem_minmax(0,0.8fr)_minmax(0,1.2fr)_4.5rem]');
+
+    fireEvent.click(before[1]);
+    const after = within(list).getAllByRole('option');
+    expect(after.filter((option) => option.tabIndex === 0)).toEqual([after[1]]);
+    expect(after[1]).toHaveAccessibleName(/REDIS_URL/i);
+  });
+
+  it('moves focus with selection when a row is focused', async () => {
+    renderWorkspace();
+    const postgres = await screen.findByRole('option', { name: /POSTGRES_URL/i });
+    fireEvent.click(postgres);
+    postgres.focus();
+    fireEvent.keyDown(postgres, { key: 'ArrowDown' });
+    const redis = await screen.findByRole('option', { name: /REDIS_URL/i, selected: true });
+    expect(redis).toBe(document.activeElement);
+  });
+
+  it('moves selection without taking focus from the search field', async () => {
+    renderWorkspace();
+    await screen.findByRole('option', { name: /POSTGRES_URL/i });
+    const search = screen.getByRole('textbox', { name: 'Filter variables' });
+    search.focus();
+    fireEvent.keyDown(document.body, { key: 'ArrowDown' });
+    expect(
+      await screen.findByRole('option', { name: /POSTGRES_URL/i, selected: true }),
+    ).toBeInTheDocument();
+    expect(document.activeElement).toBe(search);
   });
 
   it('moves the selection with arrow keys', async () => {
@@ -572,6 +612,196 @@ describe('VaultWorkspace — inspector selection', () => {
     });
     expect(screen.queryByRole('button', { name: 'Save' })).not.toBeInTheDocument();
     expect(api.getVariable).not.toHaveBeenCalled();
+  });
+});
+
+describe('VaultWorkspace — mutation errors', () => {
+  const variables = [
+    { key: 'POSTGRES_URL', type: 'string' as const, is_secret: true },
+  ];
+  const sets = [{ name: 'prod', count: 1 }];
+
+  beforeEach(() => {
+    vi.mocked(api.fetchVariableStoreStatus).mockResolvedValue({
+      locked: false,
+      encrypted: true,
+      unlock_source: 'api',
+    });
+    vi.mocked(api.fetchVariables).mockResolvedValue(variables);
+    vi.mocked(api.fetchVariableSets).mockResolvedValue(sets);
+    vi.mocked(api.fetchVariableUsage).mockResolvedValue({});
+    useVaultStore.setState({
+      variables,
+      sets,
+      usage: {},
+      usageLoaded: true,
+      recentlyEdited: {},
+      loading: false,
+      error: null,
+      locked: false,
+      encrypted: true,
+      unlockSource: 'api',
+    });
+  });
+
+  function dismissToasts() {
+    const region = screen.getByRole('region', { name: 'Notifications' });
+    within(region).queryAllByRole('button', { name: 'Dismiss' }).forEach((button) => {
+      fireEvent.click(button);
+    });
+  }
+
+  async function openDelete() {
+    fireEvent.click(await screen.findByRole('option', { name: /POSTGRES_URL/i }));
+    fireEvent.click(await screen.findByRole('button', { name: /delete variable/i }));
+    fireEvent.click(await screen.findByRole('button', { name: /delete "POSTGRES_URL"/i }));
+  }
+
+  it('shows the server message when a delete fails, and nothing when cancelled', async () => {
+    vi.mocked(api.deleteVariable).mockRejectedValueOnce(
+      new api.HTTPError(409, 'variable is referenced by set prod'),
+    );
+    renderWithToasts();
+    await openDelete();
+    expect(await screen.findByRole('alert')).toHaveTextContent(
+      'Delete variable failed: variable is referenced by set prod',
+    );
+
+    dismissToasts();
+    fireEvent.click(screen.getByRole('button', { name: 'Cancel' }));
+    vi.mocked(api.deleteVariable).mockRejectedValueOnce(new DOMException('x', 'AbortError'));
+    await openDelete();
+    await act(async () => {
+      await Promise.resolve();
+    });
+    expect(screen.queryByRole('alert')).not.toBeInTheDocument();
+  });
+
+  it('pauses a delete when the credential is rejected', async () => {
+    vi.mocked(api.deleteVariable).mockRejectedValueOnce(new api.AuthError());
+    renderWithToasts();
+    await openDelete();
+    expect(await screen.findByRole('alert')).toHaveTextContent(
+      'Delete variable paused. Verify your gateway credential to resume.',
+    );
+  });
+
+  it('shows the server message, an auth pause, and no toast for lock', async () => {
+    vi.mocked(api.relockVariableStore).mockRejectedValueOnce(
+      new api.HTTPError(409, 'store is in use'),
+    );
+    renderWithToasts();
+    await act(async () => {
+      fireEvent.click(await screen.findByRole('button', { name: 'Lock variables' }));
+    });
+    expect(await screen.findByRole('alert')).toHaveTextContent('Lock failed: store is in use');
+
+    dismissToasts();
+    vi.mocked(api.relockVariableStore).mockRejectedValueOnce(new api.AuthError());
+    await act(async () => {
+      fireEvent.click(screen.getByRole('button', { name: 'Lock variables' }));
+    });
+    expect(await screen.findByRole('alert')).toHaveTextContent(
+      'Lock paused. Verify your gateway credential to resume.',
+    );
+
+    dismissToasts();
+    vi.mocked(api.relockVariableStore).mockRejectedValueOnce(new DOMException('x', 'AbortError'));
+    await act(async () => {
+      fireEvent.click(screen.getByRole('button', { name: 'Lock variables' }));
+      await Promise.resolve();
+    });
+    expect(screen.queryByRole('alert')).not.toBeInTheDocument();
+  });
+
+  async function saveSet(name: string) {
+    fireEvent.click(await screen.findByRole('button', { name: /new set/i }));
+    fireEvent.change(screen.getByLabelText('New set name'), { target: { value: name } });
+    fireEvent.click(screen.getByRole('button', { name: 'Save set' }));
+  }
+
+  it('shows the server message, an auth pause, and no toast for create set', async () => {
+    vi.mocked(api.createVariableSet).mockRejectedValueOnce(
+      new api.HTTPError(400, 'set name is reserved'),
+    );
+    renderWithToasts();
+    await saveSet('staging');
+    expect(await screen.findByRole('alert')).toHaveTextContent(
+      'Create set failed: set name is reserved',
+    );
+
+    dismissToasts();
+    vi.mocked(api.createVariableSet).mockRejectedValueOnce(new api.AuthError());
+    fireEvent.click(screen.getByRole('button', { name: 'Save set' }));
+    expect(await screen.findByRole('alert')).toHaveTextContent(
+      'Create set paused. Verify your gateway credential to resume.',
+    );
+
+    dismissToasts();
+    vi.mocked(api.createVariableSet).mockRejectedValueOnce(new DOMException('x', 'AbortError'));
+    fireEvent.click(screen.getByRole('button', { name: 'Save set' }));
+    await act(async () => {
+      await Promise.resolve();
+    });
+    expect(screen.queryByRole('alert')).not.toBeInTheDocument();
+  });
+
+  async function confirmDeleteSet() {
+    fireEvent.click(await screen.findByRole('button', { name: 'Delete set prod' }));
+    fireEvent.click(await screen.findByRole('button', { name: /delete "prod"/i }));
+  }
+
+  it('shows the server message, an auth pause, and no toast for delete set', async () => {
+    vi.mocked(api.deleteVariableSet).mockRejectedValueOnce(
+      new api.HTTPError(409, 'set is injected'),
+    );
+    renderWithToasts();
+    await confirmDeleteSet();
+    expect(await screen.findByRole('alert')).toHaveTextContent('Delete set failed: set is injected');
+
+    dismissToasts();
+    vi.mocked(api.deleteVariableSet).mockRejectedValueOnce(new api.AuthError());
+    await confirmDeleteSet();
+    expect(await screen.findByRole('alert')).toHaveTextContent(
+      'Delete set paused. Verify your gateway credential to resume.',
+    );
+
+    dismissToasts();
+    vi.mocked(api.deleteVariableSet).mockRejectedValueOnce(new DOMException('x', 'AbortError'));
+    await confirmDeleteSet();
+    await act(async () => {
+      await Promise.resolve();
+    });
+    expect(screen.queryByRole('alert')).not.toBeInTheDocument();
+  });
+
+  async function moveToProd() {
+    fireEvent.click(await screen.findByRole('option', { name: /POSTGRES_URL/i }));
+    fireEvent.change(await screen.findByLabelText('Move to set'), { target: { value: 'prod' } });
+  }
+
+  it('shows the server message, an auth pause, and no toast for move to set', async () => {
+    vi.mocked(api.assignVariableToSet).mockRejectedValueOnce(
+      new api.HTTPError(400, 'unknown set'),
+    );
+    renderWithToasts();
+    await moveToProd();
+    expect(await screen.findByRole('alert')).toHaveTextContent('Move to set failed: unknown set');
+
+    dismissToasts();
+    vi.mocked(api.assignVariableToSet).mockRejectedValueOnce(new api.AuthError());
+    fireEvent.change(screen.getByLabelText('Move to set'), { target: { value: 'prod' } });
+    expect(await screen.findByRole('alert')).toHaveTextContent(
+      'Move to set paused. Verify your gateway credential to resume.',
+    );
+
+    dismissToasts();
+    vi.mocked(api.assignVariableToSet).mockRejectedValueOnce(new DOMException('x', 'AbortError'));
+    fireEvent.change(screen.getByLabelText('Move to set'), { target: { value: 'prod' } });
+    await act(async () => {
+      await Promise.resolve();
+    });
+    expect(screen.queryByRole('alert')).not.toBeInTheDocument();
   });
 });
 

@@ -34,6 +34,7 @@ export function VaultEncryptForm({
   const [isLocking, setIsLocking] = useState(false);
   const notesId = useId();
   const edgeNoteId = useId();
+  const errorId = useId();
 
   const tooShort = passphrase.length < MIN_PASSPHRASE_LENGTH;
   const edgeSpace = hasEdgeSpace(passphrase);
@@ -105,7 +106,12 @@ export function VaultEncryptForm({
           }}
           placeholder="New passphrase"
           aria-label="New passphrase"
-          aria-describedby={edgeSpace ? `${notesId} ${edgeNoteId}` : notesId}
+          aria-invalid={error ? true : undefined}
+          aria-describedby={
+            [notesId, edgeSpace ? edgeNoteId : null, error ? errorId : null]
+              .filter(Boolean)
+              .join(' ')
+          }
           autoFocus
           className="w-full bg-surface border border-border rounded-lg px-3 py-2 pr-10 text-xs font-mono text-text-primary placeholder:text-text-muted transition-colors"
         />
@@ -128,6 +134,8 @@ export function VaultEncryptForm({
         }}
         placeholder="Confirm passphrase"
         aria-label="Confirm passphrase"
+        aria-invalid={error ? true : undefined}
+        aria-describedby={error ? errorId : undefined}
         className="w-full bg-surface border border-border rounded-lg px-3 py-2 text-xs font-mono text-text-primary placeholder:text-text-muted transition-colors"
         onKeyDown={(e) => {
           if (e.key === 'Enter') handleSubmit();
@@ -148,7 +156,11 @@ export function VaultEncryptForm({
           {guidance}
         </p>
       )}
-      {error && <p className="text-3xs text-status-error">{error}</p>}
+      {error && (
+        <p id={errorId} role="alert" className="text-3xs text-status-error">
+          {error}
+        </p>
+      )}
       <div className="flex justify-end gap-2">
         <button
           onClick={handleCancel}

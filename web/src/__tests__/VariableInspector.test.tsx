@@ -3,7 +3,8 @@ import { render, screen, fireEvent, act, within } from '@testing-library/react';
 import '@testing-library/jest-dom';
 import { VariableInspector } from '../components/vault/VariableInspector';
 import { ToastContainer } from '../components/ui/Toast';
-import type { Consumer, Variable } from '../lib/api';
+import { HTTPError, type Consumer, type Variable } from '../lib/api';
+import { AuthError } from '../lib/gatewayRequest';
 
 const SECRET_VAR: Variable = {
   key: 'API_KEY',
@@ -300,7 +301,7 @@ describe('VariableInspector — edit mode', () => {
     fireEvent.click(screen.getByRole('button', { name: /edit value/i }));
     await flush();
 
-    fireEvent.click(screen.getByRole('button', { name: /plaintext/i }));
+    fireEvent.click(screen.getByRole('radio', { name: /plaintext/i }));
     // Secret → plaintext warns that the value becomes visible.
     expect(
       screen.getByText(/switching to plaintext displays this value/i),
@@ -323,7 +324,7 @@ describe('VariableInspector — edit mode', () => {
     await flush();
 
     // "s3cret-value" is not a number, so switching the type disables Save.
-    fireEvent.click(screen.getByRole('button', { name: /^number$/i }));
+    fireEvent.click(screen.getByRole('radio', { name: /^number$/i }));
     await flush();
     expect(screen.getByRole('button', { name: /^save$/i })).toBeDisabled();
   });
@@ -361,9 +362,9 @@ describe('VariableInspector — edit mode', () => {
     fireEvent.click(screen.getByRole('button', { name: /edit value/i }));
     await flush();
 
-    fireEvent.click(screen.getByRole('button', { name: /^bool$/i }));
+    fireEvent.click(screen.getByRole('radio', { name: /^bool$/i }));
     await flush();
-    fireEvent.click(screen.getByRole('button', { name: /^string$/i }));
+    fireEvent.click(screen.getByRole('radio', { name: /^string$/i }));
     await flush();
 
     // Round-tripping through bool must not leave a blank the next Save would
@@ -704,13 +705,13 @@ describe('VariableInspector — dirty edit reporting', () => {
 
   it('reports a changed type alone as dirty', async () => {
     const { onEditDirtyChange } = await openEdit();
-    fireEvent.click(screen.getByRole('button', { name: /^number$/i }));
+    fireEvent.click(screen.getByRole('radio', { name: /^number$/i }));
     expect(lastReport(onEditDirtyChange)).toBe(true);
   });
 
   it('reports a changed secret flag alone as dirty', async () => {
     const { onEditDirtyChange } = await openEdit();
-    fireEvent.click(screen.getByRole('button', { name: /plaintext/i }));
+    fireEvent.click(screen.getByRole('radio', { name: /plaintext/i }));
     expect(lastReport(onEditDirtyChange)).toBe(true);
   });
 
@@ -734,5 +735,171 @@ describe('VariableInspector — dirty edit reporting', () => {
     const after = new Event('beforeunload', { cancelable: true });
     window.dispatchEvent(after);
     expect(after.defaultPrevented).toBe(true);
+  });
+});
+
+describe('VariableInspector — action errors', () => {
+  function renderInspector(
+    overrides: Partial<Parameters<typeof VariableInspector>[0]> = {},
+  ) {
+    const props = makeProps({ variable: SECRET_VAR, ...overrides });
+    render(
+      <>
+        <VariableInspector {...props} />
+        <ToastContainer />
+      </>,
+    );
+    return props;
+  }
+
+  function alertText() {
+    return screen.getByRole('region', { name: 'Notifications' }).textContent ?? '';
+  }
+
+  function dismissToasts() {
+    const region = screen.getByRole('region', { name: 'Notifications' });
+    within(region).queryAllByRole('button', { name: 'Dismiss' }).forEach((button) => {
+      fireEvent.click(button);
+    });
+  }
+
+  it('shows the server message when save and generate fail', async () => {
+    const onUpdate = vi
+      .fn()
+      .mockRejectedValue(new HTTPError(400, 'value is not valid json'));
+    renderInspector({ onUpdate });
+
+    fireEvent.click(screen.getByRole('button', { name: /edit value/i }));
+    await flush();
+    fireEvent.click(screen.getByRole('button', { name: /^save$/i }));
+    expect(await screen.findByRole('alert')).toHaveTextContent(
+      'Update variable failed: value is not valid json',
+    );
+
+    dismissToasts();
+    fireEvent.click(screen.getByRole('button', { name: /generate new value/i }));
+    fireEvent.click(await screen.findByRole('button', { name: 'Generate and replace' }));
+    expect(await screen.findByRole('alert')).toHaveTextContent(
+      'Generate new value failed: value is not valid json',
+    );
+  });
+
+  it('shows the status hint when reveal, copy, and edit load fail', async () => {
+    const getValue = vi
+      .fn()
+      .mockRejectedValue(new HTTPError(404, 'API error: 404 Not Found'));
+    renderInspector({ getValue });
+
+    fireEvent.click(screen.getByRole('button', { name: /^reveal$/i }));
+    expect(await screen.findByRole('alert')).toHaveTextContent('Reveal failed');
+    expect(alertText()).toContain('404');
+    expect(alertText()).toContain('It may have been removed');
+
+    dismissToasts();
+    fireEvent.click(screen.getByRole('button', { name: /copy value/i }));
+    expect(await screen.findByRole('alert')).toHaveTextContent('Copy value failed');
+    expect(alertText()).toContain('404');
+    expect(alertText()).toContain('It may have been removed');
+
+    dismissToasts();
+    fireEvent.click(screen.getByRole('button', { name: /edit value/i }));
+    expect(await screen.findByRole('alert')).toHaveTextContent('Load value for editing failed');
+    expect(alertText()).toContain('404');
+    expect(alertText()).toContain('It may have been removed');
+  });
+
+  it('describes a clipboard rejection when copying plaintext', async () => {
+    const writeText = vi.fn().mockRejectedValue(new DOMException('denied', 'NotAllowedError'));
+    Object.defineProperty(navigator, 'clipboard', {
+      value: { writeText },
+      configurable: true,
+    });
+    renderInspector({
+      variable: PLAIN_VAR,
+      getValue: vi.fn().mockResolvedValue({ value: 'plain' }),
+    });
+    await flush();
+    fireEvent.click(screen.getByRole('button', { name: /copy value/i }));
+    expect(await screen.findByRole('alert')).toHaveTextContent('Copy value failed: denied');
+  });
+
+  it('pauses on an auth error and stays quiet for a cancellation', async () => {
+    const getValue = vi.fn().mockRejectedValue(new AuthError());
+    renderInspector({ getValue });
+    fireEvent.click(screen.getByRole('button', { name: /^reveal$/i }));
+    expect(await screen.findByRole('alert')).toHaveTextContent(
+      'Reveal paused. Verify your gateway credential to resume.',
+    );
+
+    dismissToasts();
+    getValue.mockRejectedValueOnce(new DOMException('x', 'AbortError'));
+    fireEvent.click(screen.getByRole('button', { name: /copy value/i }));
+    await flush();
+    expect(screen.queryByRole('alert')).not.toBeInTheDocument();
+
+    getValue.mockRejectedValueOnce(new DOMException('x', 'AbortError'));
+    fireEvent.click(screen.getByRole('button', { name: /edit value/i }));
+    await flush();
+    expect(screen.queryByRole('alert')).not.toBeInTheDocument();
+  });
+
+  it('pauses save and generate on an auth error and stays quiet when cancelled', async () => {
+    const onUpdate = vi.fn().mockRejectedValue(new AuthError());
+    renderInspector({ onUpdate });
+    fireEvent.click(screen.getByRole('button', { name: /edit value/i }));
+    await flush();
+    fireEvent.click(screen.getByRole('button', { name: /^save$/i }));
+    expect(await screen.findByRole('alert')).toHaveTextContent(
+      'Update variable paused. Verify your gateway credential to resume.',
+    );
+
+    dismissToasts();
+    onUpdate.mockRejectedValueOnce(new DOMException('x', 'AbortError'));
+    fireEvent.click(screen.getByRole('button', { name: /^save$/i }));
+    await flush();
+    expect(screen.queryByRole('alert')).not.toBeInTheDocument();
+
+    onUpdate.mockRejectedValueOnce(new AuthError());
+    fireEvent.click(screen.getByRole('button', { name: /generate new value/i }));
+    fireEvent.click(await screen.findByRole('button', { name: 'Generate and replace' }));
+    expect(await screen.findByRole('alert')).toHaveTextContent(
+      'Generate new value paused. Verify your gateway credential to resume.',
+    );
+
+    dismissToasts();
+    onUpdate.mockRejectedValueOnce(new DOMException('x', 'AbortError'));
+    fireEvent.click(screen.getByRole('button', { name: /generate new value/i }));
+    fireEvent.click(await screen.findByRole('button', { name: 'Generate and replace' }));
+    await flush();
+    expect(screen.queryByRole('alert')).not.toBeInTheDocument();
+  });
+
+  it('does not toast an edit load after the selection moves', async () => {
+    let rejectValue: (err: unknown) => void = () => {};
+    const getValue = vi.fn().mockImplementation(
+      () =>
+        new Promise<{ value: string }>((_resolve, reject) => {
+          rejectValue = reject;
+        }),
+    );
+    const props = makeProps({ variable: SECRET_VAR, getValue });
+    const view = render(
+      <>
+        <VariableInspector {...props} />
+        <ToastContainer />
+      </>,
+    );
+    fireEvent.click(screen.getByRole('button', { name: /edit value/i }));
+    view.rerender(
+      <>
+        <VariableInspector {...props} variable={PLAIN_VAR} />
+        <ToastContainer />
+      </>,
+    );
+    await act(async () => {
+      rejectValue(new HTTPError(404, 'API error: 404 Not Found'));
+      await Promise.resolve();
+    });
+    expect(screen.queryByRole('alert')).not.toBeInTheDocument();
   });
 });

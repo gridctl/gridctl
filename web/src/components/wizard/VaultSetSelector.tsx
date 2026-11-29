@@ -205,7 +205,7 @@ export function VaultSetSelector({ value, onChange }: VaultSetSelectorProps) {
       </div>
       {value.length === 0 && (
         <p className="text-3xs text-text-muted italic py-2">
-          No secret sets referenced
+          No variable sets referenced
         </p>
       )}
       <div className="space-y-1.5">

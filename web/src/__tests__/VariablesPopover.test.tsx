@@ -168,37 +168,37 @@ describe('VariablesPopover', () => {
     it('shows a secret-value hint by default (string + Secret)', async () => {
       await openCreateForm();
       expect(screen.getByPlaceholderText('secret value')).toBeInTheDocument();
-      expect(screen.getByRole('button', { name: 'Secret' })).toHaveAttribute('aria-pressed', 'true');
+      expect(screen.getByRole('radio', { name: 'Secret' })).toHaveAttribute('aria-checked', 'true');
     });
 
     it('drops the word "secret" when Plaintext is selected', async () => {
       await openCreateForm();
-      fireEvent.click(screen.getByRole('button', { name: /plaintext/i }));
+      fireEvent.click(screen.getByRole('radio', { name: /plaintext/i }));
       expect(screen.queryByPlaceholderText('secret value')).not.toBeInTheDocument();
       expect(screen.getByPlaceholderText('plaintext value')).toBeInTheDocument();
     });
 
     it('hints comma-separated input when list type is selected', async () => {
       await openCreateForm();
-      fireEvent.click(screen.getByRole('button', { name: 'list' }));
+      fireEvent.click(screen.getByRole('radio', { name: 'list' }));
       expect(screen.getByPlaceholderText('item1, item2, item3')).toBeInTheDocument();
     });
 
     it('shows the JSON editor when json type is selected', async () => {
       await openCreateForm();
-      fireEvent.click(screen.getByRole('button', { name: 'json' }));
+      fireEvent.click(screen.getByRole('radio', { name: 'json' }));
       expect(await screen.findByLabelText('JSON value')).toBeInTheDocument();
     });
 
     it('hints a number example when number type is selected', async () => {
       await openCreateForm();
-      fireEvent.click(screen.getByRole('button', { name: 'number' }));
+      fireEvent.click(screen.getByRole('radio', { name: 'number' }));
       expect(screen.getByPlaceholderText('42')).toBeInTheDocument();
     });
 
     it('renders a toggle switch when bool type is selected', async () => {
       await openCreateForm();
-      fireEvent.click(screen.getByRole('button', { name: 'bool' }));
+      fireEvent.click(screen.getByRole('radio', { name: 'bool' }));
       expect(screen.getByRole('switch')).toBeInTheDocument();
     });
   });

@@ -97,7 +97,7 @@ export function VaultLockPrompt({ onUnlock }: VaultLockPromptProps) {
           </div>
 
           {error && (
-            <div id={errorId} className="flex items-center gap-2 text-xs text-status-error">
+            <div id={errorId} role="alert" className="flex items-center gap-2 text-xs text-status-error">
               <AlertCircle size={12} className="flex-shrink-0" />
               <span>{error}</span>
             </div>
