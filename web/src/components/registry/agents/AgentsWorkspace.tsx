@@ -1,19 +1,17 @@
-import { useCallback, useEffect, useId, useMemo, useRef, useState, createElement } from 'react';
+import { useCallback, useEffect, useMemo, useState, createElement } from 'react';
 import { useSearchParams } from 'react-router';
-import { Bot, Download, FileDiff, Globe, List, Package, RefreshCw, Search, Webhook, X } from 'lucide-react';
+import { Bot, Download, FileDiff, Globe, List, Package, RefreshCw, Webhook } from 'lucide-react';
 import { cn } from '../../../lib/cn';
-import { WORKSPACE_LABELS } from '../../../types/workspace';
 import { IconButton } from '../../ui/IconButton';
-import { WorkspaceHeader } from '../../ui/WorkspaceHeader';
-import { useUIStore } from '../../../stores/useUIStore';
 import { ConfirmDialog } from '../../ui/ConfirmDialog';
 import { showToast } from '../../ui/Toast';
-import { FailedState, FailureBanner } from '../../ui/EmptyState';
-import { WorkspaceShell } from '../../layout/WorkspaceShell';
 import { useCommandRegistry } from '../../../hooks/useCommandRegistry';
+import { useFuzzySearch } from '../../../hooks/useFuzzySearch';
 import { useRegistryStore } from '../../../stores/useRegistryStore';
 import { useWizardStore } from '../../../stores/useWizardStore';
-import { LibraryKindSwitch } from '../LibraryKindSwitch';
+import { LibrarySegmentShell } from '../../library/LibrarySegmentShell';
+import { useInspectorEscape } from '../../library/useInspectorEscape';
+import { useSelectionDeepLink } from '../../library/useSelectionDeepLink';
 import type { RegistryKind } from '../../../lib/registryKind';
 import { AgentCard } from './AgentCard';
 import { AgentDetailPanel } from './AgentDetailPanel';
@@ -42,16 +40,16 @@ interface AgentsWorkspaceProps {
  * usage KPIs, and no run chrome.
  */
 export function AgentsWorkspace({ onKindChange }: AgentsWorkspaceProps) {
-  const headingId = useId();
-  const compact = useUIStore((st) => st.compactMode.library);
   const [searchParams, setSearchParams] = useSearchParams();
   const agents = useRegistryStore((s) => s.agents);
   const agentStatuses = useRegistryStore((s) => s.agentStatuses);
   const openWizard = useWizardStore((s) => s.open);
   const [loadError, setLoadError] = useState<string | null>(null);
+  // The store can hold a list from before this segment mounted. Deep-link
+  // checks wait for this fetch so a just-imported agent is not rejected.
+  const [segmentLoaded, setSegmentLoaded] = useState(false);
 
   const isLoading = agents === null;
-  const hasAgents = (agents ?? []).length > 0;
 
   // URL state, following the workspace's grammar: defaults omitted,
   // replace-history updates.
@@ -90,6 +88,7 @@ export function AgentsWorkspace({ onKindChange }: AgentsWorkspaceProps) {
       ]);
       useRegistryStore.getState().setAgents(list);
       useRegistryStore.getState().setAgentStatuses(statuses);
+      setSegmentLoaded(true);
       setLoadError(null);
     } catch (err) {
       if (!isCancellation(err)) setLoadError(describeError(err, 'Load agents').text);
@@ -104,21 +103,20 @@ export function AgentsWorkspace({ onKindChange }: AgentsWorkspaceProps) {
     void refresh();
   }, [refresh]);
 
-  // Deep-link contract for ?selected=: wait for the load to resolve, then
-  // toast-and-clear on a miss (mirrors /library/:skillName).
-  const lastResolvedRef = useRef<string | null>(null);
-  useEffect(() => {
-    if (!selectedName) {
-      lastResolvedRef.current = null;
-      return;
-    }
-    if (lastResolvedRef.current === selectedName || isLoading) return;
-    lastResolvedRef.current = selectedName;
-    if (!(agents ?? []).some((a) => a.name === selectedName)) {
-      showToast('error', `Agent "${selectedName}" not found`);
-      setSelectedName(null);
-    }
-  }, [selectedName, isLoading, agents, setSelectedName]);
+  const clearSelected = useCallback(() => setSelectedName(null), [setSelectedName]);
+  useInspectorEscape(selectedName !== null, clearSelected);
+  useSelectionDeepLink({
+    selected: selectedName,
+    loaded: segmentLoaded,
+    exists: (agents ?? []).some((a) => a.name === selectedName),
+    kindLabel: 'Agent',
+    onClear: clearSelected,
+  });
+
+  const retry = useCallback(() => {
+    setLoadError(null);
+    void refresh();
+  }, [refresh]);
 
   const handleImport = useCallback(() => openWizard('skill'), [openWizard]);
 
@@ -251,23 +249,6 @@ export function AgentsWorkspace({ onKindChange }: AgentsWorkspaceProps) {
   const [editorAgent, setEditorAgent] = useState<RegistryAgent | null>(null);
   const [confirmDelete, setConfirmDelete] = useState<string | null>(null);
 
-  // Esc closes the inspector — but never while any dialog is open (the
-  // editor, the delete confirm, or the drift dialog nested inside the
-  // projection rows; the role probe covers them all without prop
-  // drilling) and never while focus is in a text input.
-  useEffect(() => {
-    if (!selectedName) return;
-    const handler = (e: KeyboardEvent) => {
-      if (e.key !== 'Escape') return;
-      if (document.querySelector('[role="dialog"]')) return;
-      const t = e.target as HTMLElement | null;
-      if (t && (t.tagName === 'INPUT' || t.tagName === 'TEXTAREA' || t.isContentEditable)) return;
-      setSelectedName(null);
-    };
-    window.addEventListener('keydown', handler);
-    return () => window.removeEventListener('keydown', handler);
-  }, [selectedName, setSelectedName]);
-
   const handleDeleteConfirm = useCallback(async () => {
     if (!confirmDelete) return;
     try {
@@ -285,15 +266,7 @@ export function AgentsWorkspace({ onKindChange }: AgentsWorkspaceProps) {
     }
   }, [confirmDelete, selectedName, setSelectedName, refresh]);
 
-  // Search + source grouping.
-  const visibleAgents = useMemo(() => {
-    const q = searchQuery.trim().toLowerCase();
-    const list = agents ?? [];
-    if (!q) return list;
-    return list.filter(
-      (a) => a.name.toLowerCase().includes(q) || a.description.toLowerCase().includes(q),
-    );
-  }, [agents, searchQuery]);
+  const visibleAgents = useFuzzySearch(agents ?? [], searchQuery);
 
   const groups = useMemo(() => {
     const bySource = new Map<string, RegistryAgent[]>();
@@ -316,219 +289,163 @@ export function AgentsWorkspace({ onKindChange }: AgentsWorkspaceProps) {
     [selectedName, agents],
   );
 
-  const inspector = (
-    <AgentDetailPanel
-      agent={selectedAgent}
-      statuses={selectedAgent ? statusMap.get(selectedAgent.name) ?? [] : []}
-      onClose={() => setSelectedName(null)}
-      onEdit={setEditorAgent}
-      onDelete={(a) => setConfirmDelete(a.name)}
-      onRefresh={refresh}
-    />
-  );
-
   return (
-    <div className="absolute inset-0 flex flex-col bg-background text-text-primary overflow-hidden">
-      <WorkspaceShell workspace="library" defaultRightPct={30} minRightPx={300} right={inspector} rightKey={selectedAgent?.name ?? null}>
-        <section aria-labelledby={headingId} className="flex flex-col h-full overflow-hidden">
-          <WorkspaceHeader
-            title={WORKSPACE_LABELS.library}
-            headingId={headingId}
-            compact={compact}
-            switcher={<LibraryKindSwitch kind="agent" onChange={onKindChange} />}
-            summary={isLoading ? undefined : (
-              <span className="font-mono">
-                {agents.length} {agents.length === 1 ? 'agent' : 'agents'}
-              </span>
-            )}
-            actions={(
-              <>
-                <button
-                  onClick={handleImport}
-                  className="flex items-center gap-1.5 px-3 py-1.5 text-xs font-medium whitespace-nowrap text-secondary hover:text-secondary/80 border border-secondary/25 hover:bg-secondary/10 rounded-lg transition-colors"
-                  title="Import agents from a git repository (discovered from agents/*.md)"
-                >
-                  <Download size={12} /> Import
-                </button>
-                {staleAgents.length > 0 && (
-                  <button
-                    type="button"
-                    onClick={() => void handleSyncStale()}
-                    disabled={syncingStale}
-                    aria-busy={syncingStale}
-                    className="inline-flex items-center gap-1.5 text-xs px-3 py-1.5 rounded-lg border border-primary/30 bg-primary/10 text-primary hover:bg-primary/20 transition-colors disabled:opacity-60"
-                  >
-                    <RefreshCw size={12} aria-hidden="true" className={syncingStale ? 'animate-spin' : undefined} />
-                    <span aria-live="polite">
-                      {syncingStale
-                        ? 'Syncing…'
-                        : `Sync ${staleAgents.length} stale agent${staleAgents.length === 1 ? '' : 's'}`}
-                    </span>
-                  </button>
-                )}
-                <IconButton icon={RefreshCw} onClick={() => void refresh()} tooltip="Refresh" size="sm" variant="ghost" />
-              </>
-            )}
+    <LibrarySegmentShell
+      kind="agent"
+      onKindChange={onKindChange}
+      summary={isLoading ? undefined : (
+        <span className="font-mono">
+          {agents.length} {agents.length === 1 ? 'agent' : 'agents'}
+        </span>
+      )}
+      headerActions={(
+        <>
+          <button
+            onClick={handleImport}
+            className="flex items-center gap-1.5 px-3 py-1.5 text-xs font-medium whitespace-nowrap text-secondary hover:text-secondary/80 border border-secondary/25 hover:bg-secondary/10 rounded-lg transition-colors"
+            title="Import agents from a git repository (discovered from agents/*.md)"
           >
-            {/* KPI strip: rendered unconditionally, zero included, matching
-                the Skills segment's contract. No lifecycle or usage KPIs —
-                agents have neither. */}
-            <div className="flex items-center gap-1.5 flex-wrap" role="group" aria-label="Agent projection summary">
-              <AgentKpi label="Total" value={isLoading ? null : kpis.total} />
-              <AgentKpi
-                label="Projected"
-                value={isLoading ? null : kpis.projected}
-                detail={isLoading ? undefined : `of ${kpis.total}`}
-              />
-              <AgentKpi label="Drifted" value={isLoading ? null : kpis.drifted} />
+            <Download size={12} /> Import
+          </button>
+          {staleAgents.length > 0 && (
+            <button
+              type="button"
+              onClick={() => void handleSyncStale()}
+              disabled={syncingStale}
+              aria-busy={syncingStale}
+              className="inline-flex items-center gap-1.5 text-xs px-3 py-1.5 rounded-lg border border-primary/30 bg-primary/10 text-primary hover:bg-primary/20 transition-colors disabled:opacity-60"
+            >
+              <RefreshCw size={12} aria-hidden="true" className={syncingStale ? 'animate-spin' : undefined} />
+              <span aria-live="polite">
+                {syncingStale
+                  ? 'Syncing…'
+                  : `Sync ${staleAgents.length} stale agent${staleAgents.length === 1 ? '' : 's'}`}
+              </span>
+            </button>
+          )}
+          <IconButton icon={RefreshCw} onClick={() => void refresh()} tooltip="Refresh" size="sm" variant="ghost" />
+        </>
+      )}
+      headerBelow={(
+        <div className="flex items-center gap-1.5 flex-wrap" role="group" aria-label="Agent projection summary">
+          <AgentKpi label="Total" value={isLoading ? null : kpis.total} />
+          <AgentKpi
+            label="Projected"
+            value={isLoading ? null : kpis.projected}
+            detail={isLoading ? undefined : `of ${kpis.total}`}
+          />
+          <AgentKpi label="Drifted" value={isLoading ? null : kpis.drifted} />
+        </div>
+      )}
+      search={{ plural: 'agents', value: searchQuery, onChange: setSearchQuery }}
+      catalog={{
+        label: 'Agents',
+        plural: 'agents',
+        loaded: !isLoading,
+        total: (agents ?? []).length,
+        visibleCount: visibleAgents.length,
+        error: loadError,
+        onRetry: retry,
+        empty: {
+          icon: Bot,
+          title: 'No agents imported',
+          description: (
+            <>
+              Agents are discovered from <span className="font-mono">agents/*.md</span> in an
+              imported repository, then projected into each client's agents directory.
+            </>
+          ),
+          action: (
+            <button
+              onClick={handleImport}
+              className="flex items-center gap-1.5 px-3 py-1.5 text-xs font-medium text-primary bg-primary/10 hover:bg-primary/15 border border-primary/20 rounded-lg transition-colors"
+            >
+              <Download size={12} /> Import from git
+            </button>
+          ),
+        },
+      }}
+      defaultRightPct={30}
+      minRightPx={300}
+      rightKey={selectedAgent?.name ?? null}
+      inspector={(
+        <AgentDetailPanel
+          agent={selectedAgent}
+          statuses={selectedAgent ? statusMap.get(selectedAgent.name) ?? [] : []}
+          onClose={clearSelected}
+          onEdit={setEditorAgent}
+          onDelete={(a) => setConfirmDelete(a.name)}
+          onRefresh={refresh}
+        />
+      )}
+      overlay={(
+        <>
+          <ConfirmDialog
+            isOpen={confirmDelete !== null}
+            onClose={() => setConfirmDelete(null)}
+            onConfirm={() => void handleDeleteConfirm()}
+            title="Delete agent"
+            message={
+              <>
+                <p>
+                  Delete <span className="font-mono text-primary">{confirmDelete}</span> from the
+                  canonical store?
+                </p>
+                <p>
+                  Its projected copies in client directories are removed with it. This action cannot
+                  be undone.
+                </p>
+              </>
+            }
+            confirmLabel={
+              <span>
+                Delete <span className="font-mono">"{confirmDelete}"</span>
+              </span>
+            }
+            variant="danger"
+          />
+
+          <AgentEditor
+            isOpen={editorAgent !== null}
+            agent={editorAgent}
+            onClose={() => setEditorAgent(null)}
+            onSaved={refresh}
+          />
+        </>
+      )}
+    >
+      <div className="p-4 flex flex-col gap-5">
+        {groups.map((group) => (
+          <section key={group.source} aria-label={`Agents from ${group.source}`}>
+            <div className="flex items-center gap-2 mb-2">
+              <span className="text-3xs uppercase tracking-wider font-medium text-text-muted">
+                {group.source}
+              </span>
+              <span className="text-3xs text-text-muted font-mono">{group.members.length}</span>
             </div>
-          </WorkspaceHeader>
-
-          {/* Search bar, mirroring the Skills segment's treatment. */}
-          <div className="px-4 pt-3 pb-2.5 bg-surface/60 backdrop-blur-sm border-b border-border/40 flex-shrink-0">
-            <div className="relative">
-              <Search size={13} className="absolute left-3 top-1/2 -translate-y-1/2 text-text-muted pointer-events-none" />
-              <input
-                value={searchQuery}
-                onChange={(e) => setSearchQuery(e.target.value)}
-                placeholder="Search agents…"
-                aria-label="Filter agents"
-                className="w-full bg-background/60 border border-border/40 rounded-lg pl-9 pr-8 py-2 text-sm text-text-primary placeholder:text-text-muted transition-colors"
-              />
-              {searchQuery && (
-                <button
-                  onClick={() => setSearchQuery('')}
-                  aria-label="Clear search"
-                  className="absolute right-2.5 top-1/2 -translate-y-1/2 p-0.5 rounded hover:bg-surface-highlight transition-colors"
-                >
-                  <X size={13} className="text-text-muted" />
-                </button>
-              )}
+            <div
+              style={{
+                display: 'grid',
+                gridTemplateColumns: 'repeat(auto-fill, minmax(280px, 1fr))',
+                gap: '12px',
+              }}
+            >
+              {group.members.map((agent) => (
+                <AgentCard
+                  key={agent.name}
+                  agent={agent}
+                  statuses={statusMap.get(agent.name) ?? []}
+                  isActive={agent.name === selectedName}
+                  onSelect={(a) => setSelectedName(a.name)}
+                  onEdit={setEditorAgent}
+                  onDelete={(a) => setConfirmDelete(a.name)}
+                />
+              ))}
             </div>
-          </div>
-
-          <div className="flex-1 overflow-y-auto scrollbar-dark flex flex-col">
-            {isLoading && loadError && (
-              <FailedState
-                feature="Agents"
-                message={loadError}
-                onRetry={() => {
-                  setLoadError(null);
-                  void refresh();
-                }}
-                className="flex-1"
-              />
-            )}
-            {isLoading && !loadError && (
-              <p className="px-6 py-4 text-xs text-text-muted">Loading agents…</p>
-            )}
-            {!isLoading && loadError && (
-              <FailureBanner message={loadError} onRetry={() => void refresh()} className="mx-4" />
-            )}
-
-            {!isLoading && !hasAgents && (
-              <div className="h-full flex flex-col items-center justify-center text-text-muted gap-3 animate-fade-in-scale p-8 text-center">
-                <div className="p-4 rounded-xl bg-surface-elevated/50 border border-border/30">
-                  <Bot size={32} className="text-text-muted" />
-                </div>
-                <span className="text-sm text-text-secondary">No agents imported</span>
-                <span className="text-2xs text-text-muted max-w-sm">
-                  Agents are discovered from <span className="font-mono">agents/*.md</span> in an
-                  imported repository, then projected into each client's agents directory.
-                </span>
-                <button
-                  onClick={handleImport}
-                  className="flex items-center gap-1.5 px-3 py-1.5 text-xs font-medium text-primary bg-primary/10 hover:bg-primary/15 border border-primary/20 rounded-lg transition-colors"
-                >
-                  <Download size={12} /> Import from git
-                </button>
-              </div>
-            )}
-
-            {!isLoading && hasAgents && visibleAgents.length === 0 && (
-              <div className="h-full flex flex-col items-center justify-center text-text-muted gap-3 animate-fade-in-scale p-8">
-                <div className="p-4 rounded-xl bg-surface-elevated/50 border border-border/30">
-                  <Search size={28} className="text-text-muted" />
-                </div>
-                <span className="text-sm text-text-secondary">No agents match "{searchQuery}"</span>
-                <button
-                  onClick={() => setSearchQuery('')}
-                  className="text-xs text-primary hover:text-primary-light transition-colors underline underline-offset-2"
-                >
-                  Clear search
-                </button>
-              </div>
-            )}
-
-            {!isLoading && visibleAgents.length > 0 && (
-              <div className="p-4 flex flex-col gap-5">
-                {groups.map((group) => (
-                  <section key={group.source} aria-label={`Agents from ${group.source}`}>
-                    <div className="flex items-center gap-2 mb-2">
-                      <span className="text-3xs uppercase tracking-wider font-medium text-text-muted">
-                        {group.source}
-                      </span>
-                      <span className="text-3xs text-text-muted font-mono">{group.members.length}</span>
-                    </div>
-                    <div
-                      style={{
-                        display: 'grid',
-                        gridTemplateColumns: 'repeat(auto-fill, minmax(280px, 1fr))',
-                        gap: '12px',
-                      }}
-                    >
-                      {group.members.map((agent) => (
-                        <AgentCard
-                          key={agent.name}
-                          agent={agent}
-                          statuses={statusMap.get(agent.name) ?? []}
-                          isActive={agent.name === selectedName}
-                          onSelect={(a) => setSelectedName(a.name)}
-                          onEdit={setEditorAgent}
-                          onDelete={(a) => setConfirmDelete(a.name)}
-                        />
-                      ))}
-                    </div>
-                  </section>
-                ))}
-              </div>
-            )}
-          </div>
-        </section>
-      </WorkspaceShell>
-
-      <ConfirmDialog
-        isOpen={confirmDelete !== null}
-        onClose={() => setConfirmDelete(null)}
-        onConfirm={() => void handleDeleteConfirm()}
-        title="Delete agent"
-        message={
-          <>
-            <p>
-              Delete <span className="font-mono text-primary">{confirmDelete}</span> from the
-              canonical store?
-            </p>
-            <p>
-              Its projected copies in client directories are removed with it. This action cannot
-              be undone.
-            </p>
-          </>
-        }
-        confirmLabel={
-          <span>
-            Delete <span className="font-mono">"{confirmDelete}"</span>
-          </span>
-        }
-        variant="danger"
-      />
-
-      <AgentEditor
-        isOpen={editorAgent !== null}
-        agent={editorAgent}
-        onClose={() => setEditorAgent(null)}
-        onSaved={refresh}
-      />
-    </div>
+          </section>
+        ))}
+      </div>
+    </LibrarySegmentShell>
   );
 }
 

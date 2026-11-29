@@ -1,4 +1,4 @@
-import { describe, it, expect, beforeEach, vi } from 'vitest';
+import { describe, it, expect, beforeEach, afterEach, vi } from 'vitest';
 import '@testing-library/jest-dom';
 import { act, render, screen, fireEvent, waitFor, within } from '@testing-library/react';
 import { MemoryRouter, Route, Routes, useLocation } from 'react-router';
@@ -173,7 +173,7 @@ describe('LibraryWorkspace', () => {
   it('renders a failed state instead of skeleton cards when skills have not loaded', () => {
     useRegistryStore.setState({ skills: null, error: 'boom' });
     renderAt('/library');
-    expect(screen.getByText('Library unavailable')).toBeInTheDocument();
+    expect(screen.getByText('Skills unavailable')).toBeInTheDocument();
     expect(screen.queryByTestId('skill-skeletons')).not.toBeInTheDocument();
     fireEvent.click(screen.getByRole('button', { name: 'Retry' }));
     expect(requestGatewayPoll).toHaveBeenCalled();
@@ -225,7 +225,7 @@ describe('LibraryWorkspace', () => {
 
   it('restores search query from URL ?q= on initial render', () => {
     renderAt('/library?q=incident');
-    const input = screen.getByLabelText('Filter skills') as HTMLInputElement;
+    const input = screen.getByLabelText('Search skills') as HTMLInputElement;
     expect(input.value).toBe('incident');
   });
 
@@ -238,7 +238,7 @@ describe('LibraryWorkspace', () => {
   it('updates the URL when the user types in the search box', async () => {
     let currentSearch = '';
     renderAt('/library', (s) => { currentSearch = s; });
-    const input = screen.getByLabelText('Filter skills') as HTMLInputElement;
+    const input = screen.getByLabelText('Search skills') as HTMLInputElement;
     fireEvent.change(input, { target: { value: 'incident' } });
     await waitFor(() => {
       expect(currentSearch).toContain('q=incident');
@@ -325,8 +325,14 @@ describe('LibraryWorkspace', () => {
       expect(screen.getByRole('heading', { name: 'draft-summarizer' })).toBeInTheDocument();
     });
 
-    it('ignores an unknown ?selected= gracefully (empty state)', () => {
-      renderAt('/library?selected=never-existed');
+    it('toasts and clears an unknown ?selected=', async () => {
+      let currentSearch = '?selected=never-existed';
+      renderAt('/library?selected=never-existed', (s) => { currentSearch = s; });
+      await waitFor(() => {
+        expect(showToast).toHaveBeenCalledWith('error', 'Skill "never-existed" not found');
+      });
+      expect(showToast).toHaveBeenCalledTimes(1);
+      await waitFor(() => expect(currentSearch).not.toContain('selected='));
       expect(screen.getByText(/select a skill to inspect/i)).toBeInTheDocument();
       expect(screen.queryByRole('heading', { name: 'never-existed' })).not.toBeInTheDocument();
     });
@@ -1026,6 +1032,52 @@ describe('LibraryWorkspace', () => {
       const trigger = await screen.findByTestId('run-view-context');
       fireEvent.click(trigger);
       await waitFor(() => expect(latestSearch).toBe('?kind=context'));
+    });
+  });
+
+  describe('Skills header collapse after a kind switch', () => {
+    function rect(width: number): DOMRect {
+      return {
+        width,
+        height: 40,
+        x: 0,
+        y: 0,
+        top: 0,
+        left: 0,
+        right: width,
+        bottom: 40,
+        toJSON: () => ({}),
+      } as DOMRect;
+    }
+
+    afterEach(() => {
+      vi.restoreAllMocks();
+    });
+
+    it('collapses secondary actions when Skills is opened from another segment', () => {
+      vi.spyOn(HTMLElement.prototype, 'getBoundingClientRect').mockReturnValue(rect(400));
+      renderAt('/library?kind=agent');
+
+      fireEvent.click(screen.getByRole('button', { name: 'Skills' }));
+
+      expect(screen.getByRole('button', { name: 'More actions' })).toBeInTheDocument();
+      expect(screen.queryByRole('button', { name: 'Import' })).not.toBeInTheDocument();
+      expect(screen.queryByRole('button', { name: 'Refresh' })).not.toBeInTheDocument();
+      expect(screen.getByRole('button', { name: /New Skill/ })).toBeInTheDocument();
+    });
+
+    it('remeasures the row after leaving Skills and returning', () => {
+      const box = vi.spyOn(HTMLElement.prototype, 'getBoundingClientRect').mockReturnValue(rect(1200));
+      renderAt('/library');
+      expect(screen.queryByRole('button', { name: 'More actions' })).not.toBeInTheDocument();
+      expect(screen.getByRole('button', { name: 'Import' })).toBeInTheDocument();
+
+      fireEvent.click(screen.getByRole('button', { name: 'Agents' }));
+      box.mockReturnValue(rect(400));
+      fireEvent.click(screen.getByRole('button', { name: 'Skills' }));
+
+      expect(screen.getByRole('button', { name: 'More actions' })).toBeInTheDocument();
+      expect(screen.queryByRole('button', { name: 'Import' })).not.toBeInTheDocument();
     });
   });
 });

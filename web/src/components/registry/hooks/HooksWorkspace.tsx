@@ -1,15 +1,13 @@
-import { useCallback, useEffect, useId, useMemo, useState, createElement } from 'react';
+import { useCallback, useEffect, useMemo, useState, createElement } from 'react';
 import { useNavigate, useSearchParams } from 'react-router';
-import { List, Package, RefreshCw, Bot, FileDiff, Globe } from 'lucide-react';
+import { List, Package, RefreshCw, Bot, FileDiff, Globe, Webhook } from 'lucide-react';
 import { cn } from '../../../lib/cn';
-import { WORKSPACE_LABELS } from '../../../types/workspace';
 import { IconButton } from '../../ui/IconButton';
-import { WorkspaceHeader } from '../../ui/WorkspaceHeader';
-import { useUIStore } from '../../../stores/useUIStore';
-import { FailedState, FailureBanner } from '../../ui/EmptyState';
-import { WorkspaceShell } from '../../layout/WorkspaceShell';
 import { useCommandRegistry } from '../../../hooks/useCommandRegistry';
-import { LibraryKindSwitch } from '../LibraryKindSwitch';
+import { useFuzzySearch } from '../../../hooks/useFuzzySearch';
+import { LibrarySegmentShell } from '../../library/LibrarySegmentShell';
+import { useInspectorEscape } from '../../library/useInspectorEscape';
+import { useSelectionDeepLink } from '../../library/useSelectionDeepLink';
 import type { RegistryKind } from '../../../lib/registryKind';
 import { HookCard } from './HookCard';
 import { HookDetailPanel } from './HookDetailPanel';
@@ -26,8 +24,6 @@ interface HooksWorkspaceProps {
 }
 
 export function HooksWorkspace({ onKindChange }: HooksWorkspaceProps) {
-  const headingId = useId();
-  const compact = useUIStore((st) => st.compactMode.library);
   const [searchParams, setSearchParams] = useSearchParams();
   const navigate = useNavigate();
   const hookPins = usePinsStore((s) => s.hookPins);
@@ -139,12 +135,22 @@ export function HooksWorkspace({ onKindChange }: HooksWorkspaceProps) {
   }, [registerCommands, unregisterCommands, refresh, onKindChange]);
 
   const statusMap = useMemo(() => statusesByHook(statuses), [statuses]);
-  const visible = useMemo(() => {
-    const q = searchQuery.trim().toLowerCase();
-    const list = hooks ?? [];
-    if (!q) return list;
-    return list.filter((h) => h.name.toLowerCase().includes(q) || h.description.toLowerCase().includes(q));
-  }, [hooks, searchQuery]);
+  const visible = useFuzzySearch(hooks ?? [], searchQuery);
+
+  const clearSelected = useCallback(() => setSelectedName(null), [setSelectedName]);
+  useInspectorEscape(selectedName !== null, clearSelected);
+  useSelectionDeepLink({
+    selected: selectedName,
+    loaded: hooks !== null,
+    exists: selectedName !== null && (hooks ?? []).some((h) => h.name === selectedName),
+    kindLabel: 'Hook',
+    onClear: clearSelected,
+  });
+
+  const retry = useCallback(() => {
+    setLoadError(null);
+    void refresh();
+  }, [refresh]);
 
   const groups = useMemo(() => {
     const bySource = new Map<string, RegistryHook[]>();
@@ -168,85 +174,64 @@ export function HooksWorkspace({ onKindChange }: HooksWorkspaceProps) {
   );
 
   return (
-    <div className="absolute inset-0 flex flex-col bg-background text-text-primary overflow-hidden">
-      <WorkspaceShell
-        workspace="library"
-        defaultRightPct={30}
-        minRightPx={300}
-        rightKey={selected?.name ?? null}
-        right={(
-          <HookDetailPanel
-            key={selected?.name ?? 'none'}
-            hook={selected}
-            statuses={selected ? statusMap.get(selected.name) ?? [] : []}
-            unsupported={unsupported}
-            onClose={() => setSelectedName(null)}
-            onRefresh={refresh}
-          />
-        )}
-      >
-        <section aria-labelledby={headingId} className="flex flex-col h-full overflow-hidden">
-          <WorkspaceHeader
-            title={WORKSPACE_LABELS.library}
-            headingId={headingId}
-            compact={compact}
-            switcher={<LibraryKindSwitch kind="hook" onChange={onKindChange} />}
-            summary={hooks === null ? undefined : (
-              <span className="font-mono">
-                {hooks.length} {hooks.length === 1 ? 'hook' : 'hooks'}
-              </span>
-            )}
-            actions={<IconButton icon={RefreshCw} onClick={() => void refresh()} tooltip="Refresh" size="sm" variant="ghost" />}
-          />
-          <div className="px-6 py-2">
-            <input
-              aria-label="Search hooks"
-              value={searchQuery}
-              onChange={(e) => setSearchQuery(e.target.value)}
-              placeholder="Search hooks"
-              className="w-full text-xs rounded-lg border border-border bg-background px-3 py-1.5"
-            />
-          </div>
-          <div className="flex-1 overflow-auto px-6 pb-6 flex flex-col gap-4">
-            {hooks === null && loadError && (
-              <FailedState
-                feature="Hooks"
-                message={loadError}
-                onRetry={() => {
-                  setLoadError(null);
-                  void refresh();
-                }}
-                className="flex-1"
-              />
-            )}
-            {hooks !== null && loadError && (
-              <FailureBanner message={loadError} onRetry={() => void refresh()} className="mx-0 mt-0" />
-            )}
-            {hooks === null && !loadError && <p className="text-xs text-text-muted">Loading hooks…</p>}
-            {hooks !== null && groups.length === 0 && (
-              <p className="text-xs text-text-muted">No hooks imported. Hooks enter through a pack.</p>
-            )}
-            {groups.map((group) => (
-              <section key={group.source} aria-label={`Hooks from ${group.source}`}>
-                <h2 className="text-3xs uppercase tracking-wider text-text-muted mb-2">{group.source}</h2>
-                <div className={cn('grid gap-2', 'grid-cols-1 sm:grid-cols-2')}>
-                  {group.members.map((hook) => (
-                    <HookCard
-                      key={hook.name}
-                      hook={hook}
-                      statuses={statusMap.get(hook.name) ?? []}
-                      isActive={hook.name === selectedName}
-                      onSelect={(h) => setSelectedName(h.name)}
-                      pinDrift={(hookPins?.[hook.name]?.status ?? hook.pin_status) === 'drift'}
-                      onOpenPinDrift={(name) => navigate(hookPinsUrl(name, 'drift'))}
-                    />
-                  ))}
-                </div>
-              </section>
-            ))}
-          </div>
-        </section>
-      </WorkspaceShell>
-    </div>
+    <LibrarySegmentShell
+      kind="hook"
+      onKindChange={onKindChange}
+      summary={hooks === null ? undefined : (
+        <span className="font-mono">
+          {hooks.length} {hooks.length === 1 ? 'hook' : 'hooks'}
+        </span>
+      )}
+      headerActions={<IconButton icon={RefreshCw} onClick={() => void refresh()} tooltip="Refresh" size="sm" variant="ghost" />}
+      search={{ plural: 'hooks', value: searchQuery, onChange: setSearchQuery }}
+      catalog={{
+        label: 'Hooks',
+        plural: 'hooks',
+        loaded: hooks !== null,
+        total: (hooks ?? []).length,
+        visibleCount: visible.length,
+        error: loadError,
+        onRetry: retry,
+        empty: {
+          icon: Webhook,
+          title: 'No hooks imported',
+          description: 'Hooks enter through a pack.',
+        },
+      }}
+      defaultRightPct={30}
+      minRightPx={300}
+      rightKey={selected?.name ?? null}
+      inspector={(
+        <HookDetailPanel
+          key={selected?.name ?? 'none'}
+          hook={selected}
+          statuses={selected ? statusMap.get(selected.name) ?? [] : []}
+          unsupported={unsupported}
+          onClose={clearSelected}
+          onRefresh={refresh}
+        />
+      )}
+    >
+      <div className="px-6 pb-6 pt-4 flex flex-col gap-4">
+        {groups.map((group) => (
+          <section key={group.source} aria-label={`Hooks from ${group.source}`}>
+            <h2 className="text-3xs uppercase tracking-wider text-text-muted mb-2">{group.source}</h2>
+            <div className={cn('grid gap-2', 'grid-cols-1 sm:grid-cols-2')}>
+              {group.members.map((hook) => (
+                <HookCard
+                  key={hook.name}
+                  hook={hook}
+                  statuses={statusMap.get(hook.name) ?? []}
+                  isActive={hook.name === selectedName}
+                  onSelect={(h) => setSelectedName(h.name)}
+                  pinDrift={(hookPins?.[hook.name]?.status ?? hook.pin_status) === 'drift'}
+                  onOpenPinDrift={(name) => navigate(hookPinsUrl(name, 'drift'))}
+                />
+              ))}
+            </div>
+          </section>
+        ))}
+      </div>
+    </LibrarySegmentShell>
   );
 }

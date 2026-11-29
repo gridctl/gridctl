@@ -13,7 +13,7 @@ The encrypted store itself is the variable store. Lock state reads "Variables lo
 
 Secret-flagged variable values are secrets or secret values. That wording is allowed only when naming values with the secret flag, never as a navigation or section title. A stored variable chosen for auth is "a stored variable", not "a vault secret".
 
-The skills, agents, hooks, packs, context, and proposals workspace is Library. "Registry" is reserved for the external MCP Registry in `wizard/CatalogPicker.tsx` (including its lowercase `registry` tier badge) and for the on-disk `~/.gridctl/registry` directory named in `system/ResetDialog.tsx`. Every Library segment's header is titled "Library", with the kind switch beside the title; list segments include a summary that counts their loaded items ("12 skills", "3 packs") and omit it while loading.
+The skills, agents, hooks, packs, context, and proposals workspace is Library. "Registry" is reserved for the external MCP Registry in `wizard/CatalogPicker.tsx` (including its lowercase `registry` tier badge) and for the on-disk `~/.gridctl/registry` directory named in `system/ResetDialog.tsx`. Every Library segment's header is titled "Library", with the kind switch beside the title; list segments include a summary that counts their loaded items ("12 skills", "3 packs") and omit it while loading. A new Library segment mounts on `LibrarySegmentShell` and `LibraryInspector` instead of building that frame itself.
 
 A server in the stack is an MCP server. Title-case labels use "MCP Server". Not "Server", and not bare "MCP".
 
@@ -281,6 +281,8 @@ workspaces. Reach for them before duplicating UI:
 | `InspectorValueRow` | `components/inspector/` | Identifier rows in the Stack inspector, the detached inspector, and `SourceProvenance`. The value wraps (`break-all`), is focusable, and has no hover `title`; `copyLabel` adds a `CopyButton` |
 | `CopyButton` | `components/ui/` | Copies through `copyTextToClipboard`, stops click propagation, and shows the result in place for 1.5 seconds ("Copied" or "Copy failed") with a visually hidden status announcement. `label` is the accessible name and names the field. Use it where a toast is unavailable or too loud; `copyWithToast` remains for toolbar copies |
 | `WorkspaceHeader` | `components/ui/` | Every workspace and Library segment. The one visible `<h1>` (`title`, `headingId`), then an optional `switcher`, a one-line truncating `summary` at `text-xs`, and right-aligned `actions`; `children` add rows below. `compact` selects `py-2`. `rowRef` reaches the title row for callers that measure it (the Library header). Empty slots render no wrapper |
+| `LibrarySegmentShell` | `components/library/` | The page frame for every Library segment: kind switch, shared search field, body states, and inspector rail. A new Library segment mounts on this. Global Context uses the frame without search or list states |
+| `LibraryInspector` | `components/library/` | The Library inspector pane. One labelled complementary landmark, the shared header and close control, and the no-selection state. A new Library segment mounts on this |
 | `Tabs` / `Tab` / `TabPanel` | `components/ui/` | Keyboard-operable tab lists. Arrow keys move and select. `InspectorTabList` / `InspectorTabButton` are wrappers that keep inspector chrome. `variant="segmented"` renders an inline segment control (the Traces and Runs switch); `SEGMENT_GROUP_CLASS` and `segmentClass` (`ui/segment.ts`) give a non-tab group, such as `LibraryKindSwitch`, the same chrome |
 | `EmptyState` | `components/ui/` | Anywhere a "no items / no selection" affordance is needed |
 | `FailedState` | `components/ui/` | Failed fetch with nothing loaded. Title is `<feature> unavailable`, with Retry when `onRetry` is set. Not a spinner or an empty collection |
@@ -470,6 +472,7 @@ web/src/components/
 ├── canvas/           CanvasBase                                              ← shared React Flow scaffolding
 ├── graph/            Stack Canvas + custom node types
 ├── stack/            Stack toolbar, table view, and Access Lens
+├── library/          Library segment frame (LibrarySegmentShell, LibraryInspector)
 ├── registry/         Library workspace (LibraryGrid, SkillEditor, …)
 ├── context/          Library Context segment (ContextWorkspace, GlobalContextEditor, ContextInspector)
 ├── palette/          CommandPalette (workspace-scoped via useCommandRegistry)

@@ -3,7 +3,8 @@ import Fuse, { type FuseOptionKey } from 'fuse.js';
 
 // Anything searchable by name + optional description. AgentSkill, the tool rows
 // in ToolsEditor/ToolsPicker, and similar name/description records all satisfy
-// this — the hook is generic so each call site keeps its own item type.
+// this. Callers that search other fields pass `keys` and are not required to
+// have a name.
 export interface FuzzySearchable {
   name: string;
   description?: string;
@@ -36,7 +37,7 @@ const DEFAULT_KEYS: FuseOptionKey<FuzzySearchable>[] = [
 // `items` is coalesced to an empty list defensively: callers can pass a store
 // value that is momentarily null/undefined (e.g. a catalog the gateway returns
 // as null in stackless mode), and `new Fuse(null)` would throw on `.length`.
-export function useFuzzySearch<T extends FuzzySearchable>(
+export function useFuzzySearch<T>(
   items: T[],
   query: string,
   options?: FuzzySearchOptions<T>,

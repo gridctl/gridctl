@@ -1,4 +1,4 @@
-import { useCallback, useEffect, useId, useMemo, useRef, useState } from 'react';
+import { useCallback, useEffect, useMemo, useRef, useState, type ComponentProps, type ReactNode } from 'react';
 import { useNavigate, useParams, useSearchParams } from 'react-router';
 import {
   AlignJustify,
@@ -7,22 +7,20 @@ import {
   List,
   Power,
   PowerOff,
-  Search,
   SquareCheck,
   Trash2,
   X,
   type LucideIcon,
 } from 'lucide-react';
 import { cn } from '../../lib/cn';
-import { isModalDialogOpen } from '../../lib/dom';
-import { WORKSPACE_LABELS } from '../../types/workspace';
 import { Button } from '../ui/Button';
 import { IconButton } from '../ui/IconButton';
-import { WorkspaceHeader } from '../ui/WorkspaceHeader';
 import { SkillEditor } from '../registry/SkillEditor';
 import { SkillCardSkeleton } from '../registry/SkillCardSkeleton';
 import { requestGatewayPoll } from '../../hooks/usePolling';
-import { EmptyState, FailedState, FailureBanner } from '../ui/EmptyState';
+import { LibrarySegmentShell } from '../library/LibrarySegmentShell';
+import { useInspectorEscape } from '../library/useInspectorEscape';
+import { useSelectionDeepLink } from '../library/useSelectionDeepLink';
 import { LibraryGrid, type GroupMode } from '../registry/LibraryGrid';
 import { LibraryTable } from '../registry/LibraryTable';
 import { SkillDetailPanel } from '../registry/SkillDetailPanel';
@@ -41,7 +39,6 @@ import { stateDotClasses } from '../../lib/stateColors';
 import { useUIStore } from '../../stores/useUIStore';
 import { useWizardStore } from '../../stores/useWizardStore';
 import { useLibraryCommands, type LibraryFilter } from '../library/useLibraryCommands';
-import { LibraryKindSwitch } from '../registry/LibraryKindSwitch';
 import { LibraryHeaderActions } from '../registry/LibraryHeaderActions';
 import { shouldCollapseLibraryActions } from '../../lib/libraryHeader';
 import { useContainerWidth } from '../../hooks/useContainerWidth';
@@ -75,7 +72,6 @@ import {
   syncAllSources,
 } from '../../lib/api';
 import { extractRepoInfo } from '../../lib/repo';
-import { WorkspaceShell } from '../layout/WorkspaceShell';
 import type { AgentSkill, ItemState, SkillSourceStatus, SkillUsageStat, SourceSyncResult } from '../../types';
 import { describeError, isCancellation } from '../../lib/describeError';
 
@@ -107,6 +103,34 @@ function isSortMode(value: string | null): value is SortMode {
   return value === 'name' || value === 'state' || value === 'files' || value === 'usage';
 }
 
+type SkillsFrameProps = Omit<
+  ComponentProps<typeof LibrarySegmentShell>,
+  'headerRowRef' | 'headerActions'
+> & {
+  hasUpdates: boolean;
+  headerActions: (collapsed: boolean) => ReactNode;
+};
+
+/**
+ * Skills frame with header-row measurement. Mounts only while Skills is
+ * showing. LibraryWorkspace stays mounted across kind switches, and
+ * useContainerWidth reads its ref only when its effects run, so the ref
+ * has to be created here.
+ */
+function SkillsFrame({ hasUpdates, headerActions, children, ...shellProps }: SkillsFrameProps) {
+  const headerRowRef = useRef<HTMLDivElement>(null);
+  const { width } = useContainerWidth(headerRowRef);
+  return (
+    <LibrarySegmentShell
+      {...shellProps}
+      headerRowRef={headerRowRef}
+      headerActions={headerActions(shouldCollapseLibraryActions(width, hasUpdates))}
+    >
+      {children}
+    </LibrarySegmentShell>
+  );
+}
+
 /**
  * LibraryWorkspace is the catalog view of the skill registry, hosted inside
  * the unified AppShell. Search and filter state mirror the URL so reload,
@@ -115,7 +139,6 @@ function isSortMode(value: string | null): value is SortMode {
  * else surfaces a toast and falls back to `/library`.
  */
 export function LibraryWorkspace() {
-  const headingId = useId();
   const [searchParams, setSearchParams] = useSearchParams();
   const { skillName } = useParams<{ skillName?: string }>();
   const navigate = useNavigate();
@@ -209,7 +232,6 @@ export function LibraryWorkspace() {
   // null means "not loaded yet"; the deep-link error toast must wait for a
   // resolved fetch so a transient mid-fetch render doesn't false-positive.
   const isLoading = skills === null;
-  const hasSkills = (skills ?? []).length > 0;
 
   const { openDetachedWindow, focusDetachedWindow } = useWindowManager();
   const compact = useUIStore((s) => s.compactMode.library);
@@ -499,28 +521,34 @@ export function LibraryWorkspace() {
   }, [navigate, searchParams, skillName]);
 
   // Esc clears an active multi-selection first, then (on a second press) closes
-  // the inspector. Ignored while a modal is open or focus is in a text input
-  // (the search box keeps its own clear affordance). Inert on non-skill
-  // segments: each segment owns Escape there; this handler would otherwise
-  // clear ?selected behind another segment's view or dialogs, or silently eat
-  // a press on an invisible skills multi-selection.
-  useEffect(() => {
-    if (kind !== 'skill') return;
-    if (!selectedName && selectedNames.size === 0) return;
-    const handler = (e: KeyboardEvent) => {
-      if (e.key !== 'Escape' || showEditor) return;
-      if (isModalDialogOpen()) return;
-      const t = e.target as HTMLElement | null;
-      if (t && (t.tagName === 'INPUT' || t.tagName === 'TEXTAREA' || t.isContentEditable)) return;
-      if (selectedNames.size > 0) {
-        setSelectedNames(new Set());
-        return;
-      }
-      setSelectedName(null);
-    };
-    window.addEventListener('keydown', handler);
-    return () => window.removeEventListener('keydown', handler);
-  }, [kind, selectedName, selectedNames.size, showEditor, setSelectedName]);
+  // the inspector. Inert on non-skill segments: this component's hooks still
+  // run when another segment renders, and a shared ?selected= must not toast
+  // "Skill ... not found" for an agent name.
+  const onSkillsEscape = useCallback(() => {
+    if (selectedNames.size > 0) {
+      setSelectedNames(new Set());
+      return;
+    }
+    setSelectedName(null);
+  }, [selectedNames.size, setSelectedName]);
+  useInspectorEscape(
+    kind === 'skill' && !showEditor && (selectedName !== null || selectedNames.size > 0),
+    onSkillsEscape,
+  );
+  const clearSkillSelection = useCallback(() => setSelectedName(null), [setSelectedName]);
+  useSelectionDeepLink({
+    selected: kind === 'skill' ? selectedName : null,
+    loaded: kind === 'skill' && skills !== null,
+    exists: selectedName !== null && (skills ?? []).some((s) => s.name === selectedName),
+    kindLabel: 'Skill',
+    onClear: clearSkillSelection,
+  });
+
+  const registryDetached = useUIStore((s) => s.registryDetached);
+  const retrySkills = useCallback(() => {
+    useRegistryStore.getState().setError(null);
+    requestGatewayPoll();
+  }, []);
 
   const refreshRegistry = useCallback(async () => {
     try {
@@ -884,27 +912,35 @@ export function LibraryWorkspace() {
     />
   );
 
+  const updateCount = (sources ?? []).filter((s) => s.updateAvailable).length;
+
   return (
-    <div className="absolute inset-0 flex flex-col bg-background text-text-primary overflow-hidden">
-      <WorkspaceShell
-        workspace="library"
-        defaultRightPct={30}
-        minRightPx={300}
-        right={inspector}
-        rightKey={selectedSkillObj?.name ?? null}
-      >
-        <section aria-labelledby={headingId} className="flex flex-col h-full overflow-hidden">
-          <LibraryHeader
-            headingId={headingId}
-            skillCount={skills?.length ?? null}
-            kindSwitch={<LibraryKindSwitch kind="skill" onChange={setKind} />}
+    <>
+      <SkillsFrame
+        hasUpdates={updateCount > 0}
+        kind="skill"
+        onKindChange={setKind}
+        summary={skills === null ? undefined : (
+          <span className="font-mono">
+            {skills.length} {skills.length === 1 ? 'skill' : 'skills'}
+          </span>
+        )}
+        headerActions={(collapsed) => (
+          <LibraryHeaderActions
             onNewSkill={handleNewSkill}
             onImportSkill={handleImportSkill}
             onRefresh={refreshRegistry}
             onSync={handleSyncAll}
-            sources={sources ?? []}
-            syncing={syncing}
             onPopout={handlePopout}
+            hasSources={hasSources}
+            updateCount={updateCount}
+            syncing={syncing}
+            detached={registryDetached}
+            collapsed={collapsed}
+          />
+        )}
+        headerBelow={(
+          <SkillKpiStrip
             counts={tabCounts}
             activeTab={activeTab}
             onSelectFilter={setActiveTab}
@@ -919,29 +955,10 @@ export function LibraryWorkspace() {
             onToggleStale={toggleStale}
             compact={compact}
           />
-
-          {/* Search + Filter bar */}
-          <div className="px-4 pt-3 pb-2.5 bg-surface/60 backdrop-blur-sm border-b border-border/40 flex flex-col gap-2 flex-shrink-0">
-            <div className="relative">
-              <Search size={13} className="absolute left-3 top-1/2 -translate-y-1/2 text-text-muted pointer-events-none" />
-              <input
-                value={searchQuery}
-                onChange={(e) => setSearchQuery(e.target.value)}
-                placeholder="Search skills…"
-                aria-label="Filter skills"
-                className="w-full bg-background/60 border border-border/40 rounded-lg pl-9 pr-8 py-2 text-sm text-text-primary placeholder:text-text-muted transition-colors"
-              />
-              {searchQuery && (
-                <button
-                  onClick={() => setSearchQuery('')}
-                  aria-label="Clear search"
-                  className="absolute right-2.5 top-1/2 -translate-y-1/2 p-0.5 rounded hover:bg-surface-highlight transition-colors"
-                >
-                  <X size={13} className="text-text-muted" />
-                </button>
-              )}
-            </div>
-
+        )}
+        search={{ plural: 'skills', value: searchQuery, onChange: setSearchQuery }}
+        toolbar={(
+          <>
             {/* Controls row: sort axis (always), then view controls, plus the
                 grouping axis in cards view when sources exist. */}
             <div className="flex items-center justify-between gap-2 flex-wrap">
@@ -987,124 +1004,99 @@ export function LibraryWorkspace() {
               onClearUsage={() => setUsageFilter(null)}
               onClearAll={clearAllFacets}
             />
-          </div>
+          </>
+        )}
+        banner={liveSelected.length > 0 ? (
+          <BulkActionBar
+            count={liveSelected.length}
+            allSelected={allSelected}
+            onSelectAll={selectAllVisible}
+            onEnable={() => handleBulkState('active')}
+            onDisable={() => setConfirmBulkDisable(true)}
+            onDelete={() => setConfirmBulkDelete(true)}
+            onClear={clearSelection}
+            caveat={coldCaveat}
+          />
+        ) : undefined}
+        catalog={{
+          label: 'Skills',
+          plural: 'skills',
+          loaded: skills !== null,
+          total: (skills ?? []).length,
+          visibleCount: visibleSkills.length,
+          error: registryError,
+          onRetry: retrySkills,
+          loadingFallback: (
+            <div
+              data-testid="skill-skeletons"
+              className="p-4"
+              style={{
+                display: 'grid',
+                gridTemplateColumns: 'repeat(auto-fill, minmax(280px, 1fr))',
+                gap: '12px',
+              }}
+            >
+              {Array.from({ length: 8 }).map((_, i) => (
+                <SkillCardSkeleton key={i} />
+              ))}
+            </div>
+          ),
+          empty: {
+            icon: BookOpen,
+            title: 'No skills registered',
+            description: 'Create a SKILL.md to get started',
+          },
+          noMatch: { title: 'No skills match this filter' },
+        }}
+        defaultRightPct={30}
+        minRightPx={300}
+        rightKey={selectedSkillObj?.name ?? null}
+        inspector={inspector}
+      >
+        {viewMode === 'cards' && (
+          <LibraryGrid
+            skills={sortedSkills}
+            hasSearch={searchQuery.length > 0}
+            groupMode={groupMode}
+            sourceMap={sourceMap}
+            activeSource={activeSource}
+            onIsolateSource={setActiveSource}
+            onRefresh={refreshAll}
+            onEnable={handleEnable}
+            onDisable={handleDisable}
+            onEdit={(s) => { setEditingSkill(s); setShowEditor(true); }}
+            onDelete={(s) => setConfirmDelete(s.name)}
+            onSelect={(s) => setSelectedName(s.name)}
+            activeSkillName={selectedName}
+            selectedNames={selectedNames}
+            onToggleSelect={toggleSelect}
+            selectMode={selectMode}
+          />
+        )}
 
-          {liveSelected.length > 0 && (
-            <BulkActionBar
-              count={liveSelected.length}
-              allSelected={allSelected}
-              onSelectAll={selectAllVisible}
-              onEnable={() => handleBulkState('active')}
-              onDisable={() => setConfirmBulkDisable(true)}
-              onDelete={() => setConfirmBulkDelete(true)}
-              onClear={clearSelection}
-              caveat={coldCaveat}
-            />
-          )}
-
-          <div className="flex-1 min-h-0 overflow-y-auto scrollbar-dark flex flex-col">
-            {registryError && skills === null && (
-              <FailedState
-                feature="Library"
-                message={registryError}
-                onRetry={requestGatewayPoll}
-                className="flex-1"
-              />
-            )}
-
-            {registryError && skills !== null && (
-              <FailureBanner message={registryError} onRetry={requestGatewayPoll} />
-            )}
-
-            {!registryError && isLoading && (
-              <div
-                data-testid="skill-skeletons"
-                className="p-4"
-                style={{
-                  display: 'grid',
-                  gridTemplateColumns: 'repeat(auto-fill, minmax(280px, 1fr))',
-                  gap: '12px',
-                }}
-              >
-                {Array.from({ length: 8 }).map((_, i) => (
-                  <SkillCardSkeleton key={i} />
-                ))}
-              </div>
-            )}
-
-            {!isLoading && !hasSkills && (
-              <EmptyState
-                icon={BookOpen}
-                title="No skills registered"
-                description="Create a SKILL.md to get started"
-                className="flex-1"
-              />
-            )}
-
-            {!isLoading && hasSkills && visibleSkills.length === 0 && (
-              <EmptyState
-                icon={Search}
-                title={`No skills match${searchQuery ? ` "${searchQuery}"` : ' this filter'}`}
-                className="flex-1"
-                action={
-                  searchQuery ? (
-                    <button
-                      onClick={() => setSearchQuery('')}
-                      className="text-xs text-primary hover:text-primary-light transition-colors underline underline-offset-2"
-                    >
-                      Clear search
-                    </button>
-                  ) : undefined
-                }
-              />
-            )}
-
-            {!isLoading && visibleSkills.length > 0 && viewMode === 'cards' && (
-              <LibraryGrid
-                skills={sortedSkills}
-                hasSearch={searchQuery.length > 0}
-                groupMode={groupMode}
-                sourceMap={sourceMap}
-                activeSource={activeSource}
-                onIsolateSource={setActiveSource}
-                onRefresh={refreshAll}
-                onEnable={handleEnable}
-                onDisable={handleDisable}
-                onEdit={(s) => { setEditingSkill(s); setShowEditor(true); }}
-                onDelete={(s) => setConfirmDelete(s.name)}
-                onSelect={(s) => setSelectedName(s.name)}
-                activeSkillName={selectedName}
-                selectedNames={selectedNames}
-                onToggleSelect={toggleSelect}
-                selectMode={selectMode}
-              />
-            )}
-
-            {!isLoading && visibleSkills.length > 0 && viewMode === 'table' && (
-              <LibraryTable
-                skills={sortedSkills}
-                sortMode={sortMode}
-                onSort={setSortMode}
-                selectedNames={selectedNames}
-                onToggleSelect={toggleSelect}
-                onSelectAll={selectAllVisible}
-                onClearSelection={clearSelection}
-                allSelected={allSelected}
-                someSelected={someSelected}
-                onSelect={(s) => setSelectedName(s.name)}
-                activeSkillName={selectedName}
-                sourceMap={sourceMap}
-                usageMap={usageMap ?? undefined}
-                onEnable={handleEnable}
-                onDisable={handleDisable}
-                onEdit={(s) => { setEditingSkill(s); setShowEditor(true); }}
-                onDelete={(s) => setConfirmDelete(s.name)}
-                compact={compact}
-              />
-            )}
-          </div>
-        </section>
-      </WorkspaceShell>
+        {!isLoading && visibleSkills.length > 0 && viewMode === 'table' && (
+          <LibraryTable
+            skills={sortedSkills}
+            sortMode={sortMode}
+            onSort={setSortMode}
+            selectedNames={selectedNames}
+            onToggleSelect={toggleSelect}
+            onSelectAll={selectAllVisible}
+            onClearSelection={clearSelection}
+            allSelected={allSelected}
+            someSelected={someSelected}
+            onSelect={(s) => setSelectedName(s.name)}
+            activeSkillName={selectedName}
+            sourceMap={sourceMap}
+            usageMap={usageMap ?? undefined}
+            onEnable={handleEnable}
+            onDisable={handleDisable}
+            onEdit={(s) => { setEditingSkill(s); setShowEditor(true); }}
+            onDelete={(s) => setConfirmDelete(s.name)}
+            compact={compact}
+          />
+        )}
+      </SkillsFrame>
 
       <ConfirmDialog
         isOpen={confirmDelete !== null}
@@ -1195,7 +1187,7 @@ export function LibraryWorkspace() {
           onClose={() => setSyncFailures(null)}
         />
       )}
-    </div>
+    </>
   );
 }
 
@@ -1495,19 +1487,7 @@ const KPI_METRICS: { key: FilterTab; label: string; dot: ItemState | null }[] = 
   { key: 'disabled', label: 'Disabled', dot: 'disabled' },
 ];
 
-interface LibraryHeaderProps {
-  headingId: string;
-  /** Catalog size for the summary; null while skills are loading. */
-  skillCount: number | null;
-  /** The Library kind segment control, rendered in the header's switcher slot. */
-  kindSwitch: React.ReactNode;
-  onNewSkill: () => void;
-  onImportSkill: () => void;
-  onRefresh: () => void;
-  onSync: () => void;
-  sources: SkillSourceStatus[];
-  syncing: boolean;
-  onPopout: () => void;
+interface SkillKpiStripProps {
   counts: Record<FilterTab, number>;
   activeTab: FilterTab;
   onSelectFilter: (tab: FilterTab) => void;
@@ -1531,49 +1511,9 @@ interface LibraryHeaderProps {
   compact: boolean;
 }
 
-function LibraryHeader({ headingId, skillCount, kindSwitch, onNewSkill, onImportSkill, onRefresh, onSync, sources, syncing, onPopout, counts, activeTab, onSelectFilter, usageTracked, neverUsedCount, coldCaveat, usageFilterActive, onToggleNeverUsed, staleCount, staleUnknownReason, staleFilterActive, onToggleStale, compact }: LibraryHeaderProps) {
-  const registryDetached = useUIStore((s) => s.registryDetached);
-  const hasSources = sources.length > 0;
-  const updateCount = sources.filter((s) => s.updateAvailable).length;
-  const rowRef = useRef<HTMLDivElement>(null);
-  const { width: rowWidth } = useContainerWidth(rowRef);
+function SkillKpiStrip({ counts, activeTab, onSelectFilter, usageTracked, neverUsedCount, coldCaveat, usageFilterActive, onToggleNeverUsed, staleCount, staleUnknownReason, staleFilterActive, onToggleStale, compact }: SkillKpiStripProps) {
   return (
-    <WorkspaceHeader
-      title={WORKSPACE_LABELS.library}
-      headingId={headingId}
-      rowRef={rowRef}
-      compact={compact}
-      // Raise the header's stacking context so the collapsed actions menu
-      // paints above the search bar below it.
-      className="relative z-raised"
-      // The kind segment sits beside the title: the header is already several
-      // actions wide, and this is the sole discovery mechanism for the Agents
-      // catalog.
-      switcher={kindSwitch}
-      summary={skillCount === null ? undefined : (
-        <span className="font-mono">
-          {skillCount} {skillCount === 1 ? 'skill' : 'skills'}
-        </span>
-      )}
-      actions={(
-        <LibraryHeaderActions
-          onNewSkill={onNewSkill}
-          onImportSkill={onImportSkill}
-          onRefresh={onRefresh}
-          onSync={onSync}
-          onPopout={onPopout}
-          hasSources={hasSources}
-          updateCount={updateCount}
-          syncing={syncing}
-          detached={registryDetached}
-          collapsed={shouldCollapseLibraryActions(rowWidth, updateCount > 0)}
-        />
-      )}
-    >
-      {/* KPI summary cards — the first-class dashboard signal, and the primary
-          state filter. They replace the old tab strip, so the URL contract
-          (?filter) and selected-state live in exactly one place. */}
-      <div className="flex items-center gap-1.5 flex-wrap" role="group" aria-label="Filter skills by state and usage">
+    <div className="flex items-center gap-1.5 flex-wrap" role="group" aria-label="Filter skills by state and usage">
         {KPI_METRICS.map((metric) => (
           <KpiCard
             key={metric.key}
@@ -1610,8 +1550,7 @@ function LibraryHeader({ headingId, skillCount, kindSwitch, onNewSkill, onImport
             />
           </>
         )}
-      </div>
-    </WorkspaceHeader>
+    </div>
   );
 }
 

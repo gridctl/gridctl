@@ -1,6 +1,6 @@
 import { useEffect, useState } from 'react';
 import { Bot, Pencil, Trash2 } from 'lucide-react';
-import { InspectorHeader, PaneAnchor } from '../../inspector';
+import { LibraryInspector } from '../../library/LibraryInspector';
 import { Tab, Tabs } from '../../ui/Tabs';
 import { MarkdownPreview } from '../MarkdownPreview';
 import { AgentProjectionRows } from './AgentProjectionRows';
@@ -77,10 +77,11 @@ export function AgentDetailPanel({ agent, statuses, onClose, onEdit, onDelete, o
 
   if (!agent) {
     return (
-      <div className="h-full flex flex-col items-center justify-center gap-2 text-text-muted p-6 text-center">
-        <Bot size={24} className="text-text-muted" />
-        <p className="text-sm">Select an agent to inspect it</p>
-      </div>
+      <LibraryInspector
+        label="Agent details"
+        emptyIcon={Bot}
+        emptyText="Select an agent to inspect it."
+      />
     );
   }
 
@@ -93,11 +94,13 @@ export function AgentDetailPanel({ agent, statuses, onClose, onEdit, onDelete, o
   const vendorKeyCount = otherExtra.length;
 
   return (
-    <div className="relative h-full flex flex-col overflow-hidden">
-      <PaneAnchor />
-      <InspectorHeader
-        title={agent.name}
-        subtitle={
+    <LibraryInspector
+      label="Agent details"
+      emptyIcon={Bot}
+      emptyText="Select an agent to inspect it."
+      header={{
+        title: agent.name,
+        subtitle: (
           <span className="text-2xs text-text-muted inline-flex items-center gap-1.5">
             {agent.source ? (
               <>
@@ -109,11 +112,11 @@ export function AgentDetailPanel({ agent, statuses, onClose, onEdit, onDelete, o
             )}
             <ModelChip modelPreference={agent.modelPreference} />
           </span>
-        }
-        icon={Bot}
-        accent="primary"
-        onClose={onClose}
-        actions={
+        ),
+        icon: Bot,
+        accent: 'primary',
+        onClose,
+        actions: (
           <>
             <button
               onClick={() => onEdit(agent)}
@@ -130,8 +133,9 @@ export function AgentDetailPanel({ agent, statuses, onClose, onEdit, onDelete, o
               <Trash2 size={14} />
             </button>
           </>
-        }
-      />
+        ),
+      }}
+    >
 
       <Tabs ariaLabel="Agent detail tabs">
         <Tab id="agent-tabbtn-overview" selected={tab === 'overview'} onSelect={() => setTab('overview')} controls="agent-tab-overview">Overview</Tab>
@@ -273,6 +277,6 @@ export function AgentDetailPanel({ agent, statuses, onClose, onEdit, onDelete, o
           </div>
         )}
       </div>
-    </div>
+    </LibraryInspector>
   );
 }
