@@ -70,7 +70,6 @@ export const SHORTCUT_BINDINGS: ShortcutBinding[] = [
   { keys: ['/'], label: 'Search', scope: SHORTCUT_SCOPE.lists },
   { keys: ['Escape'], label: 'Close', scope: SHORTCUT_SCOPE.lists },
   { keys: ['n'], label: 'New skill', scope: SHORTCUT_SCOPE.library },
-  { keys: ['/'], label: 'Search', scope: SHORTCUT_SCOPE.library },
   { keys: ['['], label: 'Toggle trace list', scope: SHORTCUT_SCOPE.traces },
   { keys: ['/'], label: 'Search', scope: SHORTCUT_SCOPE.logs },
   { keys: ['Enter'], label: 'Expand', scope: SHORTCUT_SCOPE.logs },

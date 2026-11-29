@@ -13,6 +13,9 @@ import {
   syncAllSources,
   fetchRegistrySkill,
   fetchRegistrySkills,
+  fetchSkillFile,
+  fetchSkillFiles,
+  deleteRegistrySkill,
   disableRegistrySkill,
 } from '../lib/api';
 import { showToast } from '../components/ui/Toast';
@@ -29,7 +32,19 @@ vi.mock('../components/ui/Toast', () => ({
   ToastContainer: () => null,
 }));
 
-vi.mock('../lib/api', () => ({
+vi.mock('../lib/api', () => {
+  class MockError extends Error {}
+  return {
+  AgentScanError: MockError,
+  ClientLinkError: MockError,
+  ClientScopeError: MockError,
+  HTTPError: MockError,
+  PackFindingsError: MockError,
+  ProbeError: MockError,
+  RestartRequiredError: MockError,
+  SetServerToolsError: MockError,
+  StackAlreadyActiveError: MockError,
+  StackModifiedError: MockError,
   fetchRegistryStatus: vi.fn().mockResolvedValue({ totalSkills: 0, activeSkills: 0 }),
   fetchPacks: vi.fn().mockResolvedValue([]),
   // The kind switch's pending-proposal badge.
@@ -53,6 +68,7 @@ vi.mock('../lib/api', () => ({
   fetchSkillUsage: vi.fn().mockResolvedValue({ observedSince: null, skills: {} }),
   // Used by SkillFileTree and by the inspector's package check.
   fetchSkillFiles: vi.fn().mockResolvedValue([]),
+  fetchSkillFile: vi.fn().mockResolvedValue('file body'),
   // The inspector loads the selected skill's body (package check + Instructions).
   fetchRegistrySkill: vi.fn().mockResolvedValue({
     name: 'incident-triage', description: '', state: 'active', fileCount: 0, body: '',
@@ -66,7 +82,8 @@ vi.mock('../lib/api', () => ({
   fetchAgentProjectionStatus: vi.fn().mockResolvedValue([]),
   fetchRegistryHooks: vi.fn().mockResolvedValue({ hooks: [], unsupported_clients: [] }),
   fetchHookProjectionStatus: vi.fn().mockResolvedValue([]),
-}));
+  };
+});
 
 // SkillEditor is heavy and unrelated to the workspace's URL-state behavior.
 // Stub so we can detect "mounted with this skill".
@@ -1252,6 +1269,225 @@ describe('LibraryWorkspace', () => {
 
       expect(screen.getByRole('button', { name: 'More actions' })).toBeInTheDocument();
       expect(screen.queryByRole('button', { name: 'Import' })).not.toBeInTheDocument();
+    });
+  });
+
+  describe('bulk confirms and delete results', () => {
+    beforeEach(() => {
+      vi.mocked(deleteRegistrySkill).mockReset();
+      vi.mocked(deleteRegistrySkill).mockResolvedValue(undefined);
+      vi.mocked(fetchRegistrySkills).mockResolvedValue(SAMPLE_SKILLS);
+    });
+
+    async function selectAll() {
+      for (const name of ['incident-triage', 'draft-summarizer', 'disabled-skill']) {
+        fireEvent.click(screen.getByRole('checkbox', { name: `Select ${name}` }));
+      }
+      expect(await screen.findByText('3 selected')).toBeInTheDocument();
+    }
+
+    it('shows a hidden count only when the filter hides a selection', async () => {
+      renderAt('/library?group=none');
+      await selectAll();
+      expect(screen.queryByText(/not shown by the current filter/)).not.toBeInTheDocument();
+
+      fireEvent.change(screen.getByRole('textbox', { name: 'Search skills' }), {
+        target: { value: 'incident' },
+      });
+      const bar = await screen.findByRole('region', { name: 'Bulk actions' });
+      expect(bar).toHaveTextContent('2 not shown by the current filter');
+    });
+
+    it('lists every selected skill in the disable and delete confirms', async () => {
+      renderAt('/library?group=none');
+      await selectAll();
+      fireEvent.change(screen.getByRole('textbox', { name: 'Search skills' }), {
+        target: { value: 'incident' },
+      });
+      fireEvent.click(await screen.findByRole('button', { name: 'Disable' }));
+      const disableList = await screen.findByRole('list', { name: 'Skills to disable' });
+      expect(within(disableList).getAllByRole('listitem').map((item) => item.textContent)).toEqual([
+        'disabled-skill (not shown)',
+        'draft-summarizer (not shown)',
+        'incident-triage',
+      ]);
+      expect(screen.getByText('2 of these are not shown by the current filter.')).toBeInTheDocument();
+      fireEvent.click(screen.getByRole('button', { name: 'Cancel' }));
+
+      fireEvent.click(screen.getByRole('button', { name: 'Delete' }));
+      const deleteList = await screen.findByRole('list', { name: 'Skills to delete' });
+      expect(within(deleteList).getByText('draft-summarizer')).toBeInTheDocument();
+      expect(within(deleteList).getByText(/disabled-skill/)).toHaveTextContent('(not shown)');
+      expect(screen.getByText('This action cannot be undone.')).toBeInTheDocument();
+    });
+
+    it('names a failed delete, keeps that skill selected, and refreshes', async () => {
+      vi.mocked(deleteRegistrySkill).mockImplementation(async (name) => {
+        if (name === 'disabled-skill') throw new Error('disk full');
+      });
+      renderAt('/library?group=none');
+      await selectAll();
+      fireEvent.click(screen.getByRole('button', { name: 'Delete' }));
+      fireEvent.click(await screen.findByRole('button', { name: 'Delete 3 skills' }));
+
+      await waitFor(() =>
+        expect(showToast).toHaveBeenCalledWith(
+          'error',
+          'Deleted 2 of 3 skills. Failed: disabled-skill',
+          expect.objectContaining({ detail: expect.stringContaining('disabled-skill: Delete failed: disk full.') }),
+        ),
+      );
+      expect(await screen.findByText('1 selected')).toBeInTheDocument();
+      expect(screen.getByRole('checkbox', { name: 'Deselect disabled-skill' })).toBeInTheDocument();
+      expect(screen.queryByRole('checkbox', { name: 'Deselect incident-triage' })).not.toBeInTheDocument();
+      expect(fetchRegistrySkills).toHaveBeenCalled();
+    });
+
+    it('clears the inspected skill from the URL when the bulk delete removes it', async () => {
+      let currentSearch = '?group=none&selected=incident-triage';
+      renderAt('/library?group=none&selected=incident-triage', (search) => {
+        currentSearch = search;
+      });
+      await selectAll();
+      fireEvent.click(screen.getByRole('button', { name: 'Delete' }));
+      fireEvent.click(await screen.findByRole('button', { name: 'Delete 3 skills' }));
+      await waitFor(() => expect(currentSearch).not.toContain('selected='));
+      expect(showToast).toHaveBeenCalledWith('success', 'Deleted 3 skills');
+      await waitFor(() => expect(screen.queryByRole('region', { name: 'Bulk actions' })).not.toBeInTheDocument());
+    });
+
+    it('treats cancellations as not deleted and not failed', async () => {
+      const aborted = new DOMException('aborted', 'AbortError');
+      vi.mocked(deleteRegistrySkill).mockImplementation(async (name) => {
+        if (name === 'draft-summarizer' || name === 'disabled-skill') throw aborted;
+      });
+      renderAt('/library?group=none');
+      await selectAll();
+      fireEvent.click(screen.getByRole('button', { name: 'Delete' }));
+      fireEvent.click(await screen.findByRole('button', { name: 'Delete 3 skills' }));
+      await waitFor(() => expect(showToast).toHaveBeenCalledWith('success', 'Deleted 1 of 3 skills'));
+      expect(showToast).not.toHaveBeenCalledWith('error', expect.anything(), expect.anything());
+      expect(await screen.findByText('2 selected')).toBeInTheDocument();
+
+      vi.mocked(showToast).mockClear();
+      vi.mocked(deleteRegistrySkill).mockImplementation(async (name) => {
+        if (name === 'disabled-skill') throw aborted;
+        if (name === 'draft-summarizer') throw new Error('disk full');
+      });
+      fireEvent.click(screen.getByRole('checkbox', { name: 'Select incident-triage' }));
+      fireEvent.click(screen.getByRole('button', { name: 'Delete' }));
+      fireEvent.click(await screen.findByRole('button', { name: 'Delete 3 skills' }));
+      await waitFor(() =>
+        expect(showToast).toHaveBeenCalledWith(
+          'error',
+          'Deleted 1 of 3 skills. Failed: draft-summarizer',
+          expect.objectContaining({ detail: expect.not.stringContaining('disabled-skill') }),
+        ),
+      );
+      expect(await screen.findByText('2 selected')).toBeInTheDocument();
+    });
+  });
+
+  describe('empty registry actions', () => {
+    it('offers New skill and Import from git', () => {
+      useRegistryStore.setState({ skills: [], error: null, status: { totalSkills: 0, activeSkills: 0 } });
+      renderAt('/library');
+      expect(screen.getByText('Create a skill or import one from a git repository.')).toBeInTheDocument();
+      fireEvent.click(screen.getByRole('button', { name: 'New skill' }));
+      expect(screen.getByTestId('skill-editor')).toBeInTheDocument();
+      expect(screen.getByTestId('editing-skill-name')).toHaveTextContent('');
+    });
+
+    it('opens the skill import wizard from the empty state', () => {
+      useRegistryStore.setState({ skills: [], error: null, status: { totalSkills: 0, activeSkills: 0 } });
+      renderAt('/library');
+      fireEvent.click(screen.getByRole('button', { name: 'Import from git' }));
+      expect(useWizardStore.getState().isOpen).toBe(true);
+      expect(useWizardStore.getState().selectedType).toBe('skill');
+    });
+  });
+
+  describe('findings link', () => {
+    it('navigates to the skill findings view in Pins', async () => {
+      useRegistryStore.setState({
+        skills: [{
+          ...SAMPLE_SKILLS[0],
+          governance: { findingsCount: 2, maxFindingSeverity: 'medium' },
+        }],
+      });
+      let location = '';
+      render(
+        <CommandRegistryProvider>
+          <MemoryRouter initialEntries={['/library?group=none&selected=incident-triage']}>
+            <Routes>
+              <Route path="/library" element={<LibraryWorkspace />} />
+              <Route path="/pins" element={<LocationProbe onChange={(search) => { location = search; }} />} />
+            </Routes>
+            <LocationProbe onChange={() => {}} />
+          </MemoryRouter>
+        </CommandRegistryProvider>,
+      );
+      const findings = await screen.findByText('Findings');
+      fireEvent.click(within(findings.closest('div')!).getByRole('button', { name: 'Review in Pins' }));
+      await waitFor(() => expect(location).toContain('kind=skill'));
+      expect(location).toContain('skill=incident-triage');
+      expect(location).toContain('view=findings');
+    });
+  });
+
+  describe('list keys', () => {
+    it('focuses search on / and opens a new skill on n', () => {
+      renderAt('/library?group=none');
+      fireEvent.keyDown(document.body, { key: '/' });
+      expect(screen.getByRole('textbox', { name: 'Search skills' })).toHaveFocus();
+      (document.activeElement as HTMLElement).blur();
+      fireEvent.keyDown(document.body, { key: 'n' });
+      expect(screen.getByTestId('skill-editor')).toBeInTheDocument();
+    });
+
+    it('does not handle n or j while a confirm dialog is open', async () => {
+      let currentSearch = '';
+      renderAt('/library?group=none', (search) => { currentSearch = search; });
+      fireEvent.click(screen.getByRole('checkbox', { name: 'Select incident-triage' }));
+      fireEvent.click(await screen.findByRole('button', { name: 'Delete' }));
+      expect(await screen.findByRole('alertdialog')).toBeInTheDocument();
+      expect(fireEvent.keyDown(document.body, { key: 'j' })).toBe(true);
+      expect(fireEvent.keyDown(document.body, { key: 'n' })).toBe(true);
+      expect(currentSearch).not.toContain('selected=');
+      expect(screen.queryByTestId('skill-editor')).not.toBeInTheDocument();
+    });
+
+    it('follows on-screen card order when grouped by source', async () => {
+      useRegistryStore.setState({ skills: SAMPLE_SKILLS, sources: SAMPLE_SOURCES });
+      let currentSearch = '';
+      renderAt('/library', (search) => { currentSearch = search; });
+      fireEvent.keyDown(document.body, { key: 'j' });
+      await waitFor(() => expect(currentSearch).toContain('selected=disabled-skill'));
+      fireEvent.keyDown(document.body, { key: 'j' });
+      await waitFor(() => expect(currentSearch).toContain('selected=incident-triage'));
+      fireEvent.keyDown(document.body, { key: 'j' });
+      await waitFor(() => expect(currentSearch).toContain('selected=draft-summarizer'));
+    });
+
+    it('scrolls the newly selected card and not the open file button', async () => {
+      const scrolled: Element[] = [];
+      vi.spyOn(HTMLElement.prototype, 'scrollIntoView').mockImplementation(function (this: HTMLElement) {
+        scrolled.push(this);
+      });
+      vi.mocked(fetchSkillFiles).mockResolvedValue([{ path: 'scripts/notes.md', size: 12, isDir: false }]);
+      vi.mocked(fetchSkillFile).mockResolvedValue('notes');
+      renderAt('/library?group=none&selected=incident-triage');
+      fireEvent.click(await screen.findByRole('tab', { name: 'Files' }));
+      fireEvent.click(await screen.findByRole('button', { name: 'notes.md' }));
+      expect(await screen.findByRole('region', { name: 'Preview of scripts/notes.md' })).toBeInTheDocument();
+      const fileButton = screen.getByRole('button', { name: 'notes.md' });
+      expect(fileButton).toHaveAttribute('aria-current', 'true');
+      scrolled.length = 0;
+      fireEvent.keyDown(document.body, { key: 'j' });
+      await waitFor(() => expect(scrolled.length).toBeGreaterThan(0));
+      expect(scrolled).not.toContain(fileButton);
+      expect(scrolled[0]?.getAttribute('aria-current')).toBe('true');
+      expect(scrolled[0]).not.toBe(fileButton);
     });
   });
 });

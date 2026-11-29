@@ -1,6 +1,6 @@
 import { describe, it, expect, beforeEach, vi } from 'vitest';
 import '@testing-library/jest-dom';
-import { render, screen, fireEvent } from '@testing-library/react';
+import { render, screen, fireEvent, within } from '@testing-library/react';
 import { SkillDetailPanel } from '../components/registry/SkillDetailPanel';
 import type { AgentSkill } from '../types';
 
@@ -77,8 +77,22 @@ describe('SkillDetailPanel governance', () => {
   it('deep-links pin drift review through the callback prop', () => {
     const onOpenPinDrift = vi.fn();
     renderPanel({ onOpenPinDrift });
-    fireEvent.click(screen.getByRole('button', { name: 'Review in Pins' }));
+    const pin = screen.getByText('Pin').closest('div')!;
+    fireEvent.click(within(pin).getByRole('button', { name: 'Review in Pins' }));
     expect(onOpenPinDrift).toHaveBeenCalledWith('incident-triage');
+  });
+
+  it('links findings to Pins only when the handler is provided', () => {
+    renderPanel();
+    const findings = screen.getByText('Findings').closest('div')!;
+    expect(within(findings).queryByRole('button', { name: 'Review in Pins' })).not.toBeInTheDocument();
+
+    const onOpenFindings = vi.fn();
+    renderPanel({ onOpenFindings });
+    const row = screen.getAllByText('Findings').at(-1)!.closest('div')!;
+    expect(within(row).getByText('2 advisory findings (warn)')).toBeInTheDocument();
+    fireEvent.click(within(row).getByRole('button', { name: 'Review in Pins' }));
+    expect(onOpenFindings).toHaveBeenCalledWith('incident-triage');
   });
 
   it('omits the governance section entirely for ungoverned skills', () => {

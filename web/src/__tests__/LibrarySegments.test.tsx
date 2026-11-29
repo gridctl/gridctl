@@ -541,6 +541,15 @@ describe('library segment structure', () => {
     expect(shell).toContain('workspace="library"');
   });
 
+  it('does not keep RegistrySidebar', () => {
+    const names = ['components/registry/RegistrySidebar.tsx', '__tests__/RegistryPanel.test.tsx'];
+    for (const name of names) {
+      expect(() => readFileSync(resolve(root, name), 'utf8'), name).toThrow();
+    }
+    const hits = production.filter((file) => readFileSync(resolve(root, file), 'utf8').includes('RegistrySidebar'));
+    expect(hits).toEqual([]);
+  });
+
   it('does not keep a private pack panel header', () => {
     const source = readFileSync(resolve(root, 'components/registry/packs/PackDetailPanel.tsx'), 'utf8');
     expect(source).not.toContain('function PanelHeader');

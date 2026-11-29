@@ -1,4 +1,4 @@
-import { useCallback, useEffect, useMemo, useState, createElement, type ReactNode } from 'react';
+import { useCallback, useEffect, useMemo, useRef, useState, createElement, type ReactNode } from 'react';
 import { useSearchParams } from 'react-router';
 import { Bot, FileDiff, Globe, List, Package, RefreshCw, Webhook } from 'lucide-react';
 import { cn } from '../../../lib/cn';
@@ -7,7 +7,9 @@ import { useCommandRegistry } from '../../../hooks/useCommandRegistry';
 import { useFuzzySearch } from '../../../hooks/useFuzzySearch';
 import { LibrarySegmentShell } from '../../library/LibrarySegmentShell';
 import { useInspectorEscape } from '../../library/useInspectorEscape';
+import { useLibraryListKeys } from '../../library/useLibraryListKeys';
 import { useSelectionDeepLink } from '../../library/useSelectionDeepLink';
+import { listNavProps } from '../../../hooks/useListNav';
 import type { RegistryKind } from '../../../lib/registryKind';
 import { fetchProposals } from '../../../lib/api';
 import { describeError, isCancellation } from '../../../lib/describeError';
@@ -158,9 +160,19 @@ export function ProposalsWorkspace({ onKindChange }: ProposalsWorkspaceProps) {
 
   // Search first, then the segment's own sort, then the status filter, so a
   // query miss and a filter miss stay distinct. A query set wins the no-match copy.
+  const searchRef = useRef<HTMLInputElement>(null);
+  const listRef = useRef<HTMLUListElement>(null);
   const matched = useFuzzySearch(proposals ?? [], searchQuery, { keys: PROPOSAL_SEARCH_KEYS });
   const sorted = useMemo(() => sortProposals(matched), [matched]);
   const visible = useMemo(() => filterProposals(sorted, status), [sorted, status]);
+  const listNames = useMemo(() => visible.map((proposal) => proposal.id), [visible]);
+  useLibraryListKeys({
+    names: listNames,
+    selected: selectedId,
+    onSelect: (id) => setSelectedId(id),
+    containerRef: listRef,
+    searchRef,
+  });
 
   const clearSelected = useCallback(() => setSelectedId(null), [setSelectedId]);
   useInspectorEscape(selectedId !== null, clearSelected);
@@ -200,7 +212,7 @@ export function ProposalsWorkspace({ onKindChange }: ProposalsWorkspaceProps) {
         </span>
       )}
       headerActions={<IconButton icon={RefreshCw} onClick={() => void refresh()} tooltip="Refresh" size="sm" variant="ghost" />}
-      search={{ plural: 'proposals', value: searchQuery, onChange: setSearchQuery }}
+      search={{ plural: 'proposals', value: searchQuery, onChange: setSearchQuery, inputRef: searchRef }}
       toolbar={(
         <div className="flex items-center gap-1" role="group" aria-label="Proposal status filter">
           {PROPOSAL_STATUS_FILTERS.map((opt) => (
@@ -249,7 +261,7 @@ export function ProposalsWorkspace({ onKindChange }: ProposalsWorkspaceProps) {
         />
       )}
     >
-      <ul className="px-6 pb-6 pt-2 flex flex-col gap-2" aria-label="Proposals">
+      <ul ref={listRef} {...listNavProps} className="px-6 pb-6 pt-2 flex flex-col gap-2" aria-label="Proposals">
         {visible.map((p) => (
           <li key={p.id}>
             <ProposalRow proposal={p} isActive={p.id === selectedId} onSelect={() => setSelectedId(p.id)} />

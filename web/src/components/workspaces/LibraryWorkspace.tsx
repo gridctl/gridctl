@@ -20,6 +20,7 @@ import { SkillCardSkeleton } from '../registry/SkillCardSkeleton';
 import { requestGatewayPoll } from '../../hooks/usePolling';
 import { LibrarySegmentShell } from '../library/LibrarySegmentShell';
 import { useInspectorEscape } from '../library/useInspectorEscape';
+import { useLibraryListKeys } from '../library/useLibraryListKeys';
 import { useSelectionDeepLink } from '../library/useSelectionDeepLink';
 import { LibraryGrid, type GroupMode } from '../registry/LibraryGrid';
 import { LibraryTable } from '../registry/LibraryTable';
@@ -49,6 +50,8 @@ import { HooksWorkspace } from '../registry/hooks/HooksWorkspace';
 import { PacksWorkspace } from '../registry/packs/PacksWorkspace';
 import { ProposalsWorkspace } from '../registry/proposals/ProposalsWorkspace';
 import { hasAnyCategory, skillCategory } from '../../lib/skillMeta';
+import { orderSkillsForGrid, skillGridNames } from '../../lib/skillGrid';
+import { listNavProps } from '../../hooks/useListNav';
 import {
   coldWindowCaveat,
   isStaleUsage,
@@ -783,9 +786,9 @@ export function LibraryWorkspace() {
     return result;
   }, [displayedSkills, groupMode, activeSource, sourceMap, usageFilterActive, isUnused, staleFilterActive, isStale]);
 
-  // Sort a copy of the visible set (never mutate the source). LibraryGrid
-  // buckets in array order, so sorting here also orders within each group;
-  // group order itself is decided by the grid and unaffected.
+  // Sort a copy of the visible set (never mutate the source). orderSkillsForGrid
+  // keeps this order within each group; the list keys flatten the same sections
+  // so j/k follow the cards, not the pre-group sort.
   const sortedSkills = useMemo(() => {
     const byName = (a: AgentSkill, b: AgentSkill) => a.name.localeCompare(b.name);
     // Negate the axis comparison only. Reversing the whole comparator would
@@ -841,6 +844,17 @@ export function LibraryWorkspace() {
     () => Array.from(selectedNames).filter((n) => existingNames.has(n)),
     [selectedNames, existingNames],
   );
+  // Names shown in confirms are sorted so the dialog does not depend on click
+  // order. A selected skill missing from the visible set is hidden by the filter.
+  const sortedSelected = useMemo(
+    () => [...liveSelected].sort((a, b) => a.localeCompare(b)),
+    [liveSelected],
+  );
+  const visibleNameSet = useMemo(() => new Set(visibleSkills.map((s) => s.name)), [visibleSkills]);
+  const hiddenSelected = useMemo(
+    () => sortedSelected.filter((name) => !visibleNameSet.has(name)),
+    [sortedSelected, visibleNameSet],
+  );
   const allSelected = sortedSkills.length > 0 && sortedSkills.every((s) => selectedNames.has(s.name));
   const someSelected = sortedSkills.some((s) => selectedNames.has(s.name)) && !allSelected;
   const selectAllVisible = useCallback(
@@ -868,12 +882,41 @@ export function LibraryWorkspace() {
   const handleBulkDelete = useCallback(async () => {
     setConfirmBulkDelete(false);
     if (liveSelected.length === 0) return;
-    const results = await Promise.allSettled(liveSelected.map((name) => deleteRegistrySkill(name)));
-    const ok = results.filter((r) => r.status === 'fulfilled').length;
-    showToast(ok === liveSelected.length ? 'success' : 'error', `Deleted ${ok} of ${liveSelected.length} skills`);
-    clearSelection();
+    const targets = liveSelected;
+    const results = await Promise.allSettled(targets.map((name) => deleteRegistrySkill(name)));
+    const deleted: string[] = [];
+    const failed: { name: string; reason: unknown }[] = [];
+    const cancelled: string[] = [];
+    results.forEach((result, index) => {
+      const name = targets[index];
+      if (result.status === 'fulfilled') deleted.push(name);
+      else if (isCancellation(result.reason)) cancelled.push(name);
+      else failed.push({ name, reason: result.reason });
+    });
+    const total = targets.length;
+    const ok = deleted.length;
+    if (failed.length === 0) {
+      if (ok === total) {
+        showToast('success', `Deleted ${ok} skill${ok === 1 ? '' : 's'}`);
+      } else if (ok > 0) {
+        showToast('success', `Deleted ${ok} of ${total} skills`);
+      }
+    } else {
+      const failedNames = failed.map((item) => item.name).sort((a, b) => a.localeCompare(b));
+      const shown = failedNames.slice(0, 3);
+      const extra = failedNames.length - shown.length;
+      const failedText = extra > 0 ? `${shown.join(', ')} and ${extra} more` : shown.join(', ');
+      const detail = [...failed]
+        .sort((a, b) => a.name.localeCompare(b.name))
+        .map((item) => `${item.name}: ${describeError(item.reason, 'Delete').text}`)
+        .join('\n');
+      showToast('error', `Deleted ${ok} of ${total} skills. Failed: ${failedText}`, { detail });
+    }
+    if (failed.length === 0 && cancelled.length === 0) clearSelection();
+    else setSelectedNames(new Set([...failed.map((item) => item.name), ...cancelled]));
+    if (selectedName && deleted.includes(selectedName)) setSelectedName(null);
     refreshRegistry();
-  }, [liveSelected, clearSelection, refreshRegistry]);
+  }, [liveSelected, clearSelection, refreshRegistry, selectedName, setSelectedName]);
 
   // Human-readable label for the active source isolate, shown in its facet chip.
   const activeSourceLabel = useMemo(() => {
@@ -901,6 +944,32 @@ export function LibraryWorkspace() {
       (s) => s.name !== selectedSkillObj.name && skillCategory(s.dir, s.metadata) === key,
     );
   }, [selectedSkillObj, skills]);
+
+  // Cards regroup by source or category, so list keys follow that order rather
+  // than sortedSkills. Table view paints sortedSkills directly.
+  const gridSections = useMemo(
+    () => orderSkillsForGrid(sortedSkills, groupMode, sourceMap),
+    [sortedSkills, groupMode, sourceMap],
+  );
+  const listNames = useMemo(
+    () => (viewMode === 'table' ? sortedSkills.map((skill) => skill.name) : skillGridNames(gridSections)),
+    [viewMode, sortedSkills, gridSections],
+  );
+  const searchRef = useRef<HTMLInputElement>(null);
+  const listRef = useRef<HTMLDivElement>(null);
+  // This component's hooks still run while another segment renders. The kind
+  // gate keeps Skills from also handling j/k. Global Context is a segment, not
+  // a dialog, so the same gate covers it. The editor is a modal; disabling
+  // here also drops `n`, which useListNav does not own.
+  useLibraryListKeys({
+    names: listNames,
+    selected: kind === 'skill' ? selectedName : null,
+    onSelect: (name) => setSelectedName(name),
+    containerRef: listRef,
+    searchRef,
+    onNew: handleNewSkill,
+    enabled: kind === 'skill' && !showEditor,
+  });
 
   // The Agents segment is its own self-contained tree (data, header, KPI
   // strip, inspector). Returned after every hook above has run, so the
@@ -936,6 +1005,7 @@ export function LibraryWorkspace() {
       onSelectRelated={(name) => setSelectedName(name)}
       onRefresh={refreshAll}
       onOpenPinDrift={(name) => navigate(skillPinsUrl(name, 'drift'))}
+      onOpenFindings={(name) => navigate(skillPinsUrl(name, 'findings'))}
       bodyRevision={bodyRevision}
     />
   );
@@ -984,7 +1054,7 @@ export function LibraryWorkspace() {
             compact={compact}
           />
         )}
-        search={{ plural: 'skills', value: searchQuery, onChange: setSearchQuery }}
+        search={{ plural: 'skills', value: searchQuery, onChange: setSearchQuery, inputRef: searchRef }}
         toolbar={(
           <>
             {/* Controls row: sort axis (always), then view controls, plus the
@@ -1045,6 +1115,7 @@ export function LibraryWorkspace() {
             onDelete={() => setConfirmBulkDelete(true)}
             onClear={clearSelection}
             caveat={coldCaveat}
+            hiddenCount={hiddenSelected.length}
           />
         ) : undefined}
         catalog={{
@@ -1073,7 +1144,17 @@ export function LibraryWorkspace() {
           empty: {
             icon: BookOpen,
             title: 'No skills registered',
-            description: 'Create a SKILL.md to get started',
+            description: 'Create a skill or import one from a git repository.',
+            action: (
+              <div className="flex items-center gap-2">
+                <Button variant="primary" size="sm" onClick={handleNewSkill}>
+                  New skill
+                </Button>
+                <Button variant="secondary" size="sm" onClick={handleImportSkill}>
+                  Import from git
+                </Button>
+              </div>
+            ),
           },
           noMatch: { title: 'No skills match this filter' },
         }}
@@ -1082,6 +1163,7 @@ export function LibraryWorkspace() {
         rightKey={selectedSkillObj?.name ?? null}
         inspector={inspector}
       >
+        <div ref={listRef} {...listNavProps}>
         {viewMode === 'cards' && (
           <LibraryGrid
             skills={sortedSkills}
@@ -1126,6 +1208,7 @@ export function LibraryWorkspace() {
             compact={compact}
           />
         )}
+        </div>
       </SkillsFrame>
 
       <ConfirmDialog
@@ -1161,6 +1244,10 @@ export function LibraryWorkspace() {
               {liveSelected.length === 1 ? 'skill' : 'skills'}? Disabled skills stop being served to
               clients until you enable them again.
             </p>
+            {hiddenSelected.length > 0 && (
+              <p className="text-status-pending">{hiddenFilterSentence(hiddenSelected.length)}</p>
+            )}
+            <BulkTargetList names={sortedSelected} hidden={hiddenSelected} label="Skills to disable" />
             {coldCaveat && <p className="text-status-pending">{coldCaveat}</p>}
           </>
         }
@@ -1182,6 +1269,10 @@ export function LibraryWorkspace() {
               Delete <span className="font-mono text-primary">{liveSelected.length}</span> selected{' '}
               {liveSelected.length === 1 ? 'skill' : 'skills'}?
             </p>
+            {hiddenSelected.length > 0 && (
+              <p className="text-status-pending">{hiddenFilterSentence(hiddenSelected.length)}</p>
+            )}
+            <BulkTargetList names={sortedSelected} hidden={hiddenSelected} label="Skills to delete" />
             <p>This action cannot be undone.</p>
           </>
         }
@@ -1441,6 +1532,35 @@ function ViewToggle({ mode, onChange }: { mode: 'cards' | 'table'; onChange: (m:
   );
 }
 
+function hiddenFilterSentence(count: number): string {
+  return count === 1
+    ? '1 of these is not shown by the current filter.'
+    : `${count} of these are not shown by the current filter.`;
+}
+
+/** Every selected name, including ones the current filter hides. Scrolls inside the dialog. */
+function BulkTargetList({
+  names,
+  hidden,
+  label,
+}: {
+  names: readonly string[];
+  hidden: readonly string[];
+  label: string;
+}) {
+  const hiddenSet = new Set(hidden);
+  return (
+    <ul aria-label={label} className="max-h-32 overflow-y-auto space-y-0.5">
+      {names.map((name) => (
+        <li key={name} className="font-mono text-text-secondary">
+          {name}
+          {hiddenSet.has(name) && <span className="text-text-muted"> (not shown)</span>}
+        </li>
+      ))}
+    </ul>
+  );
+}
+
 interface BulkActionBarProps {
   count: number;
   allSelected: boolean;
@@ -1451,6 +1571,8 @@ interface BulkActionBarProps {
   onClear: () => void;
   /** Tracking-window caveat shown before the state actions, or null when warm. */
   caveat?: string | null;
+  /** Selected skills the current filter is hiding. Zero renders nothing extra. */
+  hiddenCount?: number;
 }
 
 /**
@@ -1460,7 +1582,7 @@ interface BulkActionBarProps {
  * carries the caveat inline, so a selection made from "Never used" says why the
  * set may be wrong before the user acts on it (mirrors FleetActions).
  */
-function BulkActionBar({ count, allSelected, onSelectAll, onEnable, onDisable, onDelete, onClear, caveat }: BulkActionBarProps) {
+function BulkActionBar({ count, allSelected, onSelectAll, onEnable, onDisable, onDelete, onClear, caveat, hiddenCount = 0 }: BulkActionBarProps) {
   return (
     <div
       role="region"
@@ -1469,6 +1591,9 @@ function BulkActionBar({ count, allSelected, onSelectAll, onEnable, onDisable, o
     >
       <span aria-live="polite" className="text-xs font-medium text-text-secondary">
         {count} selected
+        {hiddenCount > 0 && (
+          <span className="font-normal"> {hiddenCount} not shown by the current filter</span>
+        )}
       </span>
       {!allSelected && (
         <button onClick={onSelectAll} className="text-2xs text-text-muted hover:text-text-secondary transition-colors">
