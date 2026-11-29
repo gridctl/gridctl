@@ -95,7 +95,11 @@ export const SkillCard = memo(({
         )}
       />
 
-      <span id={descriptionId} className="sr-only pointer-events-none">{description}</span>
+      {/* Only with the inspect button. Without it, an unreferenced sr-only
+          span is announced a second time beside the visible state badge. */}
+      {onSelect && (
+        <span id={descriptionId} className="sr-only pointer-events-none">{description}</span>
+      )}
 
       {/* Card body. Not itself a button: the name button's ::after stretches
           to the card root, the nearest positioned ancestor. Keep the body and

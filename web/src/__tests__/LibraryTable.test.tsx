@@ -76,10 +76,13 @@ describe('LibraryTable', () => {
     const files = screen.getByRole('columnheader', { name: /files/i });
     expect(files).toHaveAttribute('aria-sort', 'descending');
     expect(files).not.toHaveTextContent('↓');
-    expect(files.querySelector('svg')).toHaveAttribute('aria-hidden', 'true');
+    expect(files.querySelector('svg')).toHaveClass('lucide-arrow-down');
     expect(screen.getByRole('columnheader', { name: /^name$/i })).toHaveAttribute('aria-sort', 'none');
     expect(screen.getByRole('columnheader', { name: /^state$/i })).toHaveAttribute('aria-sort', 'none');
     expect(screen.getByRole('columnheader', { name: /last used/i })).toHaveAttribute('aria-sort', 'none');
+    expect(screen.getByRole('columnheader', { name: /^name$/i }).querySelector('svg')).toBeNull();
+    expect(screen.getByRole('columnheader', { name: /^state$/i }).querySelector('svg')).toBeNull();
+    expect(screen.getByRole('columnheader', { name: /last used/i }).querySelector('svg')).toBeNull();
 
     for (const header of screen.getAllByRole('columnheader')) {
       const button = within(header).queryByRole('button');
@@ -102,7 +105,10 @@ describe('LibraryTable', () => {
     renderTable({ sortMode: 'usage', sortOrder: 'asc' });
     const lastUsed = screen.getByRole('columnheader', { name: /last used/i });
     expect(lastUsed).toHaveAttribute('aria-sort', 'ascending');
-    expect(lastUsed.querySelector('svg')).toHaveAttribute('aria-hidden', 'true');
+    expect(lastUsed.querySelector('svg')).toHaveClass('lucide-arrow-up');
+    expect(screen.getByRole('columnheader', { name: /^name$/i }).querySelector('svg')).toBeNull();
+    expect(screen.getByRole('columnheader', { name: /^state$/i }).querySelector('svg')).toBeNull();
+    expect(screen.getByRole('columnheader', { name: /files/i }).querySelector('svg')).toBeNull();
   });
 
   it('leaves Category and Actions unsorted', () => {

@@ -208,6 +208,36 @@ describe('SkillCard', () => {
     expect(screen.getByTestId('skill-meta').className).toContain('hover-none:pr-28');
   });
 
+  it('keeps tooltip chips above the stretched inspect target', () => {
+    const source: SkillSourceStatus = {
+      name: 'acme-skills',
+      repo: 'acme/skills',
+      autoUpdate: false,
+      updateInterval: '',
+      updateAvailable: false,
+      skills: [],
+      driftedSkills: ['branch-fork'],
+    };
+    renderCard(
+      skill({
+        governance: { pinStatus: 'drift' },
+        modelPreference: { declared: { value: 'opus', sourceKey: 'model' } },
+      }),
+      source,
+      { onSelect: vi.fn() },
+    );
+
+    for (const el of [
+      screen.getByLabelText('Imported from acme/skills'),
+      screen.getByRole('img', { name: 'Pin drift' }),
+      screen.getByText('Modified'),
+      screen.getByTestId('model-chip'),
+    ]) {
+      expect(el.className).toContain('relative');
+      expect(el.className).toContain('z-10');
+    }
+  });
+
   it('opens the inspector only from the inspect button', () => {
     const onSelect = vi.fn();
     const onToggleSelect = vi.fn();
@@ -232,6 +262,7 @@ describe('SkillCard', () => {
     expect(screen.queryByRole('button', { name: /Inspect/ })).not.toBeInTheDocument();
     expect(screen.getByText('branch-fork')).toBeInTheDocument();
     expect(screen.getByRole('button', { name: 'Edit skill' })).toBeInTheDocument();
+    expect(screen.queryByText(/State: active/)).not.toBeInTheDocument();
   });
 
   it('uses singular nouns for a count of one', () => {
