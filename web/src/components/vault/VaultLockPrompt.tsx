@@ -17,19 +17,25 @@ export function VaultLockPrompt({ onUnlock }: VaultLockPromptProps) {
 
   const handleSubmit = useCallback(async (e: React.FormEvent) => {
     e.preventDefault();
-    if (!passphrase.trim()) return;
+    if (passphrase.length === 0) return;
 
     setIsUnlocking(true);
     setError(null);
 
     try {
-      const result = await onUnlock(passphrase.trim());
+      const result = await onUnlock(passphrase);
       if (result.ok) {
         setPassphrase('');
       } else {
         // Surface the specific failure (wrong passphrase vs. transport error)
-        // rather than blaming every failure on the passphrase.
-        setError(result.error ?? 'Wrong passphrase. The variable store could not be decrypted.');
+        // rather than blaming every failure on the passphrase. The whitespace
+        // hint is only for a rejected passphrase whose raw text has edge
+        // space; earlier UI builds removed that space before encrypting.
+        let message = result.error ?? 'Wrong passphrase. The variable store could not be decrypted.';
+        if (result.reason === 'wrong-passphrase' && passphrase !== passphrase.trim()) {
+          message += ' The passphrase you entered starts or ends with a space; earlier versions of this form removed it, so try again without it.';
+        }
+        setError(message);
       }
     } catch (err) {
       setError(
@@ -100,7 +106,7 @@ export function VaultLockPrompt({ onUnlock }: VaultLockPromptProps) {
           <Button
             type="submit"
             variant="primary"
-            disabled={!passphrase.trim() || isUnlocking}
+            disabled={passphrase.length === 0 || isUnlocking}
             className="w-full"
           >
             {isUnlocking ? 'Unlocking...' : 'Unlock variables'}

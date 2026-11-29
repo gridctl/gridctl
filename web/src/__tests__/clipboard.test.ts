@@ -1,5 +1,5 @@
 import { afterEach, describe, expect, it, vi } from 'vitest';
-import { copyTextToClipboard } from '../lib/clipboard';
+import { clearClipboard, copyTextToClipboard } from '../lib/clipboard';
 
 // jsdom has no document.execCommand, so each case installs the legacy path
 // it exercises and removes it afterwards.
@@ -66,5 +66,34 @@ describe('copyTextToClipboard', () => {
     Object.assign(navigator, { clipboard: undefined });
     setExecCommand(() => true);
     await expect(copyTextToClipboard('value')).resolves.toBeUndefined();
+  });
+});
+
+describe('clearClipboard', () => {
+  it('writes an empty string through the async clipboard API', async () => {
+    const writeText = vi.fn().mockResolvedValue(undefined);
+    Object.assign(navigator, { clipboard: { writeText } });
+    const execCommand = vi.fn(() => true);
+    setExecCommand(execCommand);
+    await expect(clearClipboard()).resolves.toBeUndefined();
+    expect(writeText).toHaveBeenCalledWith('');
+    expect(execCommand).not.toHaveBeenCalled();
+  });
+
+  it('rejects when the write is refused and does not use the legacy path', async () => {
+    const writeText = vi.fn().mockRejectedValue(new Error('denied'));
+    Object.assign(navigator, { clipboard: { writeText } });
+    const execCommand = vi.fn(() => true);
+    setExecCommand(execCommand);
+    await expect(clearClipboard()).rejects.toThrow('denied');
+    expect(execCommand).not.toHaveBeenCalled();
+  });
+
+  it('rejects when the clipboard API is missing', async () => {
+    Object.assign(navigator, { clipboard: undefined });
+    const execCommand = vi.fn(() => true);
+    setExecCommand(execCommand);
+    await expect(clearClipboard()).rejects.toThrow('Clipboard is unavailable');
+    expect(execCommand).not.toHaveBeenCalled();
   });
 });

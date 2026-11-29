@@ -39,10 +39,12 @@ export interface UseVaultManagerOptions {
 
 // UnlockResult reports whether unlocking succeeded and, when it did not, a
 // human-readable reason that distinguishes a wrong passphrase from transport
-// or server failures.
+// or server failures. `reason` is the discriminator; callers must not infer
+// it from the message text.
 export interface UnlockResult {
   ok: boolean;
   error?: string;
+  reason?: 'wrong-passphrase' | 'error';
 }
 
 export interface UseVaultManagerResult {
@@ -185,11 +187,13 @@ export function useVaultManager(
         if (err instanceof AuthError) {
           return {
             ok: false,
+            reason: 'wrong-passphrase',
             error: 'Wrong passphrase. The variable store could not be decrypted.',
           };
         }
         return {
           ok: false,
+          reason: 'error',
           error:
             err instanceof Error && err.message
               ? `Unlock failed: ${err.message}`

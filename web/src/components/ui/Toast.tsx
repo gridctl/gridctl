@@ -1,7 +1,7 @@
 import { useState, useEffect, useRef, useSyncExternalStore } from 'react';
 import { CheckCircle, XCircle, AlertTriangle, X } from 'lucide-react';
 import { cn } from '../../lib/cn';
-import { copyTextToClipboard } from '../../lib/clipboard';
+import { clearClipboard, copyTextToClipboard } from '../../lib/clipboard';
 import { isModalOpen, subscribeModalPresence } from '../../lib/modalPresence';
 
 interface ToastAction {
@@ -58,6 +58,8 @@ function clearTimer(id: string) {
 }
 
 function isPersistent(type: Toast['type'], options?: ToastOptions): boolean {
+  // An explicit flag wins, including persistent: false on a toast that has an
+  // action. Error toasts, and action toasts without the flag, stay persistent.
   if (options?.persistent !== undefined) return options.persistent;
   if (type === 'error') return true;
   if (options?.duration !== undefined) return false;
@@ -140,6 +142,46 @@ export async function copyWithToast(text: string, label: string): Promise<void> 
   try {
     await copyTextToClipboard(text);
     showToast('success', `${label} copied`);
+  } catch {
+    showToast('error', 'Copy failed');
+  }
+}
+
+const SECRET_COPY_DURATION_MS = 30_000;
+
+// Secret copies use their own message. showToast deduplicates on type and
+// message and keeps the existing duration, so a shared "Copied" toast would
+// drop this action or lend it to a later plaintext copy. The clear is a
+// click, never a timer. A successful clear dismisses this toast; a refusal
+// leaves it so the action can be tried again.
+// eslint-disable-next-line react-refresh/only-export-components -- imperative toast API lives with its container by design; HMR falls back to a full reload for this module
+export async function copySecretWithToast(text: string): Promise<void> {
+  try {
+    await copyTextToClipboard(text);
+    const canClear = typeof navigator.clipboard?.writeText === 'function';
+    if (!canClear) {
+      showToast('success', 'Secret copied');
+      return;
+    }
+    // The handler runs after showToast returns, so it dismisses the id this
+    // call showed, including when a repeat copy reused an existing toast.
+    let toastId = '';
+    toastId = showToast('success', 'Secret copied', {
+      duration: SECRET_COPY_DURATION_MS,
+      persistent: false,
+      action: {
+        label: 'Clear clipboard',
+        onClick: () => {
+          void clearClipboard().then(
+            () => {
+              dismissToast(toastId);
+              showToast('success', 'Clipboard cleared');
+            },
+            () => showToast('error', 'Could not clear the clipboard'),
+          );
+        },
+      },
+    });
   } catch {
     showToast('error', 'Copy failed');
   }

@@ -1,4 +1,4 @@
-import { describe, it, expect, vi, beforeEach } from 'vitest';
+import { describe, it, expect, vi, beforeEach, afterEach } from 'vitest';
 import { render, screen, fireEvent, act, waitFor, within } from '@testing-library/react';
 import { MemoryRouter, Route, Routes, useLocation } from 'react-router';
 import '@testing-library/jest-dom';
@@ -34,6 +34,20 @@ vi.mock('../lib/api', async () => {
     relockVariableStore: vi.fn().mockResolvedValue({ status: 'locked' }),
     importVariables: vi.fn().mockResolvedValue({ imported: 0 }),
   };
+});
+
+afterEach(() => {
+  // Lock confirmation toasts live in module state even when this render has
+  // no container. Clear them so a later container does not see a stale one.
+  act(() => {
+    const view = screen.queryByRole('region', { name: 'Notifications' })
+      ? null
+      : render(<ToastContainer />);
+    screen.queryAllByRole('button', { name: 'Dismiss' }).forEach((button) => {
+      fireEvent.click(button);
+    });
+    view?.unmount();
+  });
 });
 
 function renderWorkspace() {
@@ -702,7 +716,7 @@ describe('VaultWorkspace — Lock action', () => {
   });
 
   it('relocks an encrypted store directly without opening a passphrase form', async () => {
-    seed(true, 'stdin');
+    seed(true, 'api');
     renderWithToasts();
     const lockBtn = await screen.findByRole('button', { name: 'Lock variables' });
     // After relock the gateway reports the store locked.
@@ -725,7 +739,7 @@ describe('VaultWorkspace — Lock action', () => {
   });
 
   it('does not report locked when the gateway was already locked', async () => {
-    seed(true);
+    seed(true, 'api');
     vi.mocked(api.relockVariableStore).mockResolvedValueOnce({ status: 'already_locked' });
     renderWithToasts();
     const lockBtn = await screen.findByRole('button', { name: 'Lock variables' });
@@ -773,6 +787,62 @@ describe('VaultWorkspace — Lock action', () => {
     seed(true, source);
     renderWorkspace();
     expect(await screen.findByText(label)).toBeInTheDocument();
+  });
+
+  it.each([
+    ['stdin', /passed on standard input/i],
+    ['environment', /unlocked from the daemon's environment/i],
+    ['passphrase_file', /unlocked from a passphrase file/i],
+    ['cli', /unlocked by gridctl var unlock/i],
+    [null, /how the store was unlocked is not recorded/i],
+    ['mystery', /how the store was unlocked is not recorded/i],
+  ] as const)('asks before locking when the unlock source is %s', async (source, sourceLine) => {
+    seed(true, source);
+    renderWorkspace();
+    fireEvent.click(await screen.findByRole('button', { name: 'Lock variables' }));
+    const dialog = await screen.findByRole('alertdialog', { name: 'Lock variables' });
+    expect(api.relockVariableStore).not.toHaveBeenCalled();
+    expect(dialog).toHaveTextContent(/drops the passphrase and variable values from memory/i);
+    expect(dialog).toHaveTextContent(/stored file is unchanged/i);
+    expect(dialog).toHaveTextContent(/cannot resolve/i);
+    expect(dialog).toHaveTextContent(sourceLine);
+    expect(dialog).toHaveTextContent(/to unlock again/i);
+    expect(dialog).toHaveTextContent(/you need the passphrase/i);
+    expect(dialog).toHaveTextContent('gridctl var unlock');
+    expect(within(dialog).getByRole('button', { name: 'Lock variables' })).not.toHaveClass('bg-danger');
+    if (source === 'stdin') {
+      expect(dialog.textContent).not.toMatch(/prompt was shown/i);
+      expect(dialog.textContent).not.toMatch(/you were prompted/i);
+    }
+
+    fireEvent.click(within(dialog).getByRole('button', { name: 'Cancel' }));
+    expect(api.relockVariableStore).not.toHaveBeenCalled();
+    expect(screen.queryByRole('alertdialog')).not.toBeInTheDocument();
+
+    fireEvent.click(screen.getByRole('button', { name: 'Lock variables' }));
+    await screen.findByRole('alertdialog', { name: 'Lock variables' });
+    fireEvent.keyDown(document, { key: 'Escape' });
+    expect(api.relockVariableStore).not.toHaveBeenCalled();
+    expect(screen.queryByRole('alertdialog')).not.toBeInTheDocument();
+
+    fireEvent.click(screen.getByRole('button', { name: 'Lock variables' }));
+    const again = await screen.findByRole('alertdialog', { name: 'Lock variables' });
+    vi.mocked(api.fetchVariableStoreStatus).mockResolvedValue({ locked: true, encrypted: true });
+    await act(async () => {
+      fireEvent.click(within(again).getByRole('button', { name: 'Lock variables' }));
+    });
+    expect(api.relockVariableStore).toHaveBeenCalledTimes(1);
+    expect(api.lockVariableStore).not.toHaveBeenCalled();
+  });
+
+  it('locks immediately when the store was unlocked through the API', async () => {
+    seed(true, 'api');
+    renderWorkspace();
+    await act(async () => {
+      fireEvent.click(await screen.findByRole('button', { name: 'Lock variables' }));
+    });
+    expect(screen.queryByRole('alertdialog')).not.toBeInTheDocument();
+    expect(api.relockVariableStore).toHaveBeenCalledTimes(1);
   });
 
   it('shows no unlock source when none is recorded', async () => {
