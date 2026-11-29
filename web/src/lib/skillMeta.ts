@@ -4,6 +4,7 @@
 // registry list payload already carries — no extra fetch.
 
 import type { AgentSkill } from '../types';
+import { governanceNeedsAttention, governanceSummary } from './skillGovernance';
 
 /**
  * Top-level category for a skill. An explicit `category` in the skill's
@@ -22,6 +23,25 @@ export function skillCategory(dir?: string, metadata?: Record<string, string>): 
   if (!dir) return '';
   const slash = dir.indexOf('/');
   return slash === -1 ? '' : dir.slice(0, slash);
+}
+
+/**
+ * Accessible description for a skill card: state, then a local-edit marker,
+ * then the governance summary when that summary is an attention signal.
+ * One sentence-style string so a screen reader announces it as the card's
+ * description rather than as a pile of badges.
+ */
+export function skillCardDescription(
+  skill: Pick<AgentSkill, 'state' | 'governance'>,
+  options: { modified?: boolean } = {},
+): string {
+  const parts = [`State: ${skill.state}`];
+  if (options.modified) parts.push('Modified locally');
+  if (governanceNeedsAttention(skill.governance)) {
+    const summary = governanceSummary(skill.governance);
+    if (summary) parts.push(summary);
+  }
+  return `${parts.join('. ')}.`;
 }
 
 /** Whether any skill in the set carries a category, gating category surfaces. */

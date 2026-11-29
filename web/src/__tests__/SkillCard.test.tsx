@@ -1,7 +1,7 @@
-import { describe, it, expect, beforeEach } from 'vitest';
+import { describe, it, expect, beforeEach, vi } from 'vitest';
 import '@testing-library/jest-dom';
 import { MemoryRouter } from 'react-router';
-import { render, screen, cleanup, within } from '@testing-library/react';
+import { render, screen, cleanup, fireEvent, within } from '@testing-library/react';
 import { SkillCard } from '../components/registry/SkillCard';
 import { useRegistryStore } from '../stores/useRegistryStore';
 import type { PackListItem } from '../lib/api';
@@ -26,15 +26,25 @@ function skill(overrides: Partial<AgentSkill> = {}): AgentSkill {
 
 const noop = () => {};
 
-function renderCard(s: AgentSkill, source?: SkillSourceStatus) {
+function renderCard(
+  s: AgentSkill,
+  source?: SkillSourceStatus,
+  handlers: {
+    onSelect?: (skill: AgentSkill) => void;
+    onToggleSelect?: (skill: AgentSkill) => void;
+    onEdit?: (skill: AgentSkill) => void;
+  } = {},
+) {
   return render(
     <MemoryRouter><SkillCard
       skill={s}
       onEnable={noop}
       onDisable={noop}
-      onEdit={noop}
+      onEdit={handlers.onEdit ?? noop}
       onDelete={noop}
       source={source}
+      onSelect={handlers.onSelect}
+      onToggleSelect={handlers.onToggleSelect}
     /></MemoryRouter>,
   );
 }
@@ -117,6 +127,111 @@ describe('SkillCard', () => {
     const chip = screen.getByTitle('Imported through pack team-pack; open the pack detail');
     expect(chip).toHaveTextContent('team-pack');
     expect(chip.querySelector('span')?.className).toContain('@max-[339px]:hidden');
+  });
+
+  it('shows a frontmatter category on the card', () => {
+    renderCard(skill({ dir: 'docx', metadata: { category: 'documents' } }));
+    expect(within(screen.getByTestId('skill-meta')).getByText('Documents')).toBeInTheDocument();
+  });
+
+  it('exposes one inspect button whose description includes the state', () => {
+    const { container } = renderCard(skill(), undefined, { onSelect: vi.fn() });
+    const button = screen.getByRole('button', { name: 'Inspect branch-fork' });
+    expect(button.tagName).toBe('BUTTON');
+    expect(button).toHaveAccessibleDescription(/active/);
+    expect(button.className).toContain('after:absolute');
+    expect(button.className).toContain('after:inset-0');
+    expect(button.className).toContain('focus-visible:after:ring-2');
+    expect(button.className).not.toContain('relative');
+    expect(container.querySelector('[role="button"]')).toBeNull();
+    const body = screen.getByText('branch-fork').closest('[class*="@container"]');
+    expect(body).not.toHaveAttribute('role');
+    expect(body).not.toHaveAttribute('aria-label');
+    expect(body?.className).not.toContain('relative');
+  });
+
+  it('describes local edits and pin drift', () => {
+    const source: SkillSourceStatus = {
+      name: 'acme-skills',
+      repo: 'acme/skills',
+      autoUpdate: false,
+      updateInterval: '',
+      updateAvailable: false,
+      skills: [],
+      driftedSkills: ['branch-fork'],
+    };
+    renderCard(skill(), source, { onSelect: vi.fn() });
+    expect(screen.getByRole('button', { name: 'Inspect branch-fork' })).toHaveAccessibleDescription(/Modified/);
+
+    cleanup();
+    renderCard(skill({ governance: { pinStatus: 'drift' } }), undefined, { onSelect: vi.fn() });
+    expect(screen.getByRole('button', { name: 'Inspect branch-fork' })).toHaveAccessibleDescription(/Pin drift/);
+  });
+
+  it('keeps the checkbox, pack chip, and actions outside the inspect button', () => {
+    const source: SkillSourceStatus = {
+      name: 'acme-skills',
+      repo: 'acme/skills',
+      autoUpdate: false,
+      updateInterval: '',
+      updateAvailable: false,
+      skills: [],
+    };
+    useRegistryStore.setState({
+      packs: [{
+        name: 'team-pack',
+        origin: { source: 'acme-skills', repo: 'https://github.com/acme/skills' },
+        counts: { skills: 1, agents: 0, rules: 0, wiring: false },
+        applied: true,
+        needs_attention: false,
+      }],
+    });
+    const { container } = renderCard(skill(), source, { onSelect: vi.fn(), onToggleSelect: vi.fn() });
+    const button = screen.getByRole('button', { name: 'Inspect branch-fork' });
+    expect(button.querySelector('button, [role="checkbox"]')).toBeNull();
+    expect(container.querySelector('[role="button"]')).toBeNull();
+
+    const interactive = container.querySelectorAll('button, a, [role="checkbox"], [role="link"]');
+    for (const el of interactive) {
+      expect(el.parentElement?.closest('button, a, [role="checkbox"], [role="link"], [role="button"]')).toBeNull();
+    }
+
+    expect(screen.getByRole('checkbox', { name: 'Select branch-fork' }).className).toContain('z-10');
+    expect(screen.getByTitle('Imported through pack team-pack; open the pack detail').className).toContain('z-10');
+    const overlay = screen.getByRole('button', { name: 'Edit skill' }).closest('[class*="opacity-0"]');
+    expect(overlay?.className).toContain('z-10');
+    expect(overlay?.className).toContain('group-hover:opacity-100');
+    expect(overlay?.className).toContain('group-focus-within:opacity-100');
+    expect(overlay?.className).toContain('hover-none:opacity-100');
+    expect(overlay?.className).not.toContain('opacity-60');
+    expect(container.querySelector('[class*="border-t"]')).toBeNull();
+    expect(screen.getByTestId('skill-meta').className).toContain('hover-none:pr-28');
+  });
+
+  it('opens the inspector only from the inspect button', () => {
+    const onSelect = vi.fn();
+    const onToggleSelect = vi.fn();
+    const onEdit = vi.fn();
+    const s = skill();
+    renderCard(s, undefined, { onSelect, onToggleSelect, onEdit });
+
+    fireEvent.click(screen.getByRole('button', { name: 'Inspect branch-fork' }));
+    expect(onSelect).toHaveBeenCalledWith(s);
+
+    fireEvent.click(screen.getByRole('checkbox', { name: 'Select branch-fork' }));
+    expect(onToggleSelect).toHaveBeenCalledWith(s);
+    expect(onSelect).toHaveBeenCalledTimes(1);
+
+    fireEvent.click(screen.getByRole('button', { name: 'Edit skill' }));
+    expect(onEdit).toHaveBeenCalledWith(s);
+    expect(onSelect).toHaveBeenCalledTimes(1);
+  });
+
+  it('renders the name without an inspect button when selection is omitted', () => {
+    renderCard(skill());
+    expect(screen.queryByRole('button', { name: /Inspect/ })).not.toBeInTheDocument();
+    expect(screen.getByText('branch-fork')).toBeInTheDocument();
+    expect(screen.getByRole('button', { name: 'Edit skill' })).toBeInTheDocument();
   });
 
   it('uses singular nouns for a count of one', () => {
