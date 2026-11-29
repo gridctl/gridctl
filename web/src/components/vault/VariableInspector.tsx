@@ -21,7 +21,8 @@ import { Button } from '../ui/Button';
 import { CodeViewer } from '../ui/CodeViewer';
 import { ConfirmDialog } from '../ui/ConfirmDialog';
 import { IconButton } from '../ui/IconButton';
-import { showToast } from '../ui/Toast';
+import { copySecretWithToast, showToast } from '../ui/Toast';
+import { describeError } from '../../lib/describeError';
 import { InspectorHeader, PaneAnchor } from '../inspector';
 import { generateSecret } from '../../lib/generateSecret';
 import { useRevealedValues } from '../../hooks/useRevealedValues';
@@ -153,6 +154,12 @@ export function VariableInspector({
   const [showEditValue, setShowEditValue] = useState(false);
   const [confirmRotate, setConfirmRotate] = useState(false);
   const [confirmUnassign, setConfirmUnassign] = useState(false);
+  // The generated value lives only here, and only until dismiss, selection
+  // change, edit, or unmount. It is never toasted, logged, or stored.
+  const [generated, setGenerated] = useState<{ key: string; value: string } | null>(null);
+  // Bumped when that value must be dropped so an in-flight rotate cannot
+  // publish it afterward.
+  const rotateHoldEpoch = useRef(0);
 
   const key = variable?.key;
   const value = key !== undefined ? revealed[key] : undefined;
@@ -179,6 +186,8 @@ export function VariableInspector({
   // showEditValue=false, so the input masks while editing.
   const startEdit = useCallback(async () => {
     if (!variable) return;
+    rotateHoldEpoch.current += 1;
+    setGenerated(null);
     const forKey = variable.key;
     setEditType(variable.type);
     setEditIsSecret(variable.is_secret);
@@ -218,7 +227,18 @@ export function VariableInspector({
     setShowEditValue(false);
     setConfirmRotate(false);
     setConfirmUnassign(false);
+    setGenerated(null);
   }
+
+  if (generated && generated.key !== key) {
+    setGenerated(null);
+  }
+
+  useEffect(() => {
+    return () => {
+      rotateHoldEpoch.current += 1;
+    };
+  }, []);
 
   // Keyboard 'e' / Enter from the list requests edit mode via a counter prop.
   // Handled in an effect (not during render) because startEdit may fetch the
@@ -265,17 +285,27 @@ export function VariableInspector({
   }, [variable, reveal, getValue]);
 
   // Copy-without-reveal: fetches the value and puts it on the clipboard while
-  // the on-screen mask stays in place.
+  // the on-screen mask stays in place. The fetch-before-write order is a known
+  // Safari limitation and is left as is.
   const handleCopy = useCallback(async () => {
     if (!variable) return;
     try {
       const detail = await getValue(variable.key);
+      if (variable.is_secret) {
+        await copySecretWithToast(detail.value);
+        return;
+      }
       await navigator.clipboard.writeText(detail.value);
       showToast('success', 'Copied');
     } catch {
       showToast('error', 'Failed to copy value');
     }
   }, [variable, getValue]);
+
+  const handleCopyGenerated = useCallback(() => {
+    if (!generated) return;
+    void copySecretWithToast(generated.value);
+  }, [generated]);
 
   const cancelEdit = useCallback(() => {
     setEditing(false);
@@ -351,16 +381,23 @@ export function VariableInspector({
 
   const handleRotate = useCallback(async () => {
     if (!variable) return;
+    const forKey = variable.key;
+    const epoch = rotateHoldEpoch.current;
+    const value = generateSecret(ROTATE_OPTIONS);
     try {
-      await onUpdate(variable.key, {
-        value: generateSecret(ROTATE_OPTIONS),
+      await onUpdate(forKey, {
+        value,
         type: 'string',
         isSecret: true,
       });
-      hide(variable.key);
-      showToast('success', `Rotated "${variable.key}"`);
-    } catch {
-      showToast('error', 'Failed to rotate secret');
+      hide(forKey);
+      if (rotateHoldEpoch.current === epoch && currentKeyRef.current === forKey) {
+        setGenerated({ key: forKey, value });
+      }
+      showToast('success', `Generated a new value for "${forKey}"`);
+    } catch (err) {
+      const described = describeError(err, 'Generate new value');
+      showToast('error', described.text, { detail: described.fullDetail });
     } finally {
       setConfirmRotate(false);
     }
@@ -563,6 +600,30 @@ export function VariableInspector({
                   {variable.is_secret ? SECRET_PREVIEW : '•••'}
                 </div>
               )}
+              {generated && generated.key === variable.key && (
+                <div
+                  role="status"
+                  className="rounded-lg border border-border/30 bg-background/40 p-2.5 space-y-1.5"
+                >
+                  <p className="text-2xs text-text-secondary">New value generated.</p>
+                  <div className="flex items-center gap-3">
+                    <button
+                      type="button"
+                      onClick={handleCopyGenerated}
+                      className="text-3xs text-primary hover:text-primary-light underline underline-offset-2 transition-colors"
+                    >
+                      Copy new value
+                    </button>
+                    <button
+                      type="button"
+                      onClick={() => setGenerated(null)}
+                      className="text-3xs text-text-secondary hover:text-text-primary underline underline-offset-2 transition-colors"
+                    >
+                      Dismiss
+                    </button>
+                  </div>
+                </div>
+              )}
               <div className="flex items-center flex-wrap gap-1.5">
                 <Button variant="primary" size="sm" onClick={handleCopy}>
                   <span className="inline-flex items-center gap-1">
@@ -647,7 +708,7 @@ export function VariableInspector({
         >
           {canRotate && (
             <Button type="button" variant="ghost" size="sm" onClick={() => setConfirmRotate(true)}>
-              <RefreshCw size={10} /> Rotate secret
+              <RefreshCw size={10} /> Generate new value
             </Button>
           )}
           {navigableConsumer && (
@@ -693,23 +754,62 @@ export function VariableInspector({
         isOpen={confirmRotate}
         onClose={() => setConfirmRotate(false)}
         onConfirm={handleRotate}
-        title="Rotate secret"
+        title="Generate new value"
         message={
-          <>
-            <p>
-              Generate a new value for{' '}
-              <span className="font-mono text-primary">{variable.key}</span>?
-            </p>
-            <p>
-              The current value is replaced immediately and cannot be
-              recovered. Consumers pick up the new value on their next read.
-            </p>
-          </>
+          <GenerateValueMessage
+            variableKey={variable.key}
+            consumers={consumers}
+            usageLoaded={usageLoaded}
+          />
         }
-        confirmLabel="Rotate"
+        confirmLabel="Generate and replace"
         variant="danger"
       />
     </aside>
+  );
+}
+
+function GenerateValueMessage({
+  variableKey,
+  consumers,
+  usageLoaded,
+}: {
+  variableKey: string;
+  consumers: Consumer[];
+  usageLoaded: boolean;
+}) {
+  return (
+    <>
+      <p>
+        A random 24-character value replaces the current value of{' '}
+        <span className="font-mono text-primary">{variableKey}</span>, and the current value
+        cannot be recovered.
+      </p>
+      <p>
+        If this value was issued by a provider (an API key or token), the generated value will
+        not work with that provider. Change it at the provider and use Edit value to store it
+        instead.
+      </p>
+      {consumers.length > 0 ? (
+        <>
+          <p>
+            Used by {consumers.length} {consumers.length === 1 ? 'site' : 'sites'} in the current
+            stack.
+          </p>
+          <div className="max-h-40 overflow-y-auto">
+            <ConsumerList consumers={consumers} previewLimit={null} />
+          </div>
+          <p>Running servers keep the old value until the next apply or reload.</p>
+        </>
+      ) : usageLoaded ? (
+        <p>Not referenced in the current stack.</p>
+      ) : (
+        <p>
+          Usage unknown. The reference index could not be loaded, so this variable may still be
+          in use.
+        </p>
+      )}
+    </>
   );
 }
 

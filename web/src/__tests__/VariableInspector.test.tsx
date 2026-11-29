@@ -1,7 +1,8 @@
 import { describe, it, expect, vi, beforeEach, afterEach } from 'vitest';
-import { render, screen, fireEvent, act } from '@testing-library/react';
+import { render, screen, fireEvent, act, within } from '@testing-library/react';
 import '@testing-library/jest-dom';
 import { VariableInspector } from '../components/vault/VariableInspector';
+import { ToastContainer } from '../components/ui/Toast';
 import type { Consumer, Variable } from '../lib/api';
 
 const SECRET_VAR: Variable = {
@@ -57,6 +58,17 @@ beforeEach(() => {
 
 afterEach(() => {
   vi.useRealTimers();
+  // Toasts live in module state. A test that does not mount the container
+  // still leaves them for the next render, so clear them here.
+  act(() => {
+    const view = screen.queryByRole('region', { name: 'Notifications' })
+      ? null
+      : render(<ToastContainer />);
+    screen.queryAllByRole('button', { name: 'Dismiss' }).forEach((button) => {
+      fireEvent.click(button);
+    });
+    view?.unmount();
+  });
 });
 
 describe('VariableInspector — overview state', () => {
@@ -439,31 +451,181 @@ describe('VariableInspector — properties and actions', () => {
     expect(screen.getByLabelText('Move to set')).toBeInTheDocument();
   });
 
-  it('rotates a string secret behind a confirmation', async () => {
-    const onUpdate = vi.fn().mockResolvedValue(undefined);
-    const props = makeProps({ variable: SECRET_VAR, onUpdate });
-    render(<VariableInspector {...props} />);
-    fireEvent.click(screen.getByRole('button', { name: /rotate secret/i }));
-    fireEvent.click(await screen.findByRole('button', { name: /^rotate$/i }));
-    await flush();
-
-    expect(onUpdate).toHaveBeenCalledTimes(1);
-    const [key, input] = onUpdate.mock.calls[0] as [
-      string,
-      { value: string; type: string; isSecret: boolean },
-    ];
-    expect(key).toBe('API_KEY');
-    expect(input.type).toBe('string');
-    expect(input.isSecret).toBe(true);
-    expect(input.value).toHaveLength(24);
-  });
-
-  it('offers no rotate action for plaintext variables', async () => {
+  it('offers no generate action for plaintext variables', async () => {
     render(<VariableInspector {...makeProps({ variable: PLAIN_VAR })} />);
     await flush();
     expect(
-      screen.queryByRole('button', { name: /rotate secret/i }),
+      screen.queryByRole('button', { name: /generate new value/i }),
     ).not.toBeInTheDocument();
+  });
+
+  async function openGenerate(props: ReturnType<typeof makeProps>) {
+    render(
+      <>
+        <VariableInspector {...props} />
+        <ToastContainer />
+      </>,
+    );
+    fireEvent.click(screen.getByRole('button', { name: /generate new value/i }));
+    return screen.findByRole('alertdialog', { name: 'Generate new value' });
+  }
+
+  it('shows consumers and the provider warning before writing', async () => {
+    const onUpdate = vi.fn().mockResolvedValue(undefined);
+    const props = makeProps({ variable: SECRET_VAR, consumers: CONSUMERS, onUpdate });
+    const dialog = await openGenerate(props);
+    const text = dialog.textContent ?? '';
+    expect(text.indexOf('24-character')).toBeLessThan(text.indexOf('provider'));
+    expect(text.indexOf('provider')).toBeLessThan(text.indexOf('github'));
+    expect(dialog).toHaveTextContent(/used by 2 sites in the current stack/i);
+    expect(dialog).toHaveTextContent(/github · env\.API_KEY/);
+    expect(dialog).toHaveTextContent(/gateway · auth\.token/);
+    expect(dialog).toHaveTextContent(/until the next apply or reload/i);
+    expect(dialog).toHaveTextContent(/will not work with that provider/i);
+    expect(onUpdate).not.toHaveBeenCalled();
+    expect(screen.getByRole('button', { name: 'Generate and replace' })).toBeInTheDocument();
+  });
+
+  it('says the variable is not referenced when usage loaded with no consumers', async () => {
+    const props = makeProps({ variable: SECRET_VAR, consumers: [], usageLoaded: true });
+    const dialog = await openGenerate(props);
+    expect(dialog).toHaveTextContent(/not referenced in the current stack/i);
+    expect(dialog).not.toHaveTextContent(/until the next apply or reload/i);
+  });
+
+  it('says usage is unknown when the reference index did not load', async () => {
+    const props = makeProps({ variable: SECRET_VAR, consumers: [], usageLoaded: false });
+    const dialog = await openGenerate(props);
+    expect(dialog).toHaveTextContent(/usage unknown/i);
+    expect(dialog).toHaveTextContent(/reference index could not be loaded/i);
+    expect(dialog).toHaveTextContent(/may still be in use/i);
+  });
+
+  it('keeps the generated value only in the notice and copies it without fetching', async () => {
+    const onUpdate = vi.fn().mockResolvedValue(undefined);
+    const props = makeProps({ variable: SECRET_VAR, onUpdate });
+    const { rerender, unmount } = render(
+      <>
+        <VariableInspector {...props} />
+        <ToastContainer />
+      </>,
+    );
+    fireEvent.click(screen.getByRole('button', { name: /generate new value/i }));
+    fireEvent.click(await screen.findByRole('button', { name: 'Generate and replace' }));
+    await flush();
+
+    expect(onUpdate).toHaveBeenCalledTimes(1);
+    const input = onUpdate.mock.calls[0][1] as { value: string; type: string; isSecret: boolean };
+    expect(input.type).toBe('string');
+    expect(input.isSecret).toBe(true);
+    expect(input.value).toHaveLength(24);
+    const notice = screen.getByText('New value generated.').closest('[role="status"]') as HTMLElement;
+    expect(notice).toBeInTheDocument();
+    expect(screen.getByLabelText('Value hidden')).toBeInTheDocument();
+    expect(document.body.textContent).not.toContain(input.value);
+
+    vi.mocked(props.getValue).mockClear();
+    vi.mocked(navigator.clipboard.writeText).mockClear();
+    fireEvent.click(screen.getByRole('button', { name: 'Copy new value' }));
+    await flush();
+    expect(navigator.clipboard.writeText).toHaveBeenCalledWith(input.value);
+    expect(props.getValue).not.toHaveBeenCalled();
+    expect(document.body.textContent).not.toContain(input.value);
+
+    fireEvent.click(within(notice).getByRole('button', { name: 'Dismiss' }));
+    expect(screen.queryByText('New value generated.')).not.toBeInTheDocument();
+
+    fireEvent.click(screen.getByRole('button', { name: /generate new value/i }));
+    fireEvent.click(await screen.findByRole('button', { name: 'Generate and replace' }));
+    await flush();
+    expect(screen.getByText('New value generated.')).toBeInTheDocument();
+    rerender(
+      <>
+        <VariableInspector {...props} variable={PLAIN_VAR} />
+        <ToastContainer />
+      </>,
+    );
+    expect(screen.queryByText('New value generated.')).not.toBeInTheDocument();
+    expect(document.body.textContent).not.toContain(input.value);
+    unmount();
+    render(<VariableInspector {...props} />);
+    expect(screen.queryByText('New value generated.')).not.toBeInTheDocument();
+  });
+
+  it('drops the generated value when edit starts', async () => {
+    const props = makeProps({ variable: SECRET_VAR });
+    render(<VariableInspector {...props} />);
+    fireEvent.click(screen.getByRole('button', { name: /generate new value/i }));
+    fireEvent.click(await screen.findByRole('button', { name: 'Generate and replace' }));
+    await flush();
+    expect(screen.getByText('New value generated.')).toBeInTheDocument();
+    fireEvent.click(screen.getByRole('button', { name: /edit value/i }));
+    await flush();
+    expect(screen.queryByText('New value generated.')).not.toBeInTheDocument();
+    expect(document.body.textContent).not.toContain(
+      (props.onUpdate as ReturnType<typeof vi.fn>).mock.calls[0][1].value,
+    );
+  });
+
+  it('drops an in-flight generated value when the selection changes', async () => {
+    let resolveUpdate: () => void = () => {};
+    const onUpdate = vi.fn().mockImplementation(
+      () => new Promise<void>((resolve) => {
+        resolveUpdate = resolve;
+      }),
+    );
+    const props = makeProps({ variable: SECRET_VAR, onUpdate });
+    const { rerender } = render(<VariableInspector {...props} />);
+    fireEvent.click(screen.getByRole('button', { name: /generate new value/i }));
+    fireEvent.click(await screen.findByRole('button', { name: 'Generate and replace' }));
+    rerender(<VariableInspector {...props} variable={PLAIN_VAR} />);
+    resolveUpdate();
+    await flush();
+    expect(screen.queryByText('New value generated.')).not.toBeInTheDocument();
+  });
+
+  it('toasts a failed generate from the thrown error and shows no notice', async () => {
+    const onUpdate = vi.fn().mockRejectedValue(new Error('store rejected the write'));
+    const props = makeProps({ variable: SECRET_VAR, onUpdate });
+    render(
+      <>
+        <VariableInspector {...props} />
+        <ToastContainer />
+      </>,
+    );
+    fireEvent.click(screen.getByRole('button', { name: /generate new value/i }));
+    fireEvent.click(await screen.findByRole('button', { name: 'Generate and replace' }));
+    await flush();
+    expect(screen.getByRole('alert')).toHaveTextContent('store rejected the write');
+    expect(screen.queryByText('New value generated.')).not.toBeInTheDocument();
+    expect(screen.queryByRole('button', { name: 'Copy new value' })).not.toBeInTheDocument();
+  });
+
+  it('uses the secret copy toast for a secret and the plain toast for plaintext', async () => {
+    const props = makeProps({ variable: PLAIN_VAR });
+    const { rerender } = render(
+      <>
+        <VariableInspector {...props} />
+        <ToastContainer />
+      </>,
+    );
+    await flush();
+    fireEvent.click(screen.getByRole('button', { name: /copy value/i }));
+    await flush();
+    expect(screen.getByText('Copied')).toBeInTheDocument();
+    expect(screen.queryByRole('button', { name: 'Clear clipboard' })).not.toBeInTheDocument();
+
+    rerender(
+      <>
+        <VariableInspector {...props} variable={SECRET_VAR} />
+        <ToastContainer />
+      </>,
+    );
+    fireEvent.click(screen.getByRole('button', { name: /copy value/i }));
+    await flush();
+    expect(screen.getByRole('button', { name: 'Clear clipboard' })).toBeInTheDocument();
+    expect(screen.getByText('Copied')).toBeInTheDocument();
+    expect(screen.getByText('Secret copied')).toBeInTheDocument();
   });
 
   it('re-masks and resets edit state when the selection changes', async () => {
