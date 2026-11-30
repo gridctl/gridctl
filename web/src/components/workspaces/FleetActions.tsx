@@ -1,4 +1,4 @@
-import { useMemo, useState } from 'react';
+import { useMemo, useRef, useState } from 'react';
 import { AlertCircle, AlertTriangle, ArrowLeft, Check, Loader2 } from 'lucide-react';
 import { cn } from '../../lib/cn';
 import { useStackStore } from '../../stores/useStackStore';
@@ -9,6 +9,7 @@ import {
   fetchToolCatalog,
   setServerToolsBatch,
   SetServerToolsError,
+  type SetServerToolsBatchResponse,
 } from '../../lib/api';
 import { planBulkAction, type BulkAction, type BulkUsageContext } from '../../lib/toolBulk';
 import { formatRelativeTime } from '../../lib/time';
@@ -19,6 +20,38 @@ import type { MCPServerStatus, ToolUsageResponse } from '../../types';
 type Scope = 'fleet' | 'server' | 'custom';
 type Phase = 'configure' | 'confirm';
 type ApplyStatus = 'idle' | 'applying' | 'done' | 'error';
+
+function batchErrorMessage(err: unknown): string {
+  if (err instanceof AuthError) return 'Authentication required.';
+  if (err instanceof SetServerToolsError) {
+    return err.hint ? `${err.message} — ${err.hint}` : err.message;
+  }
+  return err instanceof Error ? err.message : 'Batch update failed';
+}
+
+function reportBatchSuccess(resp: SetServerToolsBatchResponse) {
+  showToast('success', `Updated ${resp.servers.length} server${resp.servers.length === 1 ? '' : 's'}`);
+  if (!resp.reloaded) {
+    showToast('warning', 'Stack updated. Run "gridctl reload" or restart with --watch to apply.');
+  }
+}
+
+// A late response still refreshes the store. Failures here are ignored; the
+// next status poll will catch up.
+async function refreshAfterBatch(): Promise<void> {
+  try {
+    const [statusResp, toolsList, catalogList] = await Promise.all([
+      fetchStatus(),
+      fetchTools(),
+      fetchToolCatalog(),
+    ]);
+    useStackStore.getState().setGatewayStatus(statusResp);
+    useStackStore.getState().setTools(toolsList.tools);
+    useStackStore.getState().setToolCatalog(catalogList.tools);
+  } catch {
+    /* ignore: the next poll will refresh */
+  }
+}
 
 interface FleetActionsProps {
   isOpen: boolean;
@@ -43,9 +76,8 @@ interface FleetActionsProps {
 // a consequence-stating confirm step, applies the change through the batch
 // endpoint (a single reload), and reports a per-server summary.
 //
-// The confirm step is an inline phase of this one focus-trapped Modal rather
-// than a nested dialog — two stacked focus traps (Modal + ConfirmDialog) fight
-// over Tab, so a single trap keeps the whole flow keyboard-operable.
+// The confirm step is an inline phase of this one focus-trapped Modal. A nested
+// dialog is unnecessary: the inline phase already carries the whole flow.
 export function FleetActions({
   isOpen,
   onClose,
@@ -65,6 +97,13 @@ export function FleetActions({
   const [status, setStatus] = useState<ApplyStatus>('idle');
   const [errorMsg, setErrorMsg] = useState<string | null>(null);
   const [summary, setSummary] = useState<{ reloaded: boolean; servers: string[] } | null>(null);
+  // True while Retry is in flight, so the previous error is not shown as current.
+  const [retrying, setRetrying] = useState(false);
+  // Bumped on close so a late response cannot write dialog state.
+  const runId = useRef(0);
+  // Survives close: true until the batch request settles.
+  const inFlightRef = useRef(false);
+  const [batchRunning, setBatchRunning] = useState(false);
 
   const scopedServers = useMemo(() => {
     if (scope === 'server') return servers.filter((s) => s.name === activeServerName);
@@ -87,10 +126,13 @@ export function FleetActions({
     [scopedServers, action, pattern, usageCtx],
   );
 
-  const canApply = plan.entries.length > 0 && status !== 'applying';
-  const showResult = status === 'done' || status === 'error';
+  const canApply = plan.entries.length > 0 && status !== 'applying' && !batchRunning;
+  const showSuccess = status === 'done' && summary != null && !retrying;
+  const showError = retrying || status === 'error';
 
   function handleClose() {
+    runId.current += 1;
+    setRetrying(false);
     setPhase('configure');
     setStatus('idle');
     setErrorMsg(null);
@@ -98,6 +140,13 @@ export function FleetActions({
     setPattern('');
     setCustomSel(new Set());
     onClose();
+  }
+
+  function handleErrorBack() {
+    setRetrying(false);
+    setStatus('idle');
+    setErrorMsg(null);
+    setPhase('configure');
   }
 
   function toggleCustom(name: string) {
@@ -109,49 +158,57 @@ export function FleetActions({
     });
   }
 
-  async function apply() {
-    setStatus('applying');
+  async function apply(fromError = false) {
+    if (inFlightRef.current) return;
+    if (plan.entries.length === 0) return;
+    inFlightRef.current = true;
+    setBatchRunning(true);
+    const current = runId.current;
     setErrorMsg(null);
+    if (fromError) setRetrying(true);
+    setStatus('applying');
+    const payload = plan.entries.map((e) => ({ name: e.name, tools: e.tools }));
     try {
-      const resp = await setServerToolsBatch(
-        plan.entries.map((e) => ({ name: e.name, tools: e.tools })),
-      );
-      // Reflect the change immediately; polling would otherwise lag.
-      try {
-        const [statusResp, toolsList, catalogList] = await Promise.all([
-          fetchStatus(),
-          fetchTools(),
-          fetchToolCatalog(),
-        ]);
-        useStackStore.getState().setGatewayStatus(statusResp);
-        useStackStore.getState().setTools(toolsList.tools);
-        useStackStore.getState().setToolCatalog(catalogList.tools);
-      } catch {
-        /* ignore — the next poll will refresh */
+      const resp = await setServerToolsBatch(payload);
+      const staleAfterWrite = runId.current !== current;
+      await refreshAfterBatch();
+      if (staleAfterWrite || runId.current !== current) {
+        reportBatchSuccess(resp);
+        return;
       }
+      setRetrying(false);
       setSummary({ reloaded: resp.reloaded, servers: resp.servers.map((s) => s.server) });
       setStatus('done');
-      showToast('success', `Updated ${resp.servers.length} server${resp.servers.length === 1 ? '' : 's'}`);
-      if (!resp.reloaded) {
-        showToast('warning', 'Stack updated. Run "gridctl reload" or restart with --watch to apply.');
-      }
+      reportBatchSuccess(resp);
     } catch (err) {
-      if (err instanceof AuthError) {
-        setErrorMsg('Authentication required.');
-      } else if (err instanceof SetServerToolsError) {
-        setErrorMsg(err.hint ? `${err.message} — ${err.hint}` : err.message);
-      } else {
-        setErrorMsg(err instanceof Error ? err.message : 'Batch update failed');
+      const message = batchErrorMessage(err);
+      if (runId.current !== current) {
+        showToast('error', message);
+        return;
       }
+      setRetrying(false);
+      setErrorMsg(message);
       setStatus('error');
+    } finally {
+      inFlightRef.current = false;
+      setBatchRunning(false);
     }
   }
 
   return (
     <Modal isOpen={isOpen} onClose={handleClose} title="Fleet tool actions">
       <div className="space-y-4 text-sm">
-        {showResult ? (
-          <ResultView status={status} summary={summary} errorMsg={errorMsg} onClose={handleClose} />
+        {showSuccess && summary ? (
+          <ResultView summary={summary} onClose={handleClose} />
+        ) : showError ? (
+          <ErrorView
+            errorMsg={retrying ? null : errorMsg}
+            busy={retrying}
+            planEmpty={plan.entries.length === 0}
+            onBack={handleErrorBack}
+            onRetry={() => void apply(true)}
+            onClose={handleClose}
+          />
         ) : phase === 'confirm' ? (
           <ConfirmView
             action={action}
@@ -179,6 +236,7 @@ export function FleetActions({
             observedSince={usage?.observedSince}
             windowLabel={windowLabel}
             canApply={canApply}
+            batchRunning={batchRunning}
             onReview={() => setPhase('confirm')}
             onCancel={handleClose}
           />
@@ -209,6 +267,7 @@ interface ConfigureViewProps {
   observedSince?: string;
   windowLabel: string;
   canApply: boolean;
+  batchRunning: boolean;
   onReview: () => void;
   onCancel: () => void;
 }
@@ -230,6 +289,7 @@ function ConfigureView({
   observedSince,
   windowLabel,
   canApply,
+  batchRunning,
   onReview,
   onCancel,
 }: ConfigureViewProps) {
@@ -367,6 +427,11 @@ function ConfigureView({
               : 'every exposed tool matches, and at least one must stay exposed.'}
           </span>
         )}
+        {batchRunning && (
+          <span className="block mt-1 text-status-pending">
+            A previous fleet action is still applying.
+          </span>
+        )}
       </div>
 
       <div className="flex items-center justify-end gap-2 pt-1">
@@ -406,6 +471,8 @@ interface ConfirmViewProps {
 
 function ConfirmView({ action, plan, windowLabel, applying, onBack, onConfirm }: ConfirmViewProps) {
   const n = plan.entries.length;
+  const canConfirm = n > 0 && !applying;
+  const exposing = action === 'expose-all';
   return (
     <>
       <div className="flex items-start gap-2.5 rounded-md border border-status-pending/40 bg-status-pending/[0.06] px-3 py-3" role="status">
@@ -432,17 +499,35 @@ function ConfirmView({ action, plan, windowLabel, applying, onBack, onConfirm }:
         </p>
       </div>
 
-      {action === 'disable-unused' && (
-        <div className="max-h-40 overflow-y-auto scrollbar-dark rounded-md border border-border/30 bg-background/40 px-3 py-2 space-y-1.5">
-          {plan.entries.map((e) => (
-            <div key={e.name} className="text-3xs leading-relaxed">
-              <span className="font-mono text-text-primary">{e.name}</span>{' '}
-              <span className="text-text-muted">
-                ({e.hidden.length} tool{e.hidden.length === 1 ? '' : 's'}):
-              </span>{' '}
-              <span className="font-mono text-text-muted break-words">{e.hidden.join(', ')}</span>
-            </div>
-          ))}
+      {n > 0 && (
+        <div className="space-y-1.5">
+          <h3 className="text-3xs uppercase tracking-[0.18em] text-text-muted">
+            {exposing ? 'Tools that will be exposed' : 'Tools that will be hidden'}
+          </h3>
+          <div className="max-h-40 overflow-y-auto scrollbar-dark rounded-md border border-border/30 bg-background/40 px-3 py-2 space-y-1.5">
+            {plan.entries.map((e) => {
+              if (exposing && e.exposed.length === 0) {
+                return (
+                  <div key={e.name} className="text-3xs leading-relaxed">
+                    <span className="font-mono text-text-primary">{e.name}</span>
+                    <span className="text-text-muted">
+                      : the whitelist is cleared and no additional tools are exposed.
+                    </span>
+                  </div>
+                );
+              }
+              const names = exposing ? e.exposed : e.hidden;
+              return (
+                <div key={e.name} className="text-3xs leading-relaxed">
+                  <span className="font-mono text-text-primary">{e.name}</span>{' '}
+                  <span className="text-text-muted">
+                    ({names.length} tool{names.length === 1 ? '' : 's'}):
+                  </span>{' '}
+                  <span className="font-mono text-text-muted break-words">{names.join(', ')}</span>
+                </div>
+              );
+            })}
+          </div>
         </div>
       )}
 
@@ -459,7 +544,7 @@ function ConfirmView({ action, plan, windowLabel, applying, onBack, onConfirm }:
         <button
           type="button"
           onClick={onConfirm}
-          disabled={applying}
+          disabled={!canConfirm}
           className="inline-flex items-center gap-1.5 rounded-md px-3 py-1.5 text-2xs font-medium border border-status-pending/40 bg-status-pending/10 text-status-pending hover:bg-status-pending/20 transition-colors disabled:opacity-50"
         >
           {applying ? (
@@ -477,36 +562,81 @@ function ConfirmView({ action, plan, windowLabel, applying, onBack, onConfirm }:
 }
 
 interface ResultViewProps {
-  status: ApplyStatus;
-  summary: { reloaded: boolean; servers: string[] } | null;
-  errorMsg: string | null;
+  summary: { reloaded: boolean; servers: string[] };
   onClose: () => void;
 }
 
-function ResultView({ status, summary, errorMsg, onClose }: ResultViewProps) {
+function ResultView({ summary, onClose }: ResultViewProps) {
   return (
     <>
-      {status === 'done' && summary && (
-        <div className="rounded-md border border-status-running/30 bg-status-running/[0.06] px-3 py-2 space-y-1" role="status">
-          <p className="flex items-center gap-1.5 text-2xs font-medium text-status-running">
-            <Check size={12} aria-hidden="true" />
-            Updated {summary.servers.length} server{summary.servers.length === 1 ? '' : 's'}
-            {summary.reloaded ? ' · reloaded once' : ' · reload pending'}
-          </p>
-          <ul className="text-3xs text-text-muted font-mono space-y-0.5">
-            {summary.servers.map((name) => (
-              <li key={name}>✓ {name}</li>
-            ))}
-          </ul>
-        </div>
-      )}
-      {status === 'error' && errorMsg && (
+      <div className="rounded-md border border-status-running/30 bg-status-running/[0.06] px-3 py-2 space-y-1" role="status">
+        <p className="flex items-center gap-1.5 text-2xs font-medium text-status-running">
+          <Check size={12} aria-hidden="true" />
+          Updated {summary.servers.length} server{summary.servers.length === 1 ? '' : 's'}
+          {summary.reloaded ? ' · reloaded once' : ' · reload pending'}
+        </p>
+        <ul className="text-3xs text-text-muted font-mono space-y-0.5">
+          {summary.servers.map((name) => (
+            <li key={name}>✓ {name}</li>
+          ))}
+        </ul>
+      </div>
+      <div className="flex items-center justify-end pt-1">
+        <button
+          type="button"
+          onClick={onClose}
+          className="rounded-md px-3 py-1.5 text-2xs font-medium border border-border/40 bg-background/40 text-text-secondary hover:text-text-primary hover:border-border transition-colors"
+        >
+          Close
+        </button>
+      </div>
+    </>
+  );
+}
+
+interface ErrorViewProps {
+  errorMsg: string | null;
+  busy: boolean;
+  planEmpty: boolean;
+  onBack: () => void;
+  onRetry: () => void;
+  onClose: () => void;
+}
+
+function ErrorView({ errorMsg, busy, planEmpty, onBack, onRetry, onClose }: ErrorViewProps) {
+  // Retry cannot start on an empty plan, so an empty plan while busy means the
+  // servers changed under a request that is still writing. The note would be false.
+  const showEmpty = planEmpty && !busy;
+  return (
+    <>
+      {errorMsg && (
         <div className="flex items-start gap-2 rounded-md border border-status-error/40 bg-status-error/[0.06] px-3 py-2" role="alert">
           <AlertCircle size={12} className="text-status-error flex-shrink-0 mt-0.5" aria-hidden="true" />
           <p className="text-2xs text-status-error">{errorMsg}</p>
         </div>
       )}
-      <div className="flex items-center justify-end pt-1">
+      {showEmpty && (
+        <p className="text-2xs text-text-muted">Nothing left to change.</p>
+      )}
+      <div className="flex items-center justify-end gap-2 pt-1">
+        <button
+          type="button"
+          onClick={onBack}
+          disabled={busy}
+          className="inline-flex items-center gap-1 rounded-md px-3 py-1.5 text-2xs text-text-secondary hover:text-text-primary transition-colors disabled:opacity-50"
+        >
+          <ArrowLeft size={11} aria-hidden="true" />
+          Back
+        </button>
+        <button
+          type="button"
+          onClick={onRetry}
+          disabled={busy || planEmpty}
+          className="inline-flex items-center gap-1.5 rounded-md px-3 py-1.5 text-2xs font-medium border border-status-pending/40 bg-status-pending/10 text-status-pending hover:bg-status-pending/20 transition-colors disabled:opacity-50"
+        >
+          {busy && <Loader2 size={11} className="animate-spin" aria-hidden="true" />}
+          Retry
+        </button>
         <button
           type="button"
           onClick={onClose}
