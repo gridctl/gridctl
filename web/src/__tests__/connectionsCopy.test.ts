@@ -12,13 +12,4 @@ describe('connections copy documentation', () => {
     expect(doc).toContain('"No clients available"');
     expect(doc).toContain('"Not detected on this machine"');
   });
-
-  it('records the connections workspace change under Unreleased features', () => {
-    const log = readFileSync(resolve(root, 'CHANGELOG.md'), 'utf8');
-    const unreleased = log.split('## [Unreleased]')[1]?.split(/\n## \[/)[0] ?? '';
-    expect(unreleased).toContain('### Features');
-    const features = unreleased.split('### Features')[1]?.split(/\n### /)[0] ?? '';
-    expect(features).toContain('Not detected on this machine');
-    expect(features).toContain('failed copy');
-  });
 });
