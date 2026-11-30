@@ -788,10 +788,10 @@ the server name, including a group link (`gridctl-<group>`).
 | `action` | `would-remove`, `not-linked`, `skipped-foreign`, `skipped-drift`, `error`, or `not-detected` when the client is not installed |
 | `detail` | Wiring detail, or the error text when `action` is `error`. Omitted when unset |
 | `remediation` | Wiring remediation. Omitted when unset |
-| `before`, `after` | Client config before and after. Present when detected; omitted otherwise. When `action` is not `would-remove`, `after` equals `before`. A `would-remove` result can still have identical `before` and `after` when the entry is already gone from the file |
+| `before`, `after` | Client config before and after. Present when detected and the config can be read. Omitted when the client is not detected, and when `action` is `error` because the file could not be read. When `action` is not `would-remove` and the diff was computed, `after` equals `before`. A `would-remove` result can still have identical `before` and `after` when the entry is already gone from the file |
 | `stackDiff` | Unified diff of the `link:` removal, hunks only (no `---` or `+++` file headers). Omitted when the client is not declared |
 
-A client that is neither linked nor declared returns 200 with `action: "not-linked"` and `declared: false`. An unknown slug returns `404 unknown_client`. A stack file that fails to patch, other than a missing `link:` block or an undeclared entry, returns the same 500 as `DELETE /api/clients/{slug}/link` (`Failed to update stack: ...`) and writes nothing.
+A client that is neither linked nor declared returns 200 with `action: "not-linked"` and `declared: false`. An unknown slug returns `404 unknown_client`. A stack file that fails to patch, other than a missing `link:` block or an undeclared entry, returns the same 500 as `DELETE /api/clients/{slug}/link` (`Failed to update stack: ...`) and writes nothing. When the wiring dry run returns `action: "error"`, the response is 200 and `detail` is the engine's error text, including when the config cannot be read. `before` and `after` are omitted in that case. A diff failure that is not an engine error still returns 500.
 
 ```json
 {
