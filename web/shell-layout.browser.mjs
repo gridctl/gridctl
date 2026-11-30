@@ -420,7 +420,9 @@ try {
     const header = document.querySelector('header');
     const nav = header.querySelector('nav[aria-label="Workspaces"]');
     const more = header.querySelector('button[aria-label="More actions"]');
-    const cluster = more.closest('.shrink-0');
+    // closest() matches the element itself. IconButton carries shrink-0, and
+    // HeaderMenu wraps the trigger, so start at the parent to reach the cluster.
+    const cluster = more.parentElement.closest('.shrink-0');
     const persistence = header.querySelector('button[title^="Persistence:"]');
     const create = header.querySelector('button[aria-label="Create new"]');
     return {
