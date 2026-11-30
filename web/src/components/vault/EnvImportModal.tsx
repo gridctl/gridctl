@@ -701,6 +701,11 @@ export function EnvImportModal({
             Skipped rows are not written. Clear Skip on a row to overwrite it.
           </p>
         )}
+        {counts.conflicts > 0 && (
+          <p className="flex-shrink-0 px-5 pt-2 text-3xs text-status-pending">
+            Rows marked overwrites replace the stored value for that key.
+          </p>
+        )}
 
         {/* Footer */}
         <footer className="flex-shrink-0 flex items-center justify-between gap-3 px-5 py-3 border-t border-border-subtle">
@@ -716,11 +721,6 @@ export function EnvImportModal({
               </span>{' '}
               overwrite{counts.conflicts === 1 ? '' : 's'}
             </span>
-            {counts.conflicts > 0 && (
-              <span className="text-text-secondary normal-case">
-                Rows marked overwrites replace the stored value for that key.
-              </span>
-            )}
             <span className="text-text-muted">·</span>
             <span>
               <span className="text-status-error font-semibold">{counts.skipped}</span>{' '}
