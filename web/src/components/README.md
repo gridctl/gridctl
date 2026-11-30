@@ -290,11 +290,12 @@ workspaces. Reach for them before duplicating UI:
 | `refreshPhase` | `lib/refreshPhase.ts` | The single definition of the rule above. Maps `{ error, hasLoaded }` to `loading` (skeleton), `failed` (`FailedState`), `stale` (data plus `FailureBanner`), or `ready`. `hasLoaded` means a load completed for what is selected now |
 | `HeaderMenu` | `components/shell/` | WAI-ARIA menu button on `Popover`: the header's Help and More actions menus and the Library header's collapsed More actions menu. `size` and `variant` pass through to the `IconButton` trigger |
 | `Popover` | `components/ui/` | Theme picker, telemetry pill, the header's Help and More actions menus (`HeaderMenu`), overlays menu, log level filter, log view options, the skill editor's validation messages, and `SelectMenu` (the detached inspector's node menu and the detached Logs source menu). Escape and a programmatic close return focus to the trigger; an outside click does not. The wizard's variables popover and variable-set selector do not use it: they portal their own dropdowns to `document.body` to escape the wizard's focus trap and own Escape and Tab |
+| `Tooltip` | `components/ui/` | Opens on hover and on keyboard focus. `role="tooltip"`, non-interactive content. Unavailable controls use `aria-disabled` so the reason stays reachable |
 | `DetachedWindowFrame` | `components/detached/` | Every detached page renders through it. Owns the grain, header, footer, `document.title`, the window's single `ToastContainer`, the fullscreen toggle (warns when the browser refuses), and the disconnected banner. It fetches nothing: the page passes `connection` from its one `useSharedStatus` call and holds `lost` false while its own failure notice is showing. The editor popout omits the header, footer, and banner because the flush editor covers them |
 | `Field` | `components/ui/` | Label, control, error, then help. Owns the required marker and wires `htmlFor`, `aria-invalid`, and `aria-describedby`. Pass plain label text. A different sibling order keeps its wrapper and uses `useId` |
 | `Button` | `components/ui/` | Default `type="button"`. Sizes are `xs`, `sm`, `md`, and `lg`. Variants include `soft-primary`. `flat` is for dialog footers (no gradient, shadow, or lift). Focus comes from the global `:focus-visible` rule |
 | `IconButton` | `components/ui/` | Requires `tooltip` or `ariaLabel`, and renders `type="button"`. `title` alone is not an accessible name. Sizes are fixed squares, border included: `xs` is 24 px, `sm` is 32 px, `md` is 36 px (the default), and `lg` is 44 px. `spinning` rotates the icon and sets `aria-busy`. It does not spin the button. `hasPopup` and `expanded` render `aria-haspopup` and `aria-expanded`, and are absent when omitted |
-| `Switch` | `components/ui/` | The only `role="switch"` control. `BoolToggle` and the Connections link toggle render it. `label` is the accessible name. Optional `describedBy` sets `aria-describedby` |
+| `Switch` | `components/ui/` | The only `role="switch"` control. `BoolToggle` and the Connections link toggle render it. `label` is the accessible name. Optional `describedBy` sets `aria-describedby`. Optional `disabledReason` keeps a disabled switch focusable and explains why |
 | `Badge` | `components/ui/` | Status badges keep the dot. `tone` (`neutral`, `primary`, `success`, `warning`) is a dot-free pill. Connections client badges use `tone` |
 | `PopoutButton` | `components/ui/` | Opens a detached window. `detached` switches the icon and reads "Detached. Click to focus". Call sites leave it enabled and focus that window |
 | `PreferencesDialog` | `components/shell/` | Header and palette. Theme, compact mode for the seven workspaces that read it, and text size |
@@ -315,6 +316,7 @@ Overlay stacking uses named steps from `web/src/index.css`. Tailwind maps `--z-i
 | `modal` | 50 | Dialogs, the creation wizard, the spec diff, and confirms |
 | `popover` | 60 | Menus and portaled dropdowns. Above `modal` so a dropdown opened from a dialog paints over it |
 | `toast` | 70 | Toasts and window-only credential notices |
+| `tooltip` | 80 | Tooltips. Above everything, because a tooltip can open from any layer |
 
 `popover` outranks `modal` because portaled dropdowns opened from inside a modal must paint over it. A popover inside the header (`relative z-header`, its own stacking context) only ranks against header children, so it cannot reach the toast layer. Reload results use that toast layer. A fixed dialog inside a `backdrop-blur` header is trapped the same way. The metrics clear confirm is portaled to `document.body` so it covers the viewport. Run recording confirms stay in the workspace and are not portaled.
 
@@ -384,9 +386,14 @@ workspace-specific props.
   wire this up.
 - Toast a caught failure with `describeError` from `web/src/lib/describeError.ts`.
   Pass `described.text` to `showToast`, and `described.fullDetail` as
-  `detail` when it is set. A `detail` that differs from the message is the
-  message's title and sits behind a Details toggle on the toast. Skip the
-  toast when `isCancellation` is true.
+  `detail` when it is set. A `detail` that differs from the message sits
+  behind a Details toggle on the toast, outside the toast's alert, so
+  expanding it does not re-announce the message. Skip the toast when
+  `isCancellation` is true.
+- `title` may repeat visible text or name an action. It never carries the
+  only copy of information. Use `Tooltip` for that copy. An unavailable
+  control whose reason matters uses `aria-disabled` with a guarded handler
+  so the reason stays reachable.
 
 **Don't**
 
