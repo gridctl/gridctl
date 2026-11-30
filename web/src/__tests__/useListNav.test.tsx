@@ -167,6 +167,38 @@ describe('useListNav', () => {
     expect(onToggle).toHaveBeenCalledTimes(1);
   });
 
+  it('calls onCheck on "x" and ignores it while typing or outside the list', () => {
+    const onCheck = vi.fn();
+    function CheckHarness() {
+      useListNav({
+        itemCount: 3,
+        selectedIndex: 0,
+        setSelectedIndex: () => {},
+        onCheck,
+      });
+      return (
+        <>
+          <input data-testid="input" />
+          <button data-testid="outside">outside</button>
+          <div {...listNavProps} data-testid="list">
+            list
+          </div>
+        </>
+      );
+    }
+    render(<CheckHarness />);
+    fireEvent.keyDown(document.body, { key: 'x' });
+    expect(onCheck).toHaveBeenCalledTimes(1);
+    const input = screen.getByTestId('input');
+    input.focus();
+    fireEvent.keyDown(input, { key: 'x' });
+    expect(onCheck).toHaveBeenCalledTimes(1);
+    const outside = screen.getByTestId('outside');
+    outside.focus();
+    fireEvent.keyDown(outside, { key: 'x' });
+    expect(onCheck).toHaveBeenCalledTimes(1);
+  });
+
   it('skips when focus is in an input', () => {
     const onEdit = vi.fn();
     render(
