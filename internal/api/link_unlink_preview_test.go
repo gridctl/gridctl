@@ -2,6 +2,7 @@ package api
 
 import (
 	"encoding/json"
+	"errors"
 	"net/http"
 	"net/http/httptest"
 	"os"
@@ -221,4 +222,68 @@ func TestHandleUnlinkPreview_WouldRemoveWhenKeyGone(t *testing.T) {
 	assert.Equal(t, wiring.ActionWouldRemove, resp.Action)
 	assert.Equal(t, resp.Before, resp.After)
 	assert.Empty(t, grok.unlinkNames)
+}
+
+func TestHandleUnlinkPreview_ActionError(t *testing.T) {
+	listErr := errors.New("cannot read config")
+
+	t.Run("readable file still includes the diff", func(t *testing.T) {
+		grok := &linkFakeProv{slug: "grok", detected: true, listErr: listErr}
+		path, s := newLinkHarness(t, grok)
+		beforeConfig, err := os.ReadFile(grok.configPath)
+		require.NoError(t, err)
+		beforeStack, err := os.ReadFile(path)
+		require.NoError(t, err)
+
+		w := doUnlinkPreview(s, "grok", "")
+		require.Equal(t, http.StatusOK, w.Code, w.Body.String())
+		var resp unlinkPreviewResponse
+		require.NoError(t, json.Unmarshal(w.Body.Bytes(), &resp))
+		assert.Equal(t, wiring.ActionError, resp.Action)
+		assert.Equal(t, listErr.Error(), resp.Detail)
+		assert.NotEmpty(t, resp.Before)
+		assert.Equal(t, resp.Before, resp.After)
+		assert.Empty(t, grok.unlinkNames)
+
+		afterConfig, err := os.ReadFile(grok.configPath)
+		require.NoError(t, err)
+		afterStack, err := os.ReadFile(path)
+		require.NoError(t, err)
+		assert.Equal(t, beforeConfig, afterConfig)
+		assert.Equal(t, beforeStack, afterStack)
+		_, err = os.Stat(lockPathForStack(path))
+		assert.True(t, os.IsNotExist(err))
+	})
+
+	t.Run("unreadable file is the engine error, not a 500", func(t *testing.T) {
+		grok := &linkFakeProv{slug: "grok", detected: true, listErr: listErr}
+		path, s := newLinkHarness(t, grok)
+		require.NoError(t, os.WriteFile(grok.configPath, []byte("{"), 0o600))
+		beforeConfig, err := os.ReadFile(grok.configPath)
+		require.NoError(t, err)
+		beforeStack, err := os.ReadFile(path)
+		require.NoError(t, err)
+
+		w := doUnlinkPreview(s, "grok", "")
+		require.Equal(t, http.StatusOK, w.Code, w.Body.String())
+		assert.NotContains(t, w.Body.String(), "Failed to compute config diff")
+		var resp unlinkPreviewResponse
+		require.NoError(t, json.Unmarshal(w.Body.Bytes(), &resp))
+		assert.Equal(t, wiring.ActionError, resp.Action)
+		assert.Equal(t, listErr.Error(), resp.Detail)
+		assert.True(t, resp.Detected)
+		assert.Empty(t, resp.Before)
+		assert.Empty(t, resp.After)
+		assert.Empty(t, grok.unlinkNames)
+
+		afterConfig, err := os.ReadFile(grok.configPath)
+		require.NoError(t, err)
+		afterStack, err := os.ReadFile(path)
+		require.NoError(t, err)
+		assert.Equal(t, beforeConfig, afterConfig)
+		assert.Equal(t, beforeStack, afterStack)
+		_, err = os.Stat(lockPathForStack(path))
+		assert.True(t, os.IsNotExist(err))
+		assertNoBackupFiles(t, filepath.Dir(path))
+	})
 }

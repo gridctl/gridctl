@@ -424,12 +424,10 @@ func (s *Server) handleUnlinkPreview(w http.ResponseWriter, r *http.Request) {
 	resp.Detected = true
 	resp.ConfigPath = configPath
 
-	before, after, err := provisioner.DryRunUnlinkDiff(configPath, prov, serverName)
-	if err != nil {
-		writeJSONError(w, "Failed to compute config diff: "+err.Error(), http.StatusInternalServerError)
-		return
-	}
-
+	// The wiring dry run runs first. An unreadable config makes both this
+	// and the diff fail, and the documented result is the engine's error
+	// action, not a 500 that hides it. A diff failure that is not that
+	// action stays a 500.
 	mgr, err := s.wiringMgr()
 	if err != nil {
 		writeJSONError(w, "Failed to open wiring records: "+err.Error(), http.StatusInternalServerError)
@@ -446,6 +444,16 @@ func (s *Server) handleUnlinkPreview(w http.ResponseWriter, r *http.Request) {
 	resp.Remediation = res.Remediation
 	if res.Action == wiring.ActionError {
 		resp.Detail = res.Error
+	}
+
+	before, after, err := provisioner.DryRunUnlinkDiff(configPath, prov, serverName)
+	if err != nil {
+		if res.Action == wiring.ActionError {
+			writeJSON(w, resp)
+			return
+		}
+		writeJSONError(w, "Failed to compute config diff: "+err.Error(), http.StatusInternalServerError)
+		return
 	}
 	resp.Before = before
 	// Anything other than would-remove leaves the config untouched.

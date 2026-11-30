@@ -49,6 +49,25 @@ describe('unlinkPreviewNote', () => {
     );
   });
 
+  it('describes a client that is not installed, and mentions the declaration only when declared', () => {
+    expect(unlinkPreviewNote(unlink({ action: 'not-detected', detected: false, declared: true }))?.text).toBe(
+      'This client is not installed here. Any ownership record gridctl holds for it and the link: declaration are removed.',
+    );
+    const undeclared = unlinkPreviewNote(unlink({ action: 'not-detected', detected: false, declared: false }));
+    expect(undeclared?.tone).toBe('warning');
+    expect(undeclared?.text).toBe(
+      'This client is not installed here. Any ownership record gridctl holds for it is removed. Apply reports an error if gridctl holds no record.',
+    );
+    expect(undeclared?.text).not.toContain('link:');
+  });
+
+  it('styles an engine error as the detail', () => {
+    const note = unlinkPreviewNote(unlink({ action: 'error', detail: 'cannot read config' }));
+    expect(note?.tone).toBe('error');
+    expect(note?.text).toBe('cannot read config');
+    expect(unlinkPreviewNote(unlink({ action: 'error', detail: '' }))?.text).toBe('Unlink preview failed.');
+  });
+
   it('passes refused detail and remediation through verbatim', () => {
     const note = unlinkPreviewNote(unlink({
       action: 'skipped-drift',

@@ -47,6 +47,7 @@ type linkFakeProv struct {
 
 	linkCalls   []provisioner.LinkOptions
 	unlinkNames []string
+	listErr     error
 }
 
 func (f *linkFakeProv) Name() string { return f.slug }
@@ -84,6 +85,9 @@ func (f *linkFakeProv) Unlink(_ string, serverName string) error {
 }
 func (f *linkFakeProv) NeedsBridge() bool { return false }
 func (f *linkFakeProv) ListServers(string) ([]provisioner.ServerEntry, error) {
+	if f.listErr != nil {
+		return nil, f.listErr
+	}
 	var out []provisioner.ServerEntry
 	for name, raw := range f.entries {
 		out = append(out, provisioner.ServerEntry{Name: name, Raw: raw})

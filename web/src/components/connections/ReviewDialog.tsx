@@ -112,7 +112,10 @@ function ChangeCard({
   const after = link?.after ?? unlink?.after ?? '';
   const stackDiff = link?.stackDiff ?? unlink?.stackDiff ?? '';
   const note = unlink ? unlinkPreviewNote(unlink) : null;
-  const showConfig = Boolean(link) || Boolean(unlink?.detected);
+  // An error with no before/after means the file could not be read. "No
+  // change" would claim a diff that was not computed.
+  const configOmitted = unlink?.action === 'error' && unlink.before == null && unlink.after == null;
+  const showConfig = (Boolean(link) || Boolean(unlink?.detected)) && !configOmitted;
 
   return (
     <div className="rounded-lg border border-border-subtle bg-surface p-3">
@@ -144,7 +147,7 @@ function ChangeCard({
         <div className="space-y-2 mt-2">
           {note && (
             <div className="space-y-1">
-              <p className={noteClass(note.tone)}>{note.text}</p>
+              <p className={noteClass(note.tone)}>{escapeNonPrintable(note.text)}</p>
               {note.detail && <p className="text-xs text-text-secondary">{escapeNonPrintable(note.detail)}</p>}
               {note.remediation && (
                 <p className="text-xs text-text-secondary">{escapeNonPrintable(note.remediation)}</p>
