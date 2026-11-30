@@ -6,7 +6,8 @@ import {
 } from '../hooks/useClientScopeEditor';
 import type { ClientStatus } from '../types';
 import * as apiModule from '../lib/api';
-import { ClientScopeError } from '../lib/api';
+import { AuthError, ClientScopeError } from '../lib/api';
+import { showToast } from '../components/ui/Toast';
 
 vi.mock('../components/ui/Toast', () => ({ showToast: vi.fn() }));
 
@@ -290,5 +291,174 @@ describe('useClientScopeEditor — tool axis guards', () => {
 
     await act(() => result.current.save());
     expect(updateSpy).toHaveBeenCalledWith('cursor', { servers: ['github'] });
+  });
+});
+
+describe('useClientScopeEditor — keep access', () => {
+  function savedResponse(slug: string) {
+    return {
+      client: slug,
+      profileKey: slug,
+      servers: [] as string[],
+      tools: [] as string[],
+      reloaded: true,
+    };
+  }
+
+  function ready() {
+    const c = client({ configured: false, unscoped: true, servers: [], tools: [] });
+    const { result } = renderHook(() => useClientScopeEditor(c, ALL_SERVERS));
+    act(() => result.current.toggle('atlassian'));
+    return result;
+  }
+
+  it('writes the edited client first, then kept clients in name order', async () => {
+    const update = vi
+      .spyOn(apiModule, 'updateClientScope')
+      .mockImplementation(async (slug) => savedResponse(slug));
+    vi.spyOn(apiModule, 'fetchClients').mockResolvedValue([]);
+    vi.spyOn(apiModule, 'fetchStatus').mockResolvedValue({} as never);
+
+    const result = ready();
+    await act(() =>
+      result.current.save({
+        keepAccessFor: [
+          { slug: 'zed', name: 'Zed' },
+          { slug: 'claude', name: 'Claude' },
+        ],
+      }),
+    );
+
+    expect(update).toHaveBeenNthCalledWith(1, 'cursor', { servers: ['github', 'gitlab'] });
+    expect(update).toHaveBeenNthCalledWith(2, 'claude', { servers: [] });
+    expect(update).toHaveBeenNthCalledWith(3, 'zed', { servers: [] });
+    expect(update).toHaveBeenCalledTimes(3);
+    expect(showToast).toHaveBeenCalledWith('success', '2 clients kept access');
+    expect(mockStoreState.setClients).toHaveBeenCalledTimes(1);
+  });
+
+  it('writes nothing else when the edited client rejects with stack_modified', async () => {
+    const update = vi
+      .spyOn(apiModule, 'updateClientScope')
+      .mockRejectedValue(new ClientScopeError('stack_modified', 'changed on disk', 'reload it', 409));
+
+    const result = ready();
+    await act(() =>
+      result.current.save({ keepAccessFor: [{ slug: 'windsurf', name: 'Windsurf' }] }),
+    );
+
+    expect(update).toHaveBeenCalledTimes(1);
+    expect(result.current.conflict).toBeTruthy();
+    expect(showToast).not.toHaveBeenCalledWith('success', expect.stringContaining('kept access'));
+  });
+
+  it('continues after a rejected keep-access write and names that client', async () => {
+    const update = vi
+      .spyOn(apiModule, 'updateClientScope')
+      .mockResolvedValueOnce(savedResponse('cursor'))
+      .mockRejectedValueOnce(new ClientScopeError('stack_modified', 'changed', 'reload', 409))
+      .mockResolvedValueOnce(savedResponse('zed'));
+    vi.spyOn(apiModule, 'fetchClients').mockResolvedValue([]);
+    vi.spyOn(apiModule, 'fetchStatus').mockResolvedValue({} as never);
+
+    const result = ready();
+    await act(() =>
+      result.current.save({
+        keepAccessFor: [
+          { slug: 'windsurf', name: 'Windsurf' },
+          { slug: 'zed', name: 'Zed' },
+        ],
+      }),
+    );
+
+    expect(update).toHaveBeenNthCalledWith(2, 'windsurf', { servers: [] });
+    expect(update).toHaveBeenNthCalledWith(3, 'zed', { servers: [] });
+    expect(showToast).toHaveBeenCalledWith(
+      'error',
+      'Windsurf was not added and is now denied',
+    );
+    expect(showToast).toHaveBeenCalledWith('success', '1 client kept access');
+    expect(mockStoreState.setClients).toHaveBeenCalledTimes(1);
+  });
+
+  it('makes exactly one call when save is invoked with no argument', async () => {
+    const update = vi
+      .spyOn(apiModule, 'updateClientScope')
+      .mockResolvedValue(savedResponse('cursor'));
+    vi.spyOn(apiModule, 'fetchClients').mockResolvedValue([]);
+    vi.spyOn(apiModule, 'fetchStatus').mockResolvedValue({} as never);
+
+    const result = ready();
+    await act(() => result.current.save());
+
+    expect(update).toHaveBeenCalledTimes(1);
+    expect(update).toHaveBeenCalledWith('cursor', { servers: ['github', 'gitlab'] });
+    expect(showToast).not.toHaveBeenCalledWith('success', expect.stringContaining('kept access'));
+  });
+
+  it('continues keep-access writes after reload_failed and reports that reload once', async () => {
+    const update = vi
+      .spyOn(apiModule, 'updateClientScope')
+      .mockRejectedValueOnce(new ClientScopeError('reload_failed', 'reload broke', undefined, 502))
+      .mockResolvedValueOnce(savedResponse('claude'));
+    vi.spyOn(apiModule, 'fetchClients').mockResolvedValue([]);
+    vi.spyOn(apiModule, 'fetchStatus').mockResolvedValue({} as never);
+
+    const result = ready();
+    await act(() =>
+      result.current.save({ keepAccessFor: [{ slug: 'claude', name: 'Claude' }] }),
+    );
+
+    expect(update).toHaveBeenCalledTimes(2);
+    expect(update).toHaveBeenLastCalledWith('claude', { servers: [] });
+    expect(showToast).toHaveBeenCalledWith(
+      'error',
+      'Access saved for Cursor, but reload failed: reload broke.',
+    );
+    expect(showToast).toHaveBeenCalledWith('success', '1 client kept access');
+    expect(showToast).not.toHaveBeenCalledWith('success', 'Access saved for Cursor');
+    const reloadToasts = vi
+      .mocked(showToast)
+      .mock.calls.filter((call) => String(call[1]).includes('reload failed'));
+    expect(reloadToasts).toHaveLength(1);
+    expect(mockStoreState.setClients).toHaveBeenCalledTimes(1);
+  });
+
+  it('does not refresh when save() hits reload_failed with no keep list', async () => {
+    vi.spyOn(apiModule, 'updateClientScope').mockRejectedValue(
+      new ClientScopeError('reload_failed', 'reload broke', undefined, 502),
+    );
+
+    const result = ready();
+    await act(() => result.current.save());
+
+    expect(showToast).toHaveBeenCalledWith(
+      'error',
+      'Access saved for Cursor, but reload failed: reload broke.',
+    );
+    expect(mockStoreState.setClients).not.toHaveBeenCalled();
+  });
+
+  it('propagates AuthError from a keep-access write and does not continue', async () => {
+    const update = vi
+      .spyOn(apiModule, 'updateClientScope')
+      .mockResolvedValueOnce(savedResponse('cursor'))
+      .mockRejectedValueOnce(new AuthError('Authentication required'));
+
+    const result = ready();
+    await expect(
+      act(() =>
+        result.current.save({
+          keepAccessFor: [
+            { slug: 'claude', name: 'Claude' },
+            { slug: 'zed', name: 'Zed' },
+          ],
+        }),
+      ),
+    ).rejects.toBeInstanceOf(AuthError);
+
+    expect(update).toHaveBeenCalledTimes(2);
+    expect(update).toHaveBeenLastCalledWith('claude', { servers: [] });
+    expect(mockStoreState.setClients).not.toHaveBeenCalled();
   });
 });

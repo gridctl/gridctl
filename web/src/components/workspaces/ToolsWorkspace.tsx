@@ -670,7 +670,13 @@ export function ToolsWorkspace() {
             usageLoading={auditLoading}
             onOpenFleet={() => setFleetOpen(true)}
             fleetDisabled={servers.length === 0}
-            onOpenAccess={() => setAccessOpen(true)}
+            onOpenAccess={() => {
+              // A deep link leaves its slug here after the URL param is
+              // dropped. Clear it so the header button starts on the first
+              // linked client instead of reopening that slug.
+              setAccessInitialSlug(undefined);
+              setAccessOpen(true);
+            }}
             onOpenGroups={() => setGroupsOpen(true)}
             optimizeUnusedCount={optimizeUnusedCount}
             onReviewAudit={openAudit7d}
@@ -830,9 +836,10 @@ export function ToolsWorkspace() {
         fetchedAt={fetchedAt}
       />
 
-      {/* Keyed by the deep-linked slug: the editor seeds its active client
-          in a state initializer, so focusing a specific client requires a
-          remount (per the editor's own contract). */}
+      {/* Keyed by the deep-linked slug so a new slug remounts. The header
+          clears the slug before opening, which remounts onto the first
+          linked client. The editor also resets its pick when it closes, so
+          a repeated deep link to the same slug opens on that slug. */}
       <ClientAccessEditor
         key={accessInitialSlug ?? 'default'}
         isOpen={accessOpen}
