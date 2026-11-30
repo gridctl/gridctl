@@ -1680,14 +1680,17 @@ with no restart and no resource-index rebuild required.
 ### Editing in the web UI
 
 The Tools workspace has an **Access** button that opens a per-client editor:
-pick which servers each linked client may reach and save. This writes a
-server-level profile (`servers:` allow-list) to the `clients:` block via an
-atomic, conflict-detected write and triggers a hot reload, so the Stack view
-then reflects the new scope on the next poll. Saving the first profile creates
-the `clients:` block, which flips clients you have not listed to the `default:`
-policy (deny); the editor warns before that happens. Finer tool-level
-allow-lists (`tools:`) are enforced by the gateway but edited directly in
-stack.yaml.
+pick which servers each linked client may reach, and optionally which tools
+on a granted server, and save. A save writes that client's profile to the
+`clients:` block via an atomic, conflict-detected write and triggers a hot
+reload, so the Stack view then reflects the new scope on the next poll.
+Saving the first profile creates the `clients:` block, which flips unlisted
+clients to the `default:` policy (deny). When other linked clients would lose
+access, the editor names them, says that any other unlisted client is denied
+too, and offers to keep each linked client's full access (an empty `servers:`
+list), checked by default, as a separate write after the edited client is
+saved. With no other linked client, it warns that unlisted clients will be
+denied. See [Fleet, Access, and Groups](tools-workspace.md#fleet-access-and-groups).
 
 ---
 
