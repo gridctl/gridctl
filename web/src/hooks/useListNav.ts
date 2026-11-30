@@ -11,6 +11,8 @@ interface UseListNavOptions {
   onEdit?: () => void;
   /** Called when the user presses 'd' — typically toggle active state. */
   onToggle?: () => void;
+  /** Called when the user presses 'x' — typically toggle a row check. */
+  onCheck?: () => void;
   /** Called when the user presses '/' — typically focus the search input. */
   onSlash?: () => void;
   /** Called when the user presses Escape — typically close a detail pane. */
@@ -81,9 +83,9 @@ function isSelectedRow(el: Element): boolean {
  * an open dialog, while any modal dialog is open (wherever focus is), or when
  * a component handler already cancelled the key.
  *
- * Arrows, Home, End, 'e', and 'd' act only when focus is on the page itself
- * or inside the element marked with listNavProps, so other controls and
- * scrollable panes keep their native keys. Enter additionally defers to a
+ * Arrows, Home, End, 'e', 'd', and 'x' act only when focus is on the page
+ * itself or inside the element marked with listNavProps, so other controls
+ * and scrollable panes keep their native keys. Enter additionally defers to a
  * focused control (button, link, row with a control role) so it activates
  * natively. j, k, 'G', '/', and Escape act from any non-text target.
  *
@@ -100,6 +102,7 @@ function isSelectedRow(el: Element): boolean {
  *   Escape — call onEscape
  *   e — call onEdit
  *   d — call onToggle
+ *   x — call onCheck
  *   / — call onSlash
  */
 export function useListNav({
@@ -109,6 +112,7 @@ export function useListNav({
   onEnter,
   onEdit,
   onToggle,
+  onCheck,
   onSlash,
   onEscape,
   onEnd,
@@ -119,9 +123,9 @@ export function useListNav({
   // so an abandoned concurrent render can't leak values; not a passive effect,
   // because the document-level listener can fire between commit and passive
   // flush and must never read a stale selectedIndex).
-  const state = useRef({ itemCount, selectedIndex, setSelectedIndex, onEnter, onEdit, onToggle, onSlash, onEscape, onEnd });
+  const state = useRef({ itemCount, selectedIndex, setSelectedIndex, onEnter, onEdit, onToggle, onCheck, onSlash, onEscape, onEnd });
   useLayoutEffect(() => {
-    state.current = { itemCount, selectedIndex, setSelectedIndex, onEnter, onEdit, onToggle, onSlash, onEscape, onEnd };
+    state.current = { itemCount, selectedIndex, setSelectedIndex, onEnter, onEdit, onToggle, onCheck, onSlash, onEscape, onEnd };
   });
 
   // Child rows commit before this effect runs, so the selected row already
@@ -151,7 +155,7 @@ export function useListNav({
       if (e.metaKey || e.ctrlKey || e.altKey) return;
       if (isEditableTarget(e.target)) return;
 
-      const { itemCount, selectedIndex, setSelectedIndex, onEnter, onEdit, onToggle, onSlash, onEscape, onEnd } = state.current;
+      const { itemCount, selectedIndex, setSelectedIndex, onEnter, onEdit, onToggle, onCheck, onSlash, onEscape, onEnd } = state.current;
       const { scoped, onControl } = classifyTarget(e.target);
 
       // Escape works even on an empty list (a detail pane may still be open).
@@ -232,6 +236,12 @@ export function useListNav({
           if (onToggle && scoped) {
             e.preventDefault();
             onToggle();
+          }
+          return;
+        case 'x':
+          if (onCheck && scoped) {
+            e.preventDefault();
+            onCheck();
           }
           return;
       }
