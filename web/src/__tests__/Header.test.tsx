@@ -314,6 +314,12 @@ describe('Header', () => {
     useUIStore.setState({ shortcutsOpen: false });
   });
 
+  it('passes spinning to Refresh and Reload Config and does not spin the button element', () => {
+    expect(headerSource).not.toMatch(/animate-spin/);
+    expect(headerSource).toMatch(/spinning: isRefreshing/);
+    expect(headerSource).toMatch(/spinning: isReloading/);
+  });
+
   it('renders RefreshCw once and never RotateCcw', () => {
     expect(headerSource).not.toMatch(/RotateCcw/);
     expect(headerMenuSource).not.toMatch(/RotateCcw/);

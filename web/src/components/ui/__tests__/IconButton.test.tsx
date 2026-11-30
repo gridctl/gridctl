@@ -54,17 +54,42 @@ describe('IconButton', () => {
     expect(onClick).toHaveBeenCalledTimes(1);
   });
 
-  it('renders size lg as a 44px square and keeps md padding', () => {
-    const { rerender } = render(<IconButton icon={Trash2} tooltip="Delete skill" size="lg" />);
+  it('renders size lg as a 44px square and the other sizes as fixed squares', () => {
+    const { rerender, container } = render(<IconButton icon={Trash2} tooltip="Delete skill" size="lg" />);
     const lg = screen.getByRole('button', { name: 'Delete skill' });
     expect(lg).toHaveClass('size-11');
     expect(lg).toHaveClass('border');
+    expect(lg).toHaveClass('shrink-0', 'p-0', 'inline-flex');
+    expect(container.querySelector('svg')).toHaveAttribute('width', '16');
 
     rerender(<IconButton icon={Trash2} tooltip="Delete skill" size="lg" variant="ghost" />);
     expect(screen.getByRole('button', { name: 'Delete skill' })).toHaveClass('size-11');
 
     rerender(<IconButton icon={Trash2} tooltip="Delete skill" size="md" />);
-    expect(screen.getByRole('button', { name: 'Delete skill' })).toHaveClass('p-2');
+    const md = screen.getByRole('button', { name: 'Delete skill' });
+    expect(md).toHaveClass('size-9');
+    expect(md).not.toHaveClass('p-2');
+    expect(container.querySelector('svg')).toHaveAttribute('width', '16');
+
+    rerender(<IconButton icon={Trash2} tooltip="Delete skill" size="sm" />);
+    expect(screen.getByRole('button', { name: 'Delete skill' })).toHaveClass('size-8');
+    expect(container.querySelector('svg')).toHaveAttribute('width', '14');
+
+    rerender(<IconButton icon={Trash2} tooltip="Delete skill" size="xs" />);
+    expect(screen.getByRole('button', { name: 'Delete skill' })).toHaveClass('size-6');
+    expect(container.querySelector('svg')).toHaveAttribute('width', '12');
+  });
+
+  it('defaults to the 36px square', () => {
+    render(<IconButton icon={Trash2} tooltip="Delete skill" />);
+    expect(screen.getByRole('button', { name: 'Delete skill' })).toHaveClass('size-9');
+  });
+
+  it('uses the shared disabled opacity', () => {
+    render(<IconButton icon={Trash2} tooltip="Delete skill" disabled />);
+    const btn = screen.getByRole('button', { name: 'Delete skill' });
+    expect(btn).toHaveClass('disabled:opacity-50', 'disabled:cursor-not-allowed');
+    expect(btn).not.toHaveClass('disabled:opacity-40');
   });
 
   it('spins the glyph, not the button, and marks it busy', () => {
@@ -75,6 +100,10 @@ describe('IconButton', () => {
     expect(btn).toHaveAttribute('aria-busy', 'true');
 
     rerender(<IconButton icon={Trash2} tooltip="Refresh" />);
+    expect(container.querySelector('svg')).not.toHaveClass('animate-spin');
+    expect(screen.getByRole('button', { name: 'Refresh' })).not.toHaveAttribute('aria-busy');
+
+    rerender(<IconButton icon={Trash2} tooltip="Refresh" spinning={false} />);
     expect(container.querySelector('svg')).not.toHaveClass('animate-spin');
     expect(screen.getByRole('button', { name: 'Refresh' })).not.toHaveAttribute('aria-busy');
   });

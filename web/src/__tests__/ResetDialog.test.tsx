@@ -161,6 +161,38 @@ describe('ResetDialog', () => {
     expect(reloadSpy).not.toHaveBeenCalled();
   });
 
+  it('renders footer actions as shared buttons', async () => {
+    vi.mocked(fetchResetPreview).mockResolvedValue(previewResponse());
+    vi.mocked(executeReset).mockResolvedValue({
+      schema_version: 1,
+      home: '/Users/demo',
+      purge: false,
+      dry_run: false,
+      failed: 0,
+      rows: [{ kind: 'skill', name: 'review-pr', action: 'removed' }],
+    });
+    render(<ResetDialog isOpen onClose={() => {}} />);
+    await waitFor(() => expect(screen.getByText(/will be removed/i)).toBeInTheDocument());
+
+    const cancel = screen.getByRole('button', { name: 'Cancel' });
+    expect(cancel).toHaveClass('bg-surface-elevated', 'border');
+    expect(cancel.className).not.toMatch(/translate-y/);
+
+    const cont = screen.getByRole('button', { name: 'Continue to confirm' });
+    expect(cont).toHaveClass('text-status-error', 'border-status-error/25');
+
+    fireEvent.click(cont);
+    const confirm = screen.getByRole('button', { name: DEFAULT_CONFIRM });
+    expect(confirm).toHaveClass('bg-danger', 'text-white', 'hover:bg-danger-hover');
+    expect(confirm.className).not.toMatch(/bg-gradient|translate-y/);
+    expect(screen.getByRole('button', { name: 'Back' })).toHaveClass('bg-surface-elevated');
+    expect(screen.getByRole('button', { name: 'Cancel' })).toHaveFocus();
+
+    fireEvent.click(confirm);
+    const done = await screen.findByRole('button', { name: 'Done' });
+    expect(done).toHaveClass('bg-primary/10', 'text-primary', 'border-primary/40');
+  });
+
   it('reloads on Done after a successful reset', async () => {
     const onClose = vi.fn();
     vi.mocked(fetchResetPreview).mockResolvedValue(previewResponse());

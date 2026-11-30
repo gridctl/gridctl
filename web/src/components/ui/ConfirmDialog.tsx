@@ -1,6 +1,7 @@
 import { useCallback, useEffect, useId, useRef, type ReactNode } from 'react';
 import { cn } from '../../lib/cn';
 import { useFocusTrap } from '../../hooks/useFocusTrap';
+import { Button } from './Button';
 
 type Variant = 'default' | 'danger';
 
@@ -69,17 +70,6 @@ export function ConfirmDialog({
 
   if (!isOpen) return null;
 
-  const confirmClasses =
-    variant === 'danger'
-      ? cn(
-          'bg-danger text-white',
-          'hover:bg-danger-hover',
-        )
-      : cn(
-          'bg-primary text-background',
-          'hover:bg-primary-light',
-        );
-
   return (
     <div
       className={cn(
@@ -110,33 +100,22 @@ export function ConfirmDialog({
         </div>
         <div className="flex justify-end gap-2 pt-2">
           {!hideCancel && (
-            <button
-              ref={cancelRef}
-              type="button"
-              onClick={onClose}
-              className={cn(
-                'px-3 py-1.5 text-xs rounded-lg transition-colors',
-                'text-text-secondary hover:text-text-primary bg-surface-elevated hover:bg-surface-highlight',
-              )}
-            >
+            <Button ref={cancelRef} variant="secondary" size="sm" flat onClick={onClose}>
               {cancelLabel}
-            </button>
+            </Button>
           )}
-          <button
+          <Button
             ref={confirmRef}
-            type="button"
+            variant={variant === 'danger' ? 'danger' : 'primary'}
+            size="sm"
+            flat
             onClick={() => {
               onConfirm();
             }}
             disabled={busy}
-            className={cn(
-              'px-3 py-1.5 text-xs font-medium rounded-lg transition-colors',
-              'disabled:opacity-50 disabled:cursor-not-allowed',
-              confirmClasses,
-            )}
           >
             {confirmLabel}
-          </button>
+          </Button>
         </div>
       </div>
     </div>

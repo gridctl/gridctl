@@ -299,6 +299,7 @@ export function AccessLens({ servers }: AccessLensProps) {
         isOpen={enabled && slideOverOpen && selectedClient != null}
         onClose={closeSlideOver}
         title="Access editor"
+        closeLabel="Close access editor"
       >
         <AccessLensEditorBody servers={servers} />
       </SlideOver>

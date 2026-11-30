@@ -9,6 +9,7 @@ import {
 } from 'lucide-react';
 import { cn } from '../../lib/cn';
 import { Modal } from '../ui/Modal';
+import { Button } from '../ui/Button';
 import {
   executeReset,
   fetchResetPreview,
@@ -253,18 +254,14 @@ function PreviewView({ preview, previewError, tier, onTier, onContinue, onCancel
 
       <div className="flex items-center justify-end gap-2 pt-1">
         <FooterButton onClick={onCancel}>Cancel</FooterButton>
-        <button
-          type="button"
+        <Button
+          variant="outline-danger"
+          size="sm"
           onClick={onContinue}
           disabled={removableCount === 0 && tier === 'default'}
-          className={cn(
-            'rounded-md px-3 py-1.5 text-2xs font-medium border transition-colors',
-            'border-status-error/40 bg-status-error/10 text-status-error hover:bg-status-error/20',
-            'disabled:opacity-40 disabled:cursor-not-allowed',
-          )}
         >
           Continue to confirm
-        </button>
+        </Button>
       </div>
     </div>
   );
@@ -538,20 +535,17 @@ function ConfirmView({ preview, tier, phrase, onPhrase, onBack, onCancel, onConf
           <FooterButton onClick={onCancel} autoFocus>
             Cancel
           </FooterButton>
-          <button
-            type="button"
+          <Button
+            variant="danger"
+            size="sm"
+            flat
             onClick={onConfirm}
             disabled={!phraseOk}
-            className={cn(
-              'rounded-md px-3 py-1.5 text-2xs font-medium border transition-colors',
-              'border-status-error/50 bg-status-error/15 text-status-error hover:bg-status-error/25',
-              'disabled:opacity-40 disabled:cursor-not-allowed',
-            )}
           >
             {/* Both labels name the resolved path, never an abstract noun
                 (the docker/for-mac#6758 tier-confusion countermeasure). */}
             {purge ? `Reset and delete ${preview.confirm_phrase}` : `Reset (keep ${preview.confirm_phrase})`}
-          </button>
+          </Button>
         </div>
       </div>
     </div>
@@ -686,13 +680,9 @@ function ResultView({
  *  state if the daemon is gone. */
 function DoneButton() {
   return (
-    <button
-      type="button"
-      onClick={() => pageReload.current()}
-      className="rounded-md px-3 py-1.5 text-2xs font-medium border border-primary/40 bg-primary/10 text-primary hover:bg-primary/20 transition-colors"
-    >
+    <Button variant="soft-primary" size="sm" onClick={() => pageReload.current()}>
       Done
-    </button>
+    </Button>
   );
 }
 
@@ -716,15 +706,16 @@ function FooterButton({
   children: React.ReactNode;
 }) {
   return (
-    <button
-      type="button"
+    <Button
+      variant="secondary"
+      size="sm"
+      flat
       onClick={onClick}
       // Cancel-first focus inside an alert flow is the repo's safety convention.
       autoFocus={autoFocus}
-      className="rounded-md px-3 py-1.5 text-2xs font-medium border border-border/40 bg-background/40 text-text-secondary hover:text-text-primary hover:border-border transition-colors"
     >
       {children}
-    </button>
+    </Button>
   );
 }
 
