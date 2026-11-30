@@ -10,6 +10,10 @@ import {
 import { useNavigate, useSearchParams } from 'react-router';
 import {
   AlertCircle,
+  ArrowDown,
+  ArrowUp,
+  Check,
+  Download,
   FileUp,
   Filter,
   KeyRound,
@@ -33,7 +37,9 @@ import { EmptyState, FailedState, FailureBanner } from '../ui/EmptyState';
 import { NewSetForm } from '../vault/NewSetForm';
 import { VariableInspector } from '../vault/VariableInspector';
 import { VariableQuickAddForm, type QuickAddInput } from '../vault/VariableQuickAddForm';
-import { SECRET_PREVIEW, VariableRow, VARIABLE_ROW_GRID } from '../vault/VariableRow';
+import { SECRET_PREVIEW, VariableRow, VARIABLE_LIST_COLUMNS, VARIABLE_ROW_GRID } from '../vault/VariableRow';
+import { VariableCheckCell } from '../vault/VariableCheckCell';
+import { VariableBulkBar } from '../vault/VariableBulkBar';
 import { ProviderReferences } from '../vault/ProviderReferences';
 import { VaultEncryptForm } from '../vault/VaultEncryptForm';
 import { VaultLockPrompt } from '../vault/VaultLockPrompt';
@@ -63,6 +69,28 @@ import {
 } from '../../lib/varFilter';
 import { HTTPError, type Consumer, type Variable } from '../../lib/api';
 import { describeError, isCancellation } from '../../lib/describeError';
+import { downloadTextFile } from '../../lib/download';
+import { buildVariableExport, variableExportFilename } from '../../lib/variableExport';
+import {
+  BULK_UNASSIGN_OPTION,
+  bulkConfirmLabel,
+  bulkFailureMessage,
+  bulkNoChangeMessage,
+  bulkSuccessMessage,
+  leavesInjectedSet,
+  planMove,
+  planVisibility,
+  type BulkResult,
+} from '../../lib/variableBulk';
+import {
+  resolveVariableSort,
+  sortVariables,
+  variableSortLabel,
+  variableSortSearchParams,
+  VARIABLE_SORT_COLUMNS,
+  type SortDir,
+  type VariableSortKey,
+} from '../../lib/variableSort';
 
 const ALL_SETS_KEY = '__all__';
 // URL sentinel for the "Unassigned" rail filter (?set=__none__). Like
@@ -118,7 +146,14 @@ export function VaultWorkspace() {
 
   const selectNode = useStackStore((s) => s.selectNode);
   const revealedState = useRevealedValues();
-  const vault = useVaultManager({ onPlaintextLoaded: revealedState.bulkSet });
+  const hideRevealed = revealedState.hide;
+  const onPlaintextEvicted = useCallback((keys: string[]) => {
+    for (const key of keys) hideRevealed(key);
+  }, [hideRevealed]);
+  const vault = useVaultManager({
+    onPlaintextLoaded: revealedState.bulkSet,
+    onPlaintextEvicted,
+  });
   const {
     variables: vaultVariables,
     sets: vaultSets,
@@ -143,6 +178,9 @@ export function VaultWorkspace() {
     deleteSet,
     assignToSet,
     importVars,
+    bulkAssignToSet,
+    bulkSetVisibility,
+    bulkDelete,
   } = vault;
 
   useEffect(() => {
@@ -243,6 +281,21 @@ export function VaultWorkspace() {
     );
   }, []);
 
+  const setSort = useCallback((key: VariableSortKey, dir: SortDir) => {
+    setSearchParamsRef.current(
+      (prev) => {
+        const next = new URLSearchParams(prev);
+        const written = variableSortSearchParams(key, dir);
+        if (written.sort) next.set('sort', written.sort);
+        else next.delete('sort');
+        if (written.dir) next.set('dir', written.dir);
+        else next.delete('dir');
+        return next;
+      },
+      { replace: true },
+    );
+  }, []);
+
   // ---- Local UI state -----------------------------------------------------
   const [confirmDelete, setConfirmDelete] = useState<string | null>(null);
   const [confirmDeleteSet, setConfirmDeleteSet] = useState<string | null>(null);
@@ -267,6 +320,21 @@ export function VaultWorkspace() {
   const [addOneOpen, setAddOneOpen] = useState(false);
   const [newSetOpen, setNewSetOpen] = useState(false);
   const [newSetName, setNewSetName] = useState('');
+  // Checked keys are local, not in the URL. "selected" stays the inspector subject.
+  const [checkedKeys, setCheckedKeys] = useState<Set<string>>(() => new Set());
+  const lastCheckedKeyRef = useRef<string | null>(null);
+  const [bulkRun, setBulkRun] = useState<{
+    label: string;
+    completed: number;
+    total: number;
+  } | null>(null);
+  const [pendingDelete, setPendingDelete] = useState<string[] | null>(null);
+  const [pendingPlaintext, setPendingPlaintext] = useState<string[] | null>(null);
+  const [pendingMove, setPendingMove] = useState<{
+    destination: string;
+    moving: string[];
+    affected: string[];
+  } | null>(null);
 
   // ---- Derived state ------------------------------------------------------
   const allVariables = useMemo(
@@ -346,6 +414,37 @@ export function VaultWorkspace() {
     );
   }, [filteredByRef, searchQuery, usage]);
 
+  const { key: sortKey, dir: sortDir } = resolveVariableSort(
+    searchParams.get('sort'),
+    searchParams.get('dir'),
+    usageLoaded,
+  );
+  const sortedVariables = useMemo(
+    () => sortVariables(filteredBySearch, sortKey, sortDir, usage, usageLoaded),
+    [filteredBySearch, sortKey, sortDir, usage, usageLoaded],
+  );
+  const sortedAll = useMemo(
+    () => sortVariables(allVariables, sortKey, sortDir, usage, usageLoaded),
+    [allVariables, sortKey, sortDir, usage, usageLoaded],
+  );
+  const existingKeys = useMemo(
+    () => new Set(allVariables.map((variable) => variable.key)),
+    [allVariables],
+  );
+  const orderedChecked = useMemo(
+    () => sortedAll.map((variable) => variable.key).filter((key) => checkedKeys.has(key) && existingKeys.has(key)),
+    [sortedAll, checkedKeys, existingKeys],
+  );
+  const shownKeySet = useMemo(
+    () => new Set(sortedVariables.map((variable) => variable.key)),
+    [sortedVariables],
+  );
+  const hiddenCheckedCount = orderedChecked.filter((key) => !shownKeySet.has(key)).length;
+  const sortedKeysRef = useRef<string[]>([]);
+  useLayoutEffect(() => {
+    sortedKeysRef.current = sortedVariables.map((variable) => variable.key);
+  }, [sortedVariables]);
+
   // The inspector shows the selection only while it survives the active
   // filters; a filtered-out key keeps its URL param (the pane falls back to
   // the overview) so clearing the filter restores the selection.
@@ -366,6 +465,16 @@ export function VaultWorkspace() {
       setSelectedKey(null);
     }
   }, [selectedKey, locked, vaultVariables, setSelectedKey]);
+
+  // Adjust during render so a locked store does not keep checks that would
+  // reappear on the next unlock. The anchor ref is not state, so it is
+  // cleared in the layout effect below rather than here.
+  if (locked && checkedKeys.size > 0) {
+    setCheckedKeys(new Set());
+  }
+  useLayoutEffect(() => {
+    if (locked) lastCheckedKeyRef.current = null;
+  }, [locked]);
 
   // ---- Handlers -----------------------------------------------------------
   const handleUnlock = useCallback(
@@ -502,6 +611,152 @@ export function VaultWorkspace() {
     [importVars],
   );
 
+  const applyBulkResult = useCallback((
+    result: BulkResult,
+    success: string,
+    context: string,
+    extras?: { clearSelected?: boolean; hideSucceeded?: boolean },
+  ) => {
+    if (extras?.hideSucceeded) {
+      for (const key of result.succeeded) hideRevealed(key);
+    }
+    if (extras?.clearSelected && selectedKey && result.succeeded.includes(selectedKey)) {
+      setSelectedKey(null);
+    }
+    if (result.failed.length === 0 && result.notAttempted.length === 0) {
+      if (result.succeeded.length > 0) {
+        setCheckedKeys(new Set());
+        lastCheckedKeyRef.current = null;
+        showToast('success', success);
+      }
+      return;
+    }
+    setCheckedKeys((prev) => {
+      const next = new Set(prev);
+      for (const key of result.succeeded) next.delete(key);
+      return next;
+    });
+    const first = result.failed[0]?.error;
+    if (first === undefined || isCancellation(first)) return;
+    const described = describeError(first, context);
+    showToast(
+      'error',
+      bulkFailureMessage(
+        result.succeeded.length,
+        result.failed.length,
+        described.text,
+        result.notAttempted.length,
+      ),
+      described.fullDetail ? { detail: described.fullDetail } : undefined,
+    );
+  }, [hideRevealed, selectedKey, setSelectedKey]);
+
+  const runMove = useCallback(async (destination: string, keys: string[]) => {
+    setBulkRun({ label: 'Moving', completed: 0, total: keys.length });
+    try {
+      const result = await bulkAssignToSet(keys, destination, (completed, total) => {
+        setBulkRun({ label: 'Moving', completed, total });
+      });
+      applyBulkResult(result, bulkSuccessMessage('move', result.succeeded.length, destination), 'Move');
+    } finally {
+      setBulkRun(null);
+    }
+  }, [bulkAssignToSet, applyBulkResult]);
+
+  const runVisibility = useCallback(async (isSecret: boolean, keys: string[]) => {
+    setBulkRun({ label: 'Marking', completed: 0, total: keys.length });
+    try {
+      const result = await bulkSetVisibility(keys, isSecret, (completed, total) => {
+        setBulkRun({ label: 'Marking', completed, total });
+      });
+      applyBulkResult(
+        result,
+        bulkSuccessMessage(isSecret ? 'secret' : 'plaintext', result.succeeded.length),
+        'Update',
+        { hideSucceeded: isSecret },
+      );
+    } finally {
+      setBulkRun(null);
+    }
+  }, [bulkSetVisibility, applyBulkResult]);
+
+  const runDelete = useCallback(async (keys: string[]) => {
+    setBulkRun({ label: 'Deleting', completed: 0, total: keys.length });
+    try {
+      const result = await bulkDelete(keys, (completed, total) => {
+        setBulkRun({ label: 'Deleting', completed, total });
+      });
+      applyBulkResult(
+        result,
+        bulkSuccessMessage('delete', result.succeeded.length),
+        'Delete',
+        { clearSelected: true },
+      );
+    } finally {
+      setBulkRun(null);
+    }
+  }, [bulkDelete, applyBulkResult]);
+
+  const requestMove = useCallback((option: string) => {
+    if (bulkRun) return;
+    const destination = option === BULK_UNASSIGN_OPTION ? '' : option;
+    const plan = planMove(allVariables, orderedChecked, destination);
+    if (plan.toChange.length === 0) {
+      showToast('success', bulkNoChangeMessage('move', orderedChecked, destination));
+      return;
+    }
+    const affected = plan.toChange.filter((key) => {
+      const variable = allVariables.find((item) => item.key === key);
+      return variable ? leavesInjectedSet(variable, usage[key] ?? []) : false;
+    });
+    if (affected.length > 0) {
+      setPendingMove({ destination, moving: plan.toChange, affected });
+      return;
+    }
+    void runMove(destination, plan.toChange);
+  }, [bulkRun, allVariables, orderedChecked, usage, runMove]);
+
+  const requestMarkSecret = useCallback(() => {
+    if (bulkRun) return;
+    const plan = planVisibility(allVariables, orderedChecked, true);
+    if (plan.toChange.length === 0) {
+      showToast('success', bulkNoChangeMessage('secret', orderedChecked));
+      return;
+    }
+    void runVisibility(true, plan.toChange);
+  }, [bulkRun, allVariables, orderedChecked, runVisibility]);
+
+  const requestMarkPlaintext = useCallback(() => {
+    if (bulkRun) return;
+    const plan = planVisibility(allVariables, orderedChecked, false);
+    if (plan.toChange.length === 0) {
+      showToast('success', bulkNoChangeMessage('plaintext', orderedChecked));
+      return;
+    }
+    setPendingPlaintext(plan.toChange);
+  }, [bulkRun, allVariables, orderedChecked]);
+
+  const requestDelete = useCallback(() => {
+    if (bulkRun || orderedChecked.length === 0) return;
+    setPendingDelete(orderedChecked);
+  }, [bulkRun, orderedChecked]);
+
+  const exportRows = orderedChecked.length > 0
+    ? sortedAll.filter((variable) => orderedChecked.includes(variable.key))
+    : sortedVariables;
+  const handleExport = useCallback(() => {
+    if (exportRows.length === 0) return;
+    const now = new Date();
+    const exported = buildVariableExport(exportRows, usage, usageLoaded, now);
+    downloadTextFile(
+      JSON.stringify(exported, null, 2),
+      variableExportFilename(now),
+      'application/json',
+    );
+    const noun = exported.count === 1 ? 'variable' : 'variables';
+    showToast('success', `Exported ${exported.count} ${noun}`);
+  }, [exportRows, usage, usageLoaded]);
+
   // Page-level file drop: dragging a .env/.json file anywhere over the
   // workspace opens the import modal pre-seeded with the file's contents.
   // Validation happens here, before the modal opens, so failures surface as a
@@ -609,19 +864,70 @@ export function VaultWorkspace() {
   }, [pendingSelect, setSelectedKey]);
 
   const selectedIndex = useMemo(
-    () => filteredBySearch.findIndex((v) => v.key === selectedKey),
-    [filteredBySearch, selectedKey],
+    () => sortedVariables.findIndex((v) => v.key === selectedKey),
+    [sortedVariables, selectedKey],
   );
 
+  const toggleCheck = useCallback((key: string, shiftKey: boolean) => {
+    // Capture before setState. The updater runs when React renders, after this
+    // handler has already moved the anchor to the clicked key.
+    const anchor = lastCheckedKeyRef.current;
+    const order = sortedKeysRef.current;
+    setCheckedKeys((prev) => {
+      const next = new Set(prev);
+      const turningOn = !next.has(key);
+      const apply = (target: string) => {
+        if (turningOn) next.add(target);
+        else next.delete(target);
+      };
+      if (shiftKey && anchor) {
+        const start = order.indexOf(anchor);
+        const end = order.indexOf(key);
+        if (start !== -1 && end !== -1) {
+          const [from, to] = start < end ? [start, end] : [end, start];
+          for (let index = from; index <= to; index++) apply(order[index]);
+          return next;
+        }
+      }
+      apply(key);
+      return next;
+    });
+    lastCheckedKeyRef.current = key;
+  }, []);
+
+  const toggleShown = useCallback((keys: readonly string[], allChecked: boolean) => {
+    setCheckedKeys((prev) => {
+      const next = new Set(prev);
+      for (const key of keys) {
+        if (allChecked) next.delete(key);
+        else next.add(key);
+      }
+      return next;
+    });
+  }, []);
+
+  const clearChecks = useCallback(() => {
+    setCheckedKeys(new Set());
+    lastCheckedKeyRef.current = null;
+  }, []);
+
   useListNav({
-    itemCount: filteredBySearch.length,
+    itemCount: sortedVariables.length,
     selectedIndex,
     setSelectedIndex: (i) => {
-      const next = filteredBySearch[i];
+      const next = sortedVariables[i];
       if (next) requestSelect(next.key);
     },
     onEnter: requestInspectorEdit,
     onEdit: requestInspectorEdit,
+    onCheck: () => {
+      const key = selectedKeyRef.current;
+      if (!key || !sortedKeysRef.current.includes(key)) return;
+      toggleCheck(key, false);
+    },
+    // Escape stays inert while nothing is checked, so it does not steal a
+    // key the rest of the page is not using.
+    onEscape: orderedChecked.length > 0 ? clearChecks : undefined,
     enabled: !locked && !importOpen,
   });
 
@@ -727,10 +1033,15 @@ export function VaultWorkspace() {
             locked={locked}
             encrypted={encrypted}
             unlockSource={unlockSource}
-            onRefresh={refresh}
+            onRefresh={() => void refresh({ force: true })}
             onOpenEncrypt={() => setEncryptOpen(true)}
             onRelock={requestRelock}
             onOpenImport={() => setImportOpen(true)}
+            onExport={handleExport}
+            exportLabel={
+              orderedChecked.length > 0 ? `Export ${orderedChecked.length} selected` : 'Export'
+            }
+            exportDisabled={exportRows.length === 0}
           />
 
           {/* Inline encrypt drawer slides in below the header when invoked. */}
@@ -858,6 +1169,23 @@ export function VaultWorkspace() {
                 )}
               </div>
 
+              {orderedChecked.length > 0 && (
+                <VariableBulkBar
+                  count={orderedChecked.length}
+                  hiddenCount={hiddenCheckedCount}
+                  setNames={setNames}
+                  busy={bulkRun !== null}
+                  progress={
+                    bulkRun ? `${bulkRun.label} ${bulkRun.completed} of ${bulkRun.total}` : null
+                  }
+                  onMove={requestMove}
+                  onMarkSecret={requestMarkSecret}
+                  onMarkPlaintext={requestMarkPlaintext}
+                  onDelete={requestDelete}
+                  onClear={clearChecks}
+                />
+              )}
+
               {/* Body */}
               <div className="flex-1 min-h-0 overflow-y-auto scrollbar-dark flex flex-col">
                 {error && !loading && vaultVariables === null && (
@@ -902,14 +1230,21 @@ export function VaultWorkspace() {
                   />
                 )}
 
-                {!loading && filteredBySearch.length > 0 && (
+                {!loading && sortedVariables.length > 0 && (
                   <VariableList
-                    variables={filteredBySearch}
+                    variables={sortedVariables}
                     revealed={revealedState.revealed}
                     usage={usage}
+                    usageLoaded={usageLoaded}
                     selectedKey={selectedKey}
+                    checkedKeys={checkedKeys}
+                    sortKey={sortKey}
+                    sortDir={sortDir}
                     onSelect={requestSelect}
                     onActivate={activateVariable}
+                    onToggleCheck={toggleCheck}
+                    onToggleShown={toggleShown}
+                    onSort={setSort}
                     compact={compact}
                   />
                 )}
@@ -923,6 +1258,8 @@ export function VaultWorkspace() {
                 <span><kbd className="font-mono">Home</kbd>/<kbd className="font-mono">End</kbd> first and last</span>
                 <span><kbd className="font-mono">↵</kbd> open</span>
                 <span><kbd className="font-mono">e</kbd> edit</span>
+                <span><kbd className="font-mono">x</kbd> select</span>
+                <span><kbd className="font-mono">Esc</kbd> clear</span>
               </div>
             </>
           )}
@@ -1018,6 +1355,69 @@ export function VaultWorkspace() {
         variant="danger"
       />
 
+      <ConfirmDialog
+        isOpen={pendingDelete !== null}
+        onClose={() => setPendingDelete(null)}
+        onConfirm={() => {
+          const keys = pendingDelete ?? [];
+          setPendingDelete(null);
+          void runDelete(keys);
+        }}
+        title="Delete variables"
+        message={
+          pendingDelete ? (
+            <BulkDeleteMessage keys={pendingDelete} usage={usage} usageLoaded={usageLoaded} />
+          ) : null
+        }
+        confirmLabel={bulkConfirmLabel('Delete', pendingDelete?.length ?? 0)}
+        variant="danger"
+      />
+
+      <ConfirmDialog
+        isOpen={pendingPlaintext !== null}
+        onClose={() => setPendingPlaintext(null)}
+        onConfirm={() => {
+          const keys = pendingPlaintext ?? [];
+          setPendingPlaintext(null);
+          void runVisibility(false, keys);
+        }}
+        title="Mark as plaintext"
+        message={
+          pendingPlaintext ? (
+            <>
+              <VariableKeyList keys={pendingPlaintext} />
+              <p>Their values will display in the variable list and can appear in logs.</p>
+            </>
+          ) : null
+        }
+        confirmLabel={bulkConfirmLabel('Mark', pendingPlaintext?.length ?? 0)}
+      />
+
+      <ConfirmDialog
+        isOpen={pendingMove !== null}
+        onClose={() => setPendingMove(null)}
+        onConfirm={() => {
+          if (!pendingMove) return;
+          const { destination, moving } = pendingMove;
+          setPendingMove(null);
+          void runMove(destination, moving);
+        }}
+        title="Move variables"
+        message={
+          pendingMove ? (
+            <>
+              <VariableKeyList keys={pendingMove.affected} />
+              <p>
+                The active stack injects their current set through{' '}
+                <code className="font-mono">secrets.sets</code>. Moving them stops that
+                injection on the next apply or reload.
+              </p>
+            </>
+          ) : null
+        }
+        confirmLabel={bulkConfirmLabel('Move', pendingMove?.moving.length ?? 0)}
+      />
+
       {importOpen && (
         <EnvImportModal
           onClose={closeImport}
@@ -1077,6 +1477,9 @@ interface VaultHeaderProps {
   onOpenEncrypt: () => void;
   onRelock: () => void;
   onOpenImport: () => void;
+  onExport: () => void;
+  exportLabel: string;
+  exportDisabled: boolean;
 }
 
 // Header text for each recorded unlock source. An unknown or empty source
@@ -1137,6 +1540,9 @@ function VaultHeader({
   onOpenEncrypt,
   onRelock,
   onOpenImport,
+  onExport,
+  exportLabel,
+  exportDisabled,
 }: VaultHeaderProps) {
   const unlockLabel =
     encrypted && !locked && unlockSource ? UNLOCK_SOURCE_LABELS[unlockSource] : undefined;
@@ -1179,6 +1585,15 @@ function VaultHeader({
             className="flex items-center gap-1.5 px-3 py-1.5 text-xs font-medium text-primary bg-primary/10 hover:bg-primary/15 border border-primary/20 rounded-lg transition-colors"
           >
             <FileUp size={12} /> Import .env
+          </button>
+          <button
+            type="button"
+            onClick={onExport}
+            disabled={exportDisabled}
+            title="Keys and metadata only. Values are never included."
+            className="flex items-center gap-1.5 px-3 py-1.5 text-xs font-medium text-text-secondary hover:text-text-primary border border-border/40 hover:border-border rounded-lg transition-colors disabled:opacity-40 disabled:hover:text-text-secondary disabled:hover:border-border/40"
+          >
+            <Download size={12} /> {exportLabel}
           </button>
           {encrypted ? (
             <IconButton
@@ -1412,62 +1827,226 @@ interface VariableListProps {
   variables: Variable[];
   revealed: Record<string, string>;
   usage: Record<string, Consumer[]>;
+  usageLoaded: boolean;
   selectedKey: string | null;
+  checkedKeys: Set<string>;
+  sortKey: VariableSortKey;
+  sortDir: SortDir;
   onSelect: (key: string) => void;
   onActivate: (key: string) => void;
+  onToggleCheck: (key: string, shiftKey: boolean) => void;
+  onToggleShown: (keys: readonly string[], allChecked: boolean) => void;
+  onSort: (key: VariableSortKey, dir: SortDir) => void;
   compact: boolean;
 }
 
-// Table-like list: aligned columns under a sticky header row, with all depth
-// (value, consumers, actions) living in the right-rail inspector. Rows select;
-// they no longer expand or edit inline.
+const headerLabel = 'text-3xs uppercase tracking-[0.24em] font-medium whitespace-nowrap';
+
+function SortHeaderButton({
+  id,
+  sortKey,
+  sortDir,
+  usageLoaded,
+  onSort,
+}: {
+  id: VariableSortKey;
+  sortKey: VariableSortKey;
+  sortDir: SortDir;
+  usageLoaded: boolean;
+  onSort: (key: VariableSortKey, dir: SortDir) => void;
+}) {
+  const column = VARIABLE_SORT_COLUMNS.find((item) => item.id === id);
+  const label = column?.label ?? id;
+  const active = sortKey === id;
+  const disabled = id === 'usedBy' && !usageLoaded;
+  const Icon = sortDir === 'asc' ? ArrowUp : ArrowDown;
+  return (
+    <button
+      type="button"
+      disabled={disabled}
+      aria-pressed={active}
+      aria-label={variableSortLabel(id, sortDir, active)}
+      title={disabled ? 'Usage unavailable' : undefined}
+      onClick={() => {
+        if (disabled || !column) return;
+        if (active) onSort(id, sortDir === 'asc' ? 'desc' : 'asc');
+        else onSort(id, column.defaultDir);
+      }}
+      className={cn(
+        'inline-flex items-center gap-1 text-left transition-colors',
+        headerLabel,
+        id === 'usedBy' && 'justify-end w-full',
+        active ? 'text-primary' : 'text-text-muted hover:text-text-secondary',
+        'disabled:opacity-40 disabled:hover:text-text-muted',
+      )}
+    >
+      {label}
+      {active && <Icon size={11} aria-hidden="true" />}
+    </button>
+  );
+}
+
+function VariableKeyList({ keys }: { keys: readonly string[] }) {
+  return (
+    <div className="max-h-40 overflow-y-auto rounded-md border border-border/40 bg-background/60 px-2.5 py-1.5">
+      {keys.map((key) => (
+        <div key={key} className="font-mono text-2xs leading-4 text-text-primary">
+          {key}
+        </div>
+      ))}
+    </div>
+  );
+}
+
+function BulkDeleteMessage({
+  keys,
+  usage,
+  usageLoaded,
+}: {
+  keys: readonly string[];
+  usage: Record<string, Consumer[]>;
+  usageLoaded: boolean;
+}) {
+  const used = usageLoaded
+    ? keys.filter((key) => (usage[key] ?? []).length > 0).length
+    : 0;
+  const injected = keys.some((key) => describeSetInjection(usage[key]) !== null);
+  const noun = keys.length === 1 ? 'variable' : 'variables';
+  return (
+    <>
+      <p>
+        Delete {keys.length} {noun}?
+      </p>
+      <VariableKeyList keys={keys} />
+      {usageLoaded && used > 0 && (
+        <p>
+          The active stack uses {used} of the selected {used === 1 ? 'variable' : 'variables'}.
+          Deleting may break those consumers.
+        </p>
+      )}
+      {injected && (
+        <p>
+          Some are injected through <code className="font-mono">secrets.sets</code>.
+        </p>
+      )}
+      <p>This action cannot be undone.</p>
+    </>
+  );
+}
+
+// Table-like list. The checkbox column is a sibling of the listbox: a listbox
+// may own only options, so a checkbox cannot sit inside it or inside the row
+// button. Subgrid keeps row N of each column the same height.
 function VariableList({
   variables,
   revealed,
   usage,
+  usageLoaded,
   selectedKey,
+  checkedKeys,
+  sortKey,
+  sortDir,
   onSelect,
   onActivate,
+  onToggleCheck,
+  onToggleShown,
+  onSort,
   compact,
 }: VariableListProps) {
-  const headerLabel =
-    'text-3xs uppercase tracking-[0.24em] text-text-muted';
   const tabStopKey = variables.some((variable) => variable.key === selectedKey)
     ? selectedKey
     : variables[0]?.key;
+  const shownKeys = variables.map((variable) => variable.key);
+  const shownChecked = shownKeys.filter((key) => checkedKeys.has(key)).length;
+  const allShownChecked = shownKeys.length > 0 && shownChecked === shownKeys.length;
+  const someShownChecked = shownChecked > 0 && !allShownChecked;
+  const headerChecked = allShownChecked ? 'true' : someShownChecked ? 'mixed' : 'false';
+  const rows = variables.length;
   return (
-    <div role="listbox" aria-label="Variables" className="pb-4" {...listNavProps}>
+    <div className="pb-4">
       <div
-        aria-hidden="true"
         className={cn(
-          'sticky top-0 z-sticky px-6 border-l-2 border-l-transparent border-b border-border-subtle bg-background/95 backdrop-blur-sm',
-          VARIABLE_ROW_GRID,
-          compact ? 'py-1' : 'py-1.5',
+          'sticky top-0 z-sticky border-b border-border-subtle bg-background/95 backdrop-blur-sm',
+          VARIABLE_LIST_COLUMNS,
         )}
       >
-        <span className={headerLabel}>key</span>
-        <span className={headerLabel}>type</span>
-        <span className={headerLabel}>set</span>
-        <span className={headerLabel}>value</span>
-        <span className={cn(headerLabel, 'text-right whitespace-nowrap')}>used by</span>
+        <div className={cn('flex items-center pl-6 border-l-2 border-l-transparent', compact ? 'py-1' : 'py-1.5')}>
+          <button
+            type="button"
+            role="checkbox"
+            aria-checked={headerChecked}
+            aria-label={allShownChecked ? 'Clear selection' : 'Select all shown variables'}
+            onClick={() => onToggleShown(shownKeys, allShownChecked)}
+            className={cn(
+              'w-4 h-4 rounded border flex items-center justify-center transition-colors',
+              allShownChecked || someShownChecked
+                ? 'bg-primary/20 border-primary/50 text-primary'
+                : 'border-border/50 text-transparent hover:border-border',
+            )}
+          >
+            {allShownChecked ? (
+              <Check size={11} />
+            ) : someShownChecked ? (
+              <span aria-hidden="true" className="w-2 h-px bg-primary" />
+            ) : null}
+          </button>
+        </div>
+        <div className={cn(VARIABLE_ROW_GRID, 'pr-6', compact ? 'py-1' : 'py-1.5')}>
+          <SortHeaderButton id="key" sortKey={sortKey} sortDir={sortDir} usageLoaded={usageLoaded} onSort={onSort} />
+          <SortHeaderButton id="type" sortKey={sortKey} sortDir={sortDir} usageLoaded={usageLoaded} onSort={onSort} />
+          <SortHeaderButton id="set" sortKey={sortKey} sortDir={sortDir} usageLoaded={usageLoaded} onSort={onSort} />
+          <span className={cn(headerLabel, 'text-text-muted')}>value</span>
+          <SortHeaderButton id="changed" sortKey={sortKey} sortDir={sortDir} usageLoaded={usageLoaded} onSort={onSort} />
+          <SortHeaderButton id="usedBy" sortKey={sortKey} sortDir={sortDir} usageLoaded={usageLoaded} onSort={onSort} />
+        </div>
       </div>
-      {variables.map((variable) => (
-        <VariableRow
-          key={variable.key}
-          variable={variable}
-          selected={variable.key === selectedKey}
-          tabStop={variable.key === tabStopKey}
-          onSelect={onSelect}
-          onActivate={onActivate}
-          preview={
-            variable.is_secret
-              ? SECRET_PREVIEW
-              : (revealed[variable.key] ?? '•••')
-          }
-          consumerCount={consumerCount(usage[variable.key])}
-          compact={compact}
-        />
-      ))}
+      <div
+        className={VARIABLE_LIST_COLUMNS}
+        style={{ gridTemplateRows: `repeat(${rows}, auto)` }}
+      >
+        <div
+          role="group"
+          aria-label="Select variables"
+          className="grid grid-rows-subgrid"
+          style={{ gridRow: `1 / span ${rows}`, gridColumn: 1 }}
+        >
+          {variables.map((variable) => (
+            <VariableCheckCell
+              key={variable.key}
+              variableKey={variable.key}
+              checked={checkedKeys.has(variable.key)}
+              selected={variable.key === selectedKey}
+              compact={compact}
+              onToggle={onToggleCheck}
+            />
+          ))}
+        </div>
+        <div
+          role="listbox"
+          aria-label="Variables"
+          className="grid min-w-0 grid-rows-subgrid"
+          style={{ gridRow: `1 / span ${rows}`, gridColumn: 2 }}
+          {...listNavProps}
+        >
+          {variables.map((variable) => (
+            <VariableRow
+              key={variable.key}
+              variable={variable}
+              selected={variable.key === selectedKey}
+              tabStop={variable.key === tabStopKey}
+              onSelect={onSelect}
+              onActivate={onActivate}
+              preview={
+                variable.is_secret
+                  ? SECRET_PREVIEW
+                  : (revealed[variable.key] ?? '•••')
+              }
+              consumerCount={consumerCount(usage[variable.key])}
+              compact={compact}
+            />
+          ))}
+        </div>
+      </div>
     </div>
   );
 }

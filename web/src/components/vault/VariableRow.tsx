@@ -2,14 +2,20 @@ import { memo, useEffect, useRef } from 'react';
 import { Link2 } from 'lucide-react';
 import { cn } from '../../lib/cn';
 import { listNavRowProps } from '../../hooks/useListNav';
+import { formatStampOrUnknown } from '../../lib/time';
 import { VariableTypeBadge } from './VariableTypeBadge';
 import { VariableVisibilityIcon } from './VariableVisibilityIcon';
 import type { Variable } from '../../lib/api';
 
 // Shared column template so the sticky header row and every variable row
-// align: Key | Type | Set | Value preview | Used by.
+// align: Key | Type | Set | Value preview | Changed | Used by.
 export const VARIABLE_ROW_GRID =
-  'grid grid-cols-[minmax(0,1.6fr)_4rem_minmax(0,0.8fr)_minmax(0,1.2fr)_4.5rem] items-center gap-2';
+  'grid grid-cols-[minmax(0,1.6fr)_4rem_minmax(0,0.8fr)_minmax(0,1.2fr)_6rem_4.5rem] items-center gap-2';
+
+// Two-column shell: a fixed checkbox track, then the row grid. Shared by the
+// header and the body so the checkbox column stays aligned. 3rem fits the
+// row's left padding plus the checkbox; a narrower track clips it.
+export const VARIABLE_LIST_COLUMNS = 'grid grid-cols-[3rem_minmax(0,1fr)]';
 
 // Fixed-length mask for secret previews — independent of the real value's
 // length so the row leaks nothing.
@@ -79,13 +85,11 @@ export const VariableRow = memo(function VariableRow({
         onActivate(variable.key);
       }}
       className={cn(
-        'w-full text-left px-6 border-l-2 border-b border-border-subtle/40 transition-colors',
+        'w-full min-w-0 text-left pl-0 pr-6 border-b border-border-subtle/40 transition-colors',
         'focus-visible:-outline-offset-2',
         VARIABLE_ROW_GRID,
         compact ? 'py-1.5' : 'py-2.5',
-        selected
-          ? 'border-l-primary bg-primary/[0.06]'
-          : 'border-l-transparent hover:bg-surface-highlight/40',
+        selected ? 'bg-primary/[0.06]' : 'hover:bg-surface-highlight/40',
       )}
     >
       <span className="flex items-center gap-2 min-w-0">
@@ -114,6 +118,12 @@ export const VariableRow = memo(function VariableRow({
       </span>
       <span className="text-3xs font-mono text-text-muted truncate">
         {preview}
+      </span>
+      <span
+        className="text-3xs font-mono text-text-muted truncate"
+        title={variable.last_rotated || undefined}
+      >
+        {formatStampOrUnknown(variable.last_rotated)}
       </span>
       <span className="flex justify-end">
         {consumerCount > 0 && (

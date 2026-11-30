@@ -421,6 +421,24 @@ describe('VariableInspector — properties and actions', () => {
     expect(props.onAssignSet).toHaveBeenCalledWith('IMAGE_TAG', '');
   });
 
+  it('moves an injected variable to another named set without confirming', () => {
+    const setConsumer: Consumer = {
+      kind: 'secrets-set',
+      name: 'dev',
+      field: 'secrets.sets',
+    };
+    const props = makeProps({
+      variable: PLAIN_VAR,
+      consumers: [setConsumer],
+    });
+    render(<VariableInspector {...props} />);
+    fireEvent.change(screen.getByLabelText('Move to set'), {
+      target: { value: 'prod' },
+    });
+    expect(props.onAssignSet).toHaveBeenCalledWith('IMAGE_TAG', 'prod');
+    expect(screen.queryByRole('alertdialog')).not.toBeInTheDocument();
+  });
+
   it('confirms before unassigning from a set injected via secrets.sets', async () => {
     const setConsumer: Consumer = {
       kind: 'secrets-set',
