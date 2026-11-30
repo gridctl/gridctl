@@ -56,8 +56,9 @@ function renderPane(contextClient: ContextClientStatus) {
 
 function deferred<T>() {
   let resolve!: (value: T) => void;
-  const promise = new Promise<T>((res) => { resolve = res; });
-  return { promise, resolve };
+  let reject!: (reason: Error) => void;
+  const promise = new Promise<T>((res, rej) => { resolve = res; reject = rej; });
+  return { promise, resolve, reject };
 }
 
 beforeEach(() => {
@@ -125,6 +126,8 @@ describe('ClientDetailPane sync preview', () => {
     await waitFor(() => expect(confirm).toBeEnabled());
     expect(within(dialog).getByText('will be updated')).toBeInTheDocument();
     expect(within(dialog).getByText('/home/u/.claude/CLAUDE.md')).toBeInTheDocument();
+    expect(within(dialog).getByRole('region', { name: 'Diff' })).toBeInTheDocument();
+    expect(within(dialog).queryByRole('region', { name: /CLAUDE\.md/ })).not.toBeInTheDocument();
     vi.mocked(syncGlobalContext).mockResolvedValue({ dry_run: false, has_failures: false, results: [] });
     fireEvent.click(confirm);
     await waitFor(() => expect(syncGlobalContext).toHaveBeenCalledWith({ clients: ['claude-code'] }));
@@ -140,5 +143,72 @@ describe('ClientDetailPane sync preview', () => {
     expect(confirm).toBeDisabled();
     fireEvent.click(within(dialog).getByRole('checkbox', { name: 'Sync without a preview' }));
     expect(confirm).toBeEnabled();
+  });
+
+  it('retries a failed dry run and clears the acknowledgment', async () => {
+    const second = deferred<ContextSyncResponse>();
+    vi.mocked(syncGlobalContext)
+      .mockRejectedValueOnce(new Error('preview down'))
+      .mockReturnValueOnce(second.promise);
+    renderPane(context({ state: 'stale' }));
+    fireEvent.click(screen.getByRole('button', { name: 'Sync' }));
+    const dialog = await screen.findByRole('dialog', { name: 'Sync context to Claude Code' });
+    expect(await within(dialog).findByText(/Preview unavailable/)).toBeInTheDocument();
+    fireEvent.click(within(dialog).getByRole('checkbox', { name: 'Sync without a preview' }));
+    expect(within(dialog).getByRole('button', { name: 'Sync' })).toBeEnabled();
+
+    fireEvent.click(within(dialog).getByRole('button', { name: 'Retry' }));
+    expect(within(dialog).queryByRole('checkbox', { name: 'Sync without a preview' })).not.toBeInTheDocument();
+    expect(within(dialog).getByRole('button', { name: 'Sync' })).toBeDisabled();
+    await waitFor(() => expect(syncGlobalContext).toHaveBeenCalledTimes(2));
+    expect(syncGlobalContext).toHaveBeenLastCalledWith({ clients: ['claude-code'], dryRun: true });
+
+    await act(async () => { second.reject(new Error('still down')); });
+    const ack = await within(dialog).findByRole('checkbox', { name: 'Sync without a preview' });
+    expect(ack).not.toBeChecked();
+    expect(within(dialog).getByRole('button', { name: 'Sync' })).toBeDisabled();
+  });
+
+  it('says the client is already up to date and leaves Sync enabled', async () => {
+    vi.mocked(syncGlobalContext).mockResolvedValue({
+      dry_run: true,
+      has_failures: false,
+      results: [{
+        slug: 'claude-code',
+        name: 'Claude Code',
+        strategy: 'dedicated-file',
+        target_path: '/home/u/.claude/CLAUDE.md',
+        action: 'unchanged',
+      }],
+    });
+    renderPane(context({ state: 'stale' }));
+    fireEvent.click(screen.getByRole('button', { name: 'Sync' }));
+    const dialog = await screen.findByRole('dialog', { name: 'Sync context to Claude Code' });
+    expect(await within(dialog).findByText('Claude Code is already up to date.')).toBeInTheDocument();
+    expect(within(dialog).getByText('already up to date')).toBeInTheDocument();
+    expect(within(dialog).getByRole('button', { name: 'Sync' })).toBeEnabled();
+    expect(syncGlobalContext).toHaveBeenCalledTimes(1);
+    expect(syncGlobalContext).toHaveBeenCalledWith({ clients: ['claude-code'], dryRun: true });
+  });
+
+  it('escapes the target path and does not repeat it as the diff label', async () => {
+    vi.mocked(syncGlobalContext).mockResolvedValue({
+      dry_run: true,
+      has_failures: false,
+      results: [{
+        slug: 'claude-code',
+        name: 'Claude Code',
+        strategy: 'dedicated-file',
+        target_path: '/home/u/.claude/CLAUDE.md\u200b',
+        action: 'would-update',
+        diff: '@@ -1 +1 @@\n-old\n+new',
+      }],
+    });
+    renderPane(context({ state: 'stale' }));
+    fireEvent.click(screen.getByRole('button', { name: 'Sync' }));
+    const dialog = await screen.findByRole('dialog', { name: 'Sync context to Claude Code' });
+    expect(await within(dialog).findByText('/home/u/.claude/CLAUDE.md\\u200b')).toBeInTheDocument();
+    expect(within(dialog).getByRole('region', { name: 'Diff' })).toBeInTheDocument();
+    expect(within(dialog).queryByRole('region', { name: /CLAUDE/ })).not.toBeInTheDocument();
   });
 });

@@ -27,7 +27,7 @@ function SyncRow({ row }: { row: ContextSyncResult }) {
       {row.detail && (
         <p className="text-xs text-text-muted">{escapeNonPrintable(row.detail)}</p>
       )}
-      {row.diff && <UnifiedConfigDiff diff={row.diff} label={`${row.target_path} diff`} />}
+      {row.diff && <UnifiedConfigDiff diff={row.diff} label="Diff" />}
     </div>
   );
 }

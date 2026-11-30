@@ -114,12 +114,13 @@ export function UnifiedConfigDiff({ diff, label }: { diff: string; label: string
   const lines = classifyUnifiedDiff(diff);
   const visible = lines.slice(0, MAX_DIFF_LINES);
   const hidden = lines.length - visible.length;
+  const caption = escapeNonPrintable(label);
   return (
     <div className="space-y-1">
-      <p className="text-3xs uppercase tracking-wide text-text-muted">{label}</p>
+      <p className="text-3xs uppercase tracking-wide text-text-muted">{caption}</p>
       <div
         role="region"
-        aria-label={label}
+        aria-label={caption}
         tabIndex={0}
         className="max-h-72 overflow-y-auto overflow-x-auto rounded border border-border/40 bg-background/60 scrollbar-dark"
       >
