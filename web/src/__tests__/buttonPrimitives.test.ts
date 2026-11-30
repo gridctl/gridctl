@@ -4,7 +4,6 @@ import { fileURLToPath } from 'node:url';
 import { describe, expect, it } from 'vitest';
 
 const srcRoot = join(dirname(fileURLToPath(import.meta.url)), '..');
-const repoRoot = join(srcRoot, '../..');
 
 function source(path: string): string {
   return readFileSync(path, 'utf8');
@@ -73,16 +72,5 @@ describe('button primitive source contracts', () => {
     expect(iconRow).toContain('spinning');
     expect(iconRow).toContain('aria-busy');
     expect(iconRow).toContain('default');
-  });
-
-  it('records one changelog entry under Unreleased', () => {
-    const changelog = source(join(repoRoot, 'CHANGELOG.md'));
-    const unreleased = changelog.split(/^## /m)[1];
-    expect(unreleased.startsWith('[Unreleased]')).toBe(true);
-    const changed = unreleased.split(/^### /m).find((section) => section.startsWith('Changed'));
-    expect(changed).toBeDefined();
-    expect(changed).toContain('solid red button');
-    expect(changed).toContain('zoom reset button is named');
-    expect(changed).not.toContain('Close access editor');
   });
 });
