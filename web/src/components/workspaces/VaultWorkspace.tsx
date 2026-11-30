@@ -328,6 +328,11 @@ export function VaultWorkspace() {
     completed: number;
     total: number;
   } | null>(null);
+  // Mirrors a running batch for handlers that must stay stable for the
+  // memoized check cells. The batch owns the checked set: changing it
+  // mid-run hides the progress text and drops failed keys when the result
+  // lands, because that result only removes the keys that succeeded.
+  const bulkBusyRef = useRef(false);
   const [pendingDelete, setPendingDelete] = useState<string[] | null>(null);
   const [pendingPlaintext, setPendingPlaintext] = useState<string[] | null>(null);
   const [pendingMove, setPendingMove] = useState<{
@@ -652,6 +657,7 @@ export function VaultWorkspace() {
   }, [hideRevealed, selectedKey, setSelectedKey]);
 
   const runMove = useCallback(async (destination: string, keys: string[]) => {
+    bulkBusyRef.current = true;
     setBulkRun({ label: 'Moving', completed: 0, total: keys.length });
     try {
       const result = await bulkAssignToSet(keys, destination, (completed, total) => {
@@ -659,11 +665,13 @@ export function VaultWorkspace() {
       });
       applyBulkResult(result, bulkSuccessMessage('move', result.succeeded.length, destination), 'Move');
     } finally {
+      bulkBusyRef.current = false;
       setBulkRun(null);
     }
   }, [bulkAssignToSet, applyBulkResult]);
 
   const runVisibility = useCallback(async (isSecret: boolean, keys: string[]) => {
+    bulkBusyRef.current = true;
     setBulkRun({ label: 'Marking', completed: 0, total: keys.length });
     try {
       const result = await bulkSetVisibility(keys, isSecret, (completed, total) => {
@@ -676,11 +684,13 @@ export function VaultWorkspace() {
         { hideSucceeded: isSecret },
       );
     } finally {
+      bulkBusyRef.current = false;
       setBulkRun(null);
     }
   }, [bulkSetVisibility, applyBulkResult]);
 
   const runDelete = useCallback(async (keys: string[]) => {
+    bulkBusyRef.current = true;
     setBulkRun({ label: 'Deleting', completed: 0, total: keys.length });
     try {
       const result = await bulkDelete(keys, (completed, total) => {
@@ -693,6 +703,7 @@ export function VaultWorkspace() {
         { clearSelected: true },
       );
     } finally {
+      bulkBusyRef.current = false;
       setBulkRun(null);
     }
   }, [bulkDelete, applyBulkResult]);
@@ -869,6 +880,7 @@ export function VaultWorkspace() {
   );
 
   const toggleCheck = useCallback((key: string, shiftKey: boolean) => {
+    if (bulkBusyRef.current) return;
     // Capture before setState. The updater runs when React renders, after this
     // handler has already moved the anchor to the clicked key.
     const anchor = lastCheckedKeyRef.current;
@@ -896,6 +908,7 @@ export function VaultWorkspace() {
   }, []);
 
   const toggleShown = useCallback((keys: readonly string[], allChecked: boolean) => {
+    if (bulkBusyRef.current) return;
     setCheckedKeys((prev) => {
       const next = new Set(prev);
       for (const key of keys) {
@@ -907,6 +920,7 @@ export function VaultWorkspace() {
   }, []);
 
   const clearChecks = useCallback(() => {
+    if (bulkBusyRef.current) return;
     setCheckedKeys(new Set());
     lastCheckedKeyRef.current = null;
   }, []);
@@ -1245,6 +1259,7 @@ export function VaultWorkspace() {
                     onToggleCheck={toggleCheck}
                     onToggleShown={toggleShown}
                     onSort={setSort}
+                    checksLocked={bulkRun !== null}
                     compact={compact}
                   />
                 )}
@@ -1837,6 +1852,7 @@ interface VariableListProps {
   onToggleCheck: (key: string, shiftKey: boolean) => void;
   onToggleShown: (keys: readonly string[], allChecked: boolean) => void;
   onSort: (key: VariableSortKey, dir: SortDir) => void;
+  checksLocked: boolean;
   compact: boolean;
 }
 
@@ -1951,6 +1967,7 @@ function VariableList({
   onToggleCheck,
   onToggleShown,
   onSort,
+  checksLocked,
   compact,
 }: VariableListProps) {
   const tabStopKey = variables.some((variable) => variable.key === selectedKey)
@@ -1976,9 +1993,10 @@ function VariableList({
             role="checkbox"
             aria-checked={headerChecked}
             aria-label={allShownChecked ? 'Clear selection' : 'Select all shown variables'}
+            disabled={checksLocked}
             onClick={() => onToggleShown(shownKeys, allShownChecked)}
             className={cn(
-              'w-4 h-4 rounded border flex items-center justify-center transition-colors',
+              'w-4 h-4 rounded border flex items-center justify-center transition-colors disabled:opacity-40',
               allShownChecked || someShownChecked
                 ? 'bg-primary/20 border-primary/50 text-primary'
                 : 'border-border/50 text-transparent hover:border-border',
@@ -2017,6 +2035,7 @@ function VariableList({
               checked={checkedKeys.has(variable.key)}
               selected={variable.key === selectedKey}
               compact={compact}
+              disabled={checksLocked}
               onToggle={onToggleCheck}
             />
           ))}

@@ -271,6 +271,49 @@ describe('VaultWorkspace bulk actions', () => {
     expect(screen.getByRole('checkbox', { name: 'Select K5' })).toBeInTheDocument();
   });
 
+  it('ignores Escape during a bulk run and keeps the failed key checked', async () => {
+    const five = ['K1', 'K2', 'K3', 'K4', 'K5'].map((key) => variable({ key, set: 'dev' }));
+    seed(five, [{ name: 'dev', count: 5 }, { name: 'prod', count: 0 }]);
+    let release: () => void = () => {};
+    const gate = new Promise<void>((resolve) => {
+      release = resolve;
+    });
+    let calls = 0;
+    vi.mocked(api.assignVariableToSet).mockImplementation(async () => {
+      calls += 1;
+      if (calls === 1) {
+        await gate;
+        return;
+      }
+      if (calls === 2) throw new HTTPError(400, 'store busy');
+    });
+    renderAt();
+    await screen.findByRole('option', { name: /K1/ });
+    fireEvent.click(screen.getByRole('option', { name: /K1/ }));
+    fireEvent.click(screen.getByRole('checkbox', { name: 'Select all shown variables' }));
+    fireEvent.change(within(screen.getByRole('region', { name: 'Bulk actions' })).getByLabelText('Move to set'), {
+      target: { value: 'prod' },
+    });
+    expect(await screen.findByText('Moving 1 of 5')).toBeInTheDocument();
+    const first = screen.getByRole('checkbox', { name: 'Deselect K1' });
+    expect(first).toBeDisabled();
+    expect(screen.getByRole('checkbox', { name: 'Clear selection' })).toBeDisabled();
+    fireEvent.click(first);
+    fireEvent.keyDown(document.body, { key: 'x' });
+    fireEvent.keyDown(document.body, { key: 'Escape' });
+    expect(screen.getByRole('region', { name: 'Bulk actions' })).toHaveTextContent('Moving 1 of 5');
+    expect(screen.getByRole('checkbox', { name: 'Deselect K1' })).toBeInTheDocument();
+    await act(async () => {
+      release();
+    });
+    const toast = await screen.findByRole('alert');
+    expect(toast).toHaveTextContent('4 succeeded, 1 failed');
+    expect(toast).toHaveTextContent('store busy');
+    expect(screen.getByRole('checkbox', { name: 'Deselect K2' })).toBeEnabled();
+    expect(screen.getByRole('checkbox', { name: 'Select K1' })).toBeInTheDocument();
+    expect(screen.getByRole('checkbox', { name: 'Select K5' })).toBeInTheDocument();
+  });
+
   it('stops the batch on status 423 and leaves the rest checked', async () => {
     const five = ['K1', 'K2', 'K3', 'K4', 'K5'].map((key) => variable({ key, set: 'dev' }));
     seed(five, [{ name: 'dev', count: 5 }, { name: 'prod', count: 0 }]);

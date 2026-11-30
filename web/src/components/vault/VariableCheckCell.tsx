@@ -7,6 +7,7 @@ export interface VariableCheckCellProps {
   checked: boolean;
   selected: boolean;
   compact?: boolean;
+  disabled?: boolean;
   onToggle: (key: string, shiftKey: boolean) => void;
 }
 
@@ -17,6 +18,7 @@ export const VariableCheckCell = memo(function VariableCheckCell({
   checked,
   selected,
   compact,
+  disabled,
   onToggle,
 }: VariableCheckCellProps) {
   return (
@@ -32,9 +34,10 @@ export const VariableCheckCell = memo(function VariableCheckCell({
         role="checkbox"
         aria-checked={checked}
         aria-label={checked ? `Deselect ${variableKey}` : `Select ${variableKey}`}
+        disabled={disabled}
         onClick={(event) => onToggle(variableKey, event.shiftKey)}
         className={cn(
-          'w-4 h-4 rounded border flex items-center justify-center transition-colors',
+          'w-4 h-4 rounded border flex items-center justify-center transition-colors disabled:opacity-40',
           checked
             ? 'bg-primary/20 border-primary/50 text-primary'
             : 'border-border/50 text-transparent hover:border-border',
