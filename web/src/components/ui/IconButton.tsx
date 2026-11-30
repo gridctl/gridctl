@@ -7,11 +7,11 @@ interface IconButtonBase {
   onClick?: () => void;
   disabled?: boolean;
   className?: string;
-  size?: 'sm' | 'md' | 'lg';
+  size?: 'xs' | 'sm' | 'md' | 'lg';
   variant?: 'default' | 'ghost';
   /** For stateful toggles: rendered as aria-pressed. */
   pressed?: boolean;
-  /** Spins the glyph (never the bordered button) and marks the button aria-busy. */
+  /** Spins the glyph (never the button) and marks the button aria-busy. */
   spinning?: boolean;
   /** Rendered as aria-haspopup for a menu or dialog trigger. */
   hasPopup?: 'menu' | 'dialog';
@@ -53,13 +53,15 @@ export const IconButton = forwardRef<HTMLButtonElement, IconButtonProps>(functio
   iconClassName,
 }, ref) {
   const accessibleName = ariaLabel ?? tooltip;
+  // Fixed squares, border included. Preflight border-box keeps the 1px border inside the size.
   const sizeClasses = {
-    sm: 'p-2',
-    md: 'p-2',
-    // size-11 is 44px. Preflight border-box keeps the default 1px border inside that square.
-    lg: 'size-11 p-0 inline-flex items-center justify-center',
+    xs: 'size-6',
+    sm: 'size-8',
+    md: 'size-9',
+    lg: 'size-11',
   };
-  const iconSize = size === 'sm' ? 14 : 16;
+  const iconSizes = { xs: 12, sm: 14, md: 16, lg: 16 } as const;
+  const iconSize = iconSizes[size];
 
   const variantClasses = {
     default: cn(
@@ -86,8 +88,8 @@ export const IconButton = forwardRef<HTMLButtonElement, IconButtonProps>(functio
       aria-haspopup={hasPopup}
       aria-expanded={expanded}
       className={cn(
-        'rounded-lg transition-all duration-200 ease-out',
-        'disabled:opacity-40 disabled:cursor-not-allowed',
+        'inline-flex items-center justify-center shrink-0 p-0 rounded-lg transition-all duration-200 ease-out',
+        'disabled:opacity-50 disabled:cursor-not-allowed',
         variantClasses[variant],
         sizeClasses[size],
         className
