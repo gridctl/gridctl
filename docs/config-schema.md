@@ -1687,10 +1687,10 @@ reload, so the Stack view then reflects the new scope on the next poll.
 Saving the first profile creates the `clients:` block, which flips unlisted
 clients to the `default:` policy (deny). When other linked clients would lose
 access, the editor names them, says that any other unlisted client is denied
-too, and offers to keep each linked client's full access (an empty `servers:`
-list), checked by default, as a separate write after the edited client is
-saved. With no other linked client, it warns that unlisted clients will be
-denied. See [Fleet, Access, and Groups](tools-workspace.md#fleet-access-and-groups).
+too, and offers to keep each linked client's full access (an empty profile,
+which is listed but unrestricted), checked by default, as a separate write
+after the edited client is saved. With no other linked client, it warns that
+unlisted clients will be denied. See [Fleet, Access, and Groups](tools-workspace.md#fleet-access-and-groups).
 
 ---
 
