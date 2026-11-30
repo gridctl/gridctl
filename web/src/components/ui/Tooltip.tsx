@@ -121,6 +121,25 @@ export function Tooltip({ content, placement = 'top', children }: TooltipProps) 
     };
   }, []);
 
+  // Content can disappear while the trigger is focused. The child is then
+  // rendered without these handlers, so a later blur never clears the focus
+  // hold and a hover stays open. Drop that tracking with the content.
+  useEffect(() => {
+    if (!empty) return;
+    focused.current = false;
+    pointerOnTrigger.current = false;
+    pointerOnBubble.current = false;
+    suppressed.current = false;
+    if (openTimer.current != null) {
+      clearTimeout(openTimer.current);
+      openTimer.current = null;
+    }
+    if (closeTimer.current != null) {
+      clearTimeout(closeTimer.current);
+      closeTimer.current = null;
+    }
+  }, [empty]);
+
   useEffect(() => {
     if (!open) return;
     const onKeyDown = (event: KeyboardEvent) => {

@@ -211,4 +211,36 @@ describe('Tooltip', () => {
     });
     expect(screen.getByRole('tooltip')).not.toHaveAttribute('hidden');
   });
+
+  it('closes on pointer leave after content was empty while the trigger was focused', () => {
+    vi.useFakeTimers();
+    const view = renderTip('Reason');
+    focusTrigger(screen.getByRole('button', { name: 'Go' }));
+    expect(screen.getByRole('tooltip')).not.toHaveAttribute('hidden');
+
+    view.rerender(
+      <Tooltip content={null}>
+        <button type="button">Go</button>
+      </Tooltip>,
+    );
+    expect(screen.queryByRole('tooltip', { hidden: true })).not.toBeInTheDocument();
+    fireEvent.blur(screen.getByRole('button', { name: 'Go' }));
+
+    view.rerender(
+      <Tooltip content="Reason">
+        <button type="button">Go</button>
+      </Tooltip>,
+    );
+    const restored = screen.getByRole('button', { name: 'Go' });
+    fireEvent.mouseEnter(restored);
+    act(() => {
+      vi.advanceTimersByTime(300);
+    });
+    expect(screen.getByRole('tooltip')).not.toHaveAttribute('hidden');
+    fireEvent.mouseLeave(restored);
+    act(() => {
+      vi.advanceTimersByTime(100);
+    });
+    expect(screen.getByRole('tooltip', { hidden: true })).toHaveAttribute('hidden');
+  });
 });

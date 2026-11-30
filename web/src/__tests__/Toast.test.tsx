@@ -458,6 +458,60 @@ describe('ToastContainer', () => {
     expect(screen.queryByText('heads up')).not.toBeInTheDocument();
   });
 
+  it.each([
+    ['absent', undefined],
+    ['the same as the message', 'heads up'],
+  ] as const)('resumes a timed toast when a repeat makes the detail %s while expanded', (_label, detail) => {
+    render(<ToastContainer />);
+    act(() => {
+      showToast('warning', 'heads up', { detail: 'full error text', duration: 1000 });
+    });
+    const panel = screen.getByRole('status').parentElement!;
+    fireEvent.click(screen.getByRole('button', { name: 'Details' }));
+    fireEvent.blur(panel);
+    act(() => {
+      showToast('warning', 'heads up', detail === undefined ? undefined : { detail });
+    });
+    expect(screen.queryByRole('button', { name: 'Details' })).not.toBeInTheDocument();
+    expect(screen.queryByText('full error text')).not.toBeInTheDocument();
+    act(() => {
+      vi.advanceTimersByTime(999);
+    });
+    expect(screen.getByText('heads up')).toBeInTheDocument();
+    act(() => {
+      vi.advanceTimersByTime(1);
+    });
+    expect(screen.queryByText('heads up')).not.toBeInTheDocument();
+  });
+
+  it('keeps a hovered toast paused after detail is dropped until the pointer leaves', () => {
+    render(<ToastContainer />);
+    act(() => {
+      showToast('warning', 'heads up', { detail: 'full error text', duration: 1000 });
+    });
+    const panel = screen.getByRole('status').parentElement!;
+    fireEvent.pointerEnter(panel);
+    fireEvent.click(screen.getByRole('button', { name: 'Details' }));
+    fireEvent.blur(panel);
+    act(() => {
+      showToast('warning', 'heads up');
+    });
+    expect(screen.queryByRole('button', { name: 'Details' })).not.toBeInTheDocument();
+    act(() => {
+      vi.advanceTimersByTime(5000);
+    });
+    expect(screen.getByText('heads up')).toBeInTheDocument();
+    fireEvent.pointerLeave(panel);
+    act(() => {
+      vi.advanceTimersByTime(999);
+    });
+    expect(screen.getByText('heads up')).toBeInTheDocument();
+    act(() => {
+      vi.advanceTimersByTime(1);
+    });
+    expect(screen.queryByText('heads up')).not.toBeInTheDocument();
+  });
+
   it('has no Details toggle when the detail is absent or matches the message', () => {
     render(<ToastContainer />);
     act(() => {

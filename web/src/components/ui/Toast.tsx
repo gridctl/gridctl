@@ -228,6 +228,11 @@ function hasDetails(toast: Toast): boolean {
   return Boolean(toast.detail) && toast.detail !== toast.message;
 }
 
+function expansionApplies(id: string): boolean {
+  const toast = toasts.find((t) => t.id === id);
+  return toast != null && hasDetails(toast);
+}
+
 export function ToastContainer() {
   const [, setTick] = useState(0);
   const [expanded, setExpanded] = useState<ReadonlySet<string>>(() => new Set());
@@ -237,7 +242,10 @@ export function ToastContainer() {
   const modalOpen = useSyncExternalStore(subscribeModalPresence, isModalOpen, isModalOpen);
 
   function timerHeld(id: string): boolean {
-    return expandedRef.current.has(id) || hoveredRef.current.has(id) || focusedRef.current.has(id);
+    if (hoveredRef.current.has(id) || focusedRef.current.has(id)) return true;
+    // Expanded holds the timer only while Details is still shown. A repeat
+    // can clear detail, and the control that would collapse it is gone.
+    return expandedRef.current.has(id) && expansionApplies(id);
   }
 
   useEffect(() => {
@@ -247,6 +255,24 @@ export function ToastContainer() {
       listeners = listeners.filter((l) => l !== listener);
     };
   }, []);
+
+  // Resume after a render drops an expansion whose detail is gone. Pointer
+  // and focus still hold the timer; those handlers resume on leave and blur.
+  useEffect(() => {
+    const dropped = [...expandedRef.current].filter((id) => !expanded.has(id));
+    expandedRef.current = expanded;
+    for (const id of dropped) {
+      if (hoveredRef.current.has(id) || focusedRef.current.has(id)) continue;
+      resumeTimer(id);
+    }
+  });
+
+  // A repeat can clear detail while the id is still expanded. The Details
+  // control is gone, so collapse never runs. Drop the id in this render; the
+  // effect above resumes the timer once that state commits.
+  if ([...expanded].some((id) => !expansionApplies(id))) {
+    setExpanded(new Set([...expanded].filter((id) => expansionApplies(id))));
+  }
 
   const toggleDetails = (id: string) => {
     const next = new Set(expandedRef.current);
