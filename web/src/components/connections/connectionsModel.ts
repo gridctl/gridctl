@@ -19,18 +19,46 @@ export function isConnected(c: ClientStatus): boolean {
   return c.linked || Boolean(c.declared);
 }
 
-export function clientBadges(client: ClientStatus): { label: string; tone: BadgeTone }[] {
-  const badges: { label: string; tone: BadgeTone }[] = [];
+export type PendingAction = 'link' | 'unlink';
+
+export interface ClientBadge {
+  label: string;
+  tone: BadgeTone;
+  className?: string;
+}
+
+// A staged desired state that differs from the current one. Absent, or equal
+// to the current state, is not pending.
+export function pendingOf(client: ClientStatus, staged: StagedChanges): PendingAction | null {
+  if (!(client.slug in staged) || staged[client.slug] === isConnected(client)) return null;
+  return staged[client.slug] ? 'link' : 'unlink';
+}
+
+const PENDING_BADGE_CLASS = 'border border-dashed border-primary/60';
+
+export function clientBadges(
+  client: ClientStatus,
+  pending?: PendingAction | null,
+): ClientBadge[] {
+  const badges: ClientBadge[] = [];
   if (client.linked) badges.push({ label: 'Linked', tone: 'success' });
   if (client.declared) badges.push({ label: 'Declared', tone: 'primary' });
   if (client.drifted) badges.push({ label: 'Drifted', tone: 'warning' });
   if (client.detected && !client.linked) badges.push({ label: 'Detected', tone: 'neutral' });
+  if (!client.detected) badges.push({ label: 'Not detected', tone: 'neutral' });
+  if (pending === 'link' || pending === 'unlink') {
+    badges.push({
+      label: pending === 'link' ? 'Pending link' : 'Pending unlink',
+      tone: 'neutral',
+      className: PENDING_BADGE_CLASS,
+    });
+  }
   return badges;
 }
 
 // Wiring states that need a human decision. `missing` is excluded: a
 // detected-but-never-linked client is an opportunity, not a problem.
-const WIRING_ATTENTION = new Set(['stale', 'drifted', 'target-missing', 'foreign']);
+export const WIRING_ATTENTION = new Set(['stale', 'drifted', 'target-missing', 'foreign']);
 const CONTEXT_ATTENTION = new Set(['stale', 'drifted', 'target-missing']);
 const AGENT_ATTENTION = new Set(['stale', 'drifted', 'target-missing']);
 
@@ -113,6 +141,93 @@ export function sortClients(
     (a, b) => tier(a) - tier(b) || a.name.localeCompare(b.name),
   );
 }
+
+// A client is grouped only when it is undetected, unconnected, quiet, and
+// unstaged. Order within each part is the order sortClients already produced.
+export function partitionClients(
+  sorted: ClientStatus[],
+  healthOf: (slug: string) => ClientHealth,
+  staged: StagedChanges,
+): { leading: ClientStatus[]; undetected: ClientStatus[] } {
+  const leading: ClientStatus[] = [];
+  const undetected: ClientStatus[] = [];
+  for (const client of sorted) {
+    const grouped =
+      !client.detected &&
+      !isConnected(client) &&
+      !healthOf(client.slug).attention &&
+      pendingOf(client, staged) === null;
+    if (grouped) undetected.push(client);
+    else leading.push(client);
+  }
+  return { leading, undetected };
+}
+
+// Rail-ordered pending bar. count is changes.length (registry order); the
+// names follow sorted, which is the order the rail shows.
+export function pendingSummary(
+  sorted: ClientStatus[],
+  staged: StagedChanges,
+  count: number,
+): string {
+  const parts: string[] = [];
+  for (const client of sorted) {
+    const action = pendingOf(client, staged);
+    if (action) parts.push(`${action} ${client.name}`);
+  }
+  const noun = count === 1 ? 'change' : 'changes';
+  return `${count} pending ${noun}: ${parts.join(', ')}`;
+}
+
+export interface StatusGlossaryEntry {
+  term: string;
+  definition: string;
+}
+
+export interface StatusGlossaryGroup {
+  heading: string;
+  entries: StatusGlossaryEntry[];
+}
+
+// One line each. Badge terms match clientBadges; wiring terms match
+// `gridctl project status --kind wiring` and the confirm-dialog copy.
+export const STATUS_GLOSSARY: StatusGlossaryGroup[] = [
+  {
+    heading: 'Client badges',
+    entries: [
+      { term: 'Linked', definition: "this client's config has a gridctl gateway entry." },
+      { term: 'Declared', definition: "the stack's link: block lists this client." },
+      { term: 'Detected', definition: 'the client is installed here but has no gateway entry.' },
+      { term: 'Not detected', definition: 'gridctl found no installation of this client on this machine.' },
+      { term: 'Drifted', definition: 'the gateway entry was edited after gridctl wrote it.' },
+      { term: 'Pending link', definition: 'staged here and not written until you review and apply.' },
+      { term: 'Pending unlink', definition: 'staged here and not written until you review and apply.' },
+    ],
+  },
+  {
+    heading: 'Wiring states',
+    entries: [
+      { term: 'in-sync', definition: 'the entry matches what gridctl recorded and would write.' },
+      { term: 'stale', definition: 'the entry differs from what gridctl would write now.' },
+      { term: 'drifted', definition: 'the entry was edited since gridctl wrote it.' },
+      { term: 'target-missing', definition: 'the entry or the whole config file is gone.' },
+      {
+        term: 'foreign',
+        definition:
+          'a gridctl-named entry that gridctl never recorded, such as a link made before ownership tracking.',
+      },
+      { term: 'missing', definition: 'the client is detected but not linked.' },
+    ],
+  },
+  {
+    heading: 'Actions',
+    entries: [
+      { term: 'Adopt', definition: 'record the entry as it stands as gridctl-owned; the file is not changed.' },
+      { term: 'Re-link', definition: 'rewrite the entry from the gateway.' },
+      { term: 'Overwrite', definition: 'replace an edited or foreign entry after backing it up.' },
+    ],
+  },
+];
 
 export interface AttributedSessions {
   /** Sessions per client slug, joined on the normalized accessId. */

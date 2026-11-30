@@ -18,6 +18,21 @@ describe('ConnectionsRail badges', () => {
     render(<ClientBadgeList client={drifted} />);
     expect(screen.getByText('Drifted').className).toContain('status-pending');
   });
+
+  it('renders a pending link without the drifted status token', () => {
+    const detected: ClientStatus = {
+      name: 'Grok Build',
+      slug: 'grok',
+      detected: true,
+      linked: false,
+      transport: 'http',
+    };
+    render(<ClientBadgeList client={detected} pending="link" />);
+    const badge = screen.getByText('Pending link');
+    expect(badge.className).not.toContain('status-pending');
+    expect(badge.className).toContain('border-dashed');
+    expect(badge.className).toContain('border-primary/60');
+  });
 });
 
 describe('ConnectionsRail connect toggle', () => {
@@ -33,7 +48,10 @@ describe('ConnectionsRail connect toggle', () => {
     };
     render(
       <ConnectionsRail
-        clients={[client]}
+        leading={[client]}
+        undetected={[]}
+        undetectedOpen={false}
+        onToggleUndetected={() => {}}
         totalCount={1}
         activeSlug={null}
         onSelect={onSelect}
@@ -63,7 +81,10 @@ describe('ConnectionsRail connect toggle', () => {
     };
     render(
       <ConnectionsRail
-        clients={[client]}
+        leading={[client]}
+        undetected={[]}
+        undetectedOpen={false}
+        onToggleUndetected={() => {}}
         totalCount={1}
         activeSlug={null}
         onSelect={onSelect}

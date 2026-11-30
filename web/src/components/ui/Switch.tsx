@@ -8,6 +8,8 @@ interface SwitchProps {
   label: string;
   disabled?: boolean;
   title?: string;
+  /** Id of visible text that explains a disabled switch. */
+  describedBy?: string;
   size?: 'sm' | 'md';
   className?: string;
   /** Passthrough so a row click can stopPropagation without owning the toggle. */
@@ -20,6 +22,7 @@ export function Switch({
   label,
   disabled,
   title,
+  describedBy,
   size = 'md',
   className,
   onClick,
@@ -31,6 +34,7 @@ export function Switch({
       role="switch"
       aria-checked={checked}
       aria-label={label}
+      aria-describedby={describedBy}
       disabled={disabled}
       title={title}
       onClick={(event) => {

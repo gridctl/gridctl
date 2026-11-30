@@ -14,8 +14,12 @@ import * as api from '../lib/api';
 import type { ClientStatus } from '../types';
 import { WORKSPACE_LABELS } from '../types/workspace';
 import { showToast } from '../components/ui/Toast';
+import { copyTextToClipboard } from '../lib/clipboard';
 
 vi.mock('../components/ui/Toast', () => ({ showToast: vi.fn() }));
+vi.mock('../lib/clipboard', () => ({
+  copyTextToClipboard: vi.fn().mockResolvedValue(true),
+}));
 
 function client(overrides: Partial<ClientStatus> & { slug: string }): ClientStatus {
   return {
@@ -49,12 +53,19 @@ const clients: ClientStatus[] = [
   client({ slug: 'zed', name: 'Zed' }),
 ];
 
-function renderWorkspace() {
+function renderWorkspace(initialEntry = '/connections') {
   return render(
-    <MemoryRouter initialEntries={['/connections']}>
+    <MemoryRouter initialEntries={[initialEntry]}>
       <ConnectionsWorkspace />
     </MemoryRouter>,
   );
+}
+
+function expandUndetected() {
+  const heading = screen.queryByRole('button', { name: /Not detected on this machine/ });
+  if (heading && heading.getAttribute('aria-expanded') === 'false') {
+    fireEvent.click(heading);
+  }
 }
 
 beforeEach(() => {
@@ -249,8 +260,8 @@ describe('ConnectionsWorkspace', () => {
     expect(screen.getAllByText('Declared').length).toBeGreaterThanOrEqual(2);
     // Detected-but-unlinked badge for grok.
     expect(screen.getByText('Detected')).toBeInTheDocument();
-    // Undetected clients still get a rail row (with a disabled toggle);
-    // the "not installed" detail lives in the detail pane now.
+    // Undetected clients sit behind the disclosure when a leading client exists.
+    expandUndetected();
     expect(screen.getByText('Zed')).toBeInTheDocument();
   });
 
@@ -276,6 +287,7 @@ describe('ConnectionsWorkspace', () => {
 
   it('disables the toggle for undetected clients', () => {
     renderWorkspace();
+    expandUndetected();
     expect(screen.getByRole('switch', { name: 'Link Zed' })).toBeDisabled();
     expect(screen.getByRole('switch', { name: 'Link Grok Build' })).toBeEnabled();
   });
@@ -287,6 +299,7 @@ describe('ConnectionsWorkspace', () => {
     expect(screen.getByRole('switch', { name: 'Link Claude Desktop' })).toBeChecked();
     expect(screen.getByRole('switch', { name: 'Link Cursor' })).toBeChecked();
     expect(screen.getByRole('switch', { name: 'Link Grok Build' })).not.toBeChecked();
+    expandUndetected();
     expect(screen.getByRole('switch', { name: 'Link Zed' })).not.toBeChecked();
   });
 
@@ -309,7 +322,7 @@ describe('ConnectionsWorkspace', () => {
 
     renderWorkspace();
     fireEvent.click(screen.getByRole('switch', { name: 'Link Grok Build' }));
-    expect(screen.getByText('1 pending change')).toBeInTheDocument();
+    expect(screen.getByRole('status')).toHaveTextContent('1 pending change: link Grok Build');
 
     fireEvent.click(screen.getByText('Review & Apply'));
     await waitFor(() => expect(preview).toHaveBeenCalledWith('grok'));
@@ -363,7 +376,7 @@ describe('ConnectionsWorkspace', () => {
     await waitFor(() =>
       expect(screen.queryByText('Review connection changes')).not.toBeInTheDocument(),
     );
-    expect(screen.getByText('1 pending change')).toBeInTheDocument();
+    expect(screen.getByRole('status')).toHaveTextContent('1 pending change: link Grok Build');
   });
 
   it('discard clears staged changes', () => {
@@ -400,6 +413,7 @@ describe('ConnectionsWorkspace', () => {
     await waitFor(() => expect(api.fetchClients).toHaveBeenCalled());
     await act(async () => {});
     expect(screen.getByText('No clients available')).toBeInTheDocument();
+    expect(screen.queryByText(/gridctl apply/)).not.toBeInTheDocument();
     expect(screen.queryByText('Connections unavailable')).not.toBeInTheDocument();
   });
 
@@ -634,7 +648,8 @@ describe('ConnectionsWorkspace', () => {
     await clickApplyWhenReady();
     await waitFor(() => expect(showToast).toHaveBeenCalledWith('success', 'Linked Grok Build'));
     expect(showToast).toHaveBeenCalledWith('error', expect.stringContaining('Claude Desktop'));
-    expect(screen.getByText('1 pending change')).toBeInTheDocument();
+    expect(screen.getByRole('status')).toHaveTextContent('1 pending change: unlink Claude Desktop');
+    expect(screen.getByRole('button', { name: 'Inspect Claude Desktop, pending unlink' })).toBeInTheDocument();
   });
 
   it('names every succeeded client instead of only a count', async () => {
@@ -654,6 +669,286 @@ describe('ConnectionsWorkspace', () => {
       expect(showToast).toHaveBeenCalledWith('success', 'Unlinked Claude Desktop, linked Grok Build'),
     );
     expect(showToast).not.toHaveBeenCalledWith('success', expect.stringMatching(/^Applied /));
+  });
+});
+
+describe('ConnectionsWorkspace — pending, undetected, and vocabulary', () => {
+  afterEach(() => {
+    useUIStore.setState({ resetDialogOpen: false });
+  });
+
+  const STATUS_TERMS = [
+    'Linked',
+    'Declared',
+    'Detected',
+    'Not detected',
+    'Drifted',
+    'Pending link',
+    'Pending unlink',
+    'in-sync',
+    'stale',
+    'drifted',
+    'target-missing',
+    'foreign',
+    'missing',
+    'Adopt',
+    'Re-link',
+    'Overwrite',
+  ];
+
+  it('shows pending link and unlink badges until discard', () => {
+    renderWorkspace();
+    fireEvent.click(screen.getByRole('switch', { name: 'Link Grok Build' }));
+    expect(screen.getByRole('button', { name: 'Inspect Grok Build, pending link' })).toBeInTheDocument();
+    fireEvent.click(screen.getByRole('button', { name: 'Inspect Grok Build, pending link' }));
+    expect(screen.getAllByText('Pending link').length).toBeGreaterThanOrEqual(2);
+
+    fireEvent.click(screen.getByRole('switch', { name: 'Link Claude Desktop' }));
+    expect(screen.getByRole('button', { name: 'Inspect Claude Desktop, pending unlink' })).toBeInTheDocument();
+    fireEvent.click(screen.getByRole('button', { name: 'Inspect Claude Desktop, pending unlink' }));
+    expect(screen.getAllByText('Pending unlink').length).toBeGreaterThanOrEqual(2);
+
+    fireEvent.click(screen.getByRole('button', { name: 'Discard' }));
+    expect(screen.queryByText('Pending link')).not.toBeInTheDocument();
+    expect(screen.queryByText('Pending unlink')).not.toBeInTheDocument();
+    expect(screen.getByRole('button', { name: 'Inspect Grok Build' })).toBeInTheDocument();
+  });
+
+  it('names staged changes in rail order and keeps registry order for review', async () => {
+    const ordered = [
+      client({ slug: 'grok', name: 'Grok Build', detected: true, configPath: '/home/u/.grok/config.toml' }),
+      client({ slug: 'claude', name: 'Claude Desktop', detected: true, linked: true, declared: true, configPath: '/home/u/claude.json' }),
+    ];
+    useStackStore.setState({ clients: ordered });
+    vi.mocked(api.fetchClients).mockResolvedValue(ordered);
+    renderWorkspace();
+    fireEvent.click(screen.getByRole('switch', { name: 'Link Claude Desktop' }));
+    fireEvent.click(screen.getByRole('switch', { name: 'Link Grok Build' }));
+    expect(screen.getByRole('status')).toHaveTextContent(
+      '2 pending changes: unlink Claude Desktop, link Grok Build',
+    );
+
+    fireEvent.click(screen.getByText('Review & Apply'));
+    const dialog = await screen.findByRole('dialog', { name: 'Review connection changes' });
+    const text = dialog.textContent ?? '';
+    expect(text.indexOf('Link Grok Build')).toBeGreaterThanOrEqual(0);
+    expect(text.indexOf('Link Grok Build')).toBeLessThan(text.indexOf('Unlink Claude Desktop'));
+  });
+
+  it('keeps a failed apply pending on the row and in the bar', async () => {
+    vi.spyOn(api, 'linkClient').mockRejectedValue(new Error('link failed'));
+    renderWorkspace();
+    fireEvent.click(screen.getByRole('switch', { name: 'Link Grok Build' }));
+    fireEvent.click(screen.getByText('Review & Apply'));
+    await clickApplyWhenReady();
+    await waitFor(() =>
+      expect(screen.queryByText('Review connection changes')).not.toBeInTheDocument(),
+    );
+    expect(screen.getByRole('button', { name: 'Inspect Grok Build, pending link' })).toBeInTheDocument();
+    expect(screen.getByRole('status')).toHaveTextContent('1 pending change: link Grok Build');
+  });
+
+  it('collapses undetected clients until the heading is opened', () => {
+    renderWorkspace();
+    const heading = screen.getByRole('button', { name: 'Not detected on this machine (1)' });
+    expect(heading).toHaveAttribute('aria-expanded', 'false');
+    expect(heading).not.toHaveAttribute('aria-controls');
+    expect(screen.queryByRole('button', { name: 'Inspect Zed' })).not.toBeInTheDocument();
+    expect(screen.queryByRole('switch', { name: 'Link Zed' })).not.toBeInTheDocument();
+
+    fireEvent.click(heading);
+    expect(heading).toHaveAttribute('aria-expanded', 'true');
+    const controls = heading.getAttribute('aria-controls');
+    expect(controls).toBeTruthy();
+    const group = document.getElementById(controls!);
+    expect(group).not.toBeNull();
+    const reason = within(group!).getByText(/did not find these clients on this machine/);
+    const toggle = within(group!).getByRole('switch', { name: 'Link Zed' });
+    expect(toggle).toBeDisabled();
+    expect(toggle).toHaveAttribute('aria-describedby', reason.id);
+    expect(within(group!).getByText('Not detected')).toBeInTheDocument();
+    expect(within(group!).getAllByRole('button', { name: /^Inspect / })).toHaveLength(1);
+  });
+
+  it('expands the undetected group when there are no leading clients', () => {
+    const ghosts = [
+      client({ slug: 'zed', name: 'Zed' }),
+      client({ slug: 'windsurf', name: 'Windsurf' }),
+    ];
+    useStackStore.setState({ clients: ghosts });
+    vi.mocked(api.fetchClients).mockResolvedValue(ghosts);
+    renderWorkspace();
+    const heading = screen.getByRole('button', { name: 'Not detected on this machine (2)' });
+    expect(heading).toHaveAttribute('aria-expanded', 'true');
+    expect(heading).toHaveAttribute('aria-controls');
+    expect(screen.getByRole('switch', { name: 'Link Zed' })).toBeDisabled();
+    expect(screen.getByText('Select a client to inspect it')).toBeInTheDocument();
+  });
+
+  it('opens a deep-linked undetected client and keeps the group open afterward', () => {
+    renderWorkspace('/connections?client=zed');
+    const heading = screen.getByRole('button', { name: 'Not detected on this machine (1)' });
+    expect(heading).toHaveAttribute('aria-expanded', 'true');
+    expect(screen.getByRole('button', { name: 'Inspect Zed' })).toHaveAttribute('aria-current', 'true');
+
+    fireEvent.click(screen.getByRole('button', { name: 'Inspect Claude Desktop' }));
+    expect(heading).toHaveAttribute('aria-expanded', 'true');
+    expect(screen.getByRole('button', { name: 'Inspect Zed' })).toBeInTheDocument();
+  });
+
+  it('keeps the group open after a keyboard move away from a deep-linked client', () => {
+    renderWorkspace('/connections?client=zed');
+    const heading = screen.getByRole('button', { name: 'Not detected on this machine (1)' });
+    const zed = screen.getByRole('button', { name: 'Inspect Zed' });
+    zed.focus();
+    fireEvent.keyDown(zed, { key: 'ArrowUp' });
+    expect(screen.getByRole('button', { name: 'Inspect Grok Build' })).toHaveAttribute('aria-current', 'true');
+    expect(heading).toHaveAttribute('aria-expanded', 'true');
+  });
+
+  it('keeps a declared undetected client in the leading rows with an enabled switch', () => {
+    const listed = [
+      client({ slug: 'claude', name: 'Claude Desktop', detected: true, linked: true }),
+      client({ slug: 'zed', name: 'Zed', declared: true }),
+    ];
+    useStackStore.setState({ clients: listed });
+    vi.mocked(api.fetchClients).mockResolvedValue(listed);
+    renderWorkspace();
+    expect(screen.queryByRole('button', { name: /Not detected on this machine/ })).not.toBeInTheDocument();
+    const row = screen.getByRole('button', { name: 'Inspect Zed' });
+    expect(within(row).getByText('Declared')).toBeInTheDocument();
+    expect(within(row).getByText('Not detected')).toBeInTheDocument();
+    expect(within(row).getByRole('switch', { name: 'Link Zed' })).toBeEnabled();
+  });
+
+  it('wraps arrow keys around leading rows and enters the group only while it is open', () => {
+    renderWorkspace();
+    const grok = screen.getByRole('button', { name: 'Inspect Grok Build' });
+    fireEvent.click(grok);
+    grok.focus();
+    fireEvent.keyDown(grok, { key: 'ArrowDown' });
+    expect(screen.getByRole('button', { name: 'Inspect Claude Desktop' })).toHaveAttribute('aria-current', 'true');
+    expect(screen.queryByRole('switch', { name: 'Link Zed' })).not.toBeInTheDocument();
+
+    fireEvent.click(screen.getByRole('button', { name: 'Not detected on this machine (1)' }));
+    const grokAgain = screen.getByRole('button', { name: 'Inspect Grok Build' });
+    fireEvent.click(grokAgain);
+    grokAgain.focus();
+    fireEvent.keyDown(grokAgain, { key: 'ArrowDown' });
+    expect(screen.getByRole('button', { name: 'Inspect Zed' })).toHaveAttribute('aria-current', 'true');
+
+    const zed = screen.getByRole('button', { name: 'Inspect Zed' });
+    zed.focus();
+    fireEvent.keyDown(zed, { key: 'End' });
+    expect(zed).toHaveAttribute('aria-current', 'true');
+    fireEvent.keyDown(zed, { key: 'Home' });
+    expect(screen.getByRole('button', { name: 'Inspect Claude Desktop' })).toHaveAttribute('aria-current', 'true');
+  });
+
+  it('selects the first visible row when a grouped selection is hidden', () => {
+    renderWorkspace('/connections?client=zed');
+    fireEvent.click(screen.getByRole('button', { name: 'Not detected on this machine (1)' }));
+    expect(screen.queryByRole('button', { name: 'Inspect Zed' })).not.toBeInTheDocument();
+    const claude = screen.getByRole('button', { name: 'Inspect Claude Desktop' });
+    claude.focus();
+    fireEvent.keyDown(claude, { key: 'ArrowDown' });
+    expect(claude).toHaveAttribute('aria-current', 'true');
+  });
+
+  it('selects the last visible row on ArrowUp when a grouped selection is hidden', () => {
+    renderWorkspace('/connections?client=zed');
+    fireEvent.click(screen.getByRole('button', { name: 'Not detected on this machine (1)' }));
+    const claude = screen.getByRole('button', { name: 'Inspect Claude Desktop' });
+    claude.focus();
+    fireEvent.keyDown(claude, { key: 'ArrowUp' });
+    expect(screen.getByRole('button', { name: 'Inspect Grok Build' })).toHaveAttribute('aria-current', 'true');
+  });
+
+  it('selects the visible ends with j and k when a grouped selection is hidden', () => {
+    renderWorkspace('/connections?client=zed');
+    fireEvent.click(screen.getByRole('button', { name: 'Not detected on this machine (1)' }));
+    fireEvent.keyDown(document.body, { key: 'j' });
+    expect(screen.getByRole('button', { name: 'Inspect Claude Desktop' })).toHaveAttribute('aria-current', 'true');
+    cleanup();
+    renderWorkspace('/connections?client=zed');
+    fireEvent.click(screen.getByRole('button', { name: 'Not detected on this machine (1)' }));
+    fireEvent.keyDown(document.body, { key: 'k' });
+    expect(screen.getByRole('button', { name: 'Inspect Grok Build' })).toHaveAttribute('aria-current', 'true');
+  });
+
+  it('opens the status key and returns focus on Escape', () => {
+    renderWorkspace();
+    const button = screen.getByRole('button', { name: 'Status key' });
+    fireEvent.click(button);
+    const dialog = screen.getByRole('dialog', { name: 'Status key' });
+    for (const term of STATUS_TERMS) {
+      expect(within(dialog).getByText(term)).toBeInTheDocument();
+    }
+    fireEvent.keyDown(document, { key: 'Escape' });
+    expect(screen.queryByRole('dialog', { name: 'Status key' })).not.toBeInTheDocument();
+    expect(button).toHaveFocus();
+  });
+
+  it('links Tools in the header to the Tools workspace', async () => {
+    function LocationProbe() {
+      const location = useLocation();
+      return <div data-testid="location">{location.pathname + location.search}</div>;
+    }
+    render(
+      <MemoryRouter initialEntries={['/connections']}>
+        <Routes>
+          <Route path="/connections" element={<ConnectionsWorkspace />} />
+          <Route path="/tools" element={<div>TOOLS PAGE</div>} />
+        </Routes>
+        <LocationProbe />
+      </MemoryRouter>,
+    );
+    fireEvent.click(screen.getByRole('link', { name: 'Tools' }));
+    expect(await screen.findByText('TOOLS PAGE')).toBeInTheDocument();
+    expect(screen.getByTestId('location')).toHaveTextContent('/tools');
+  });
+
+  it('opens the reset dialog from the danger zone and not the header', () => {
+    renderWorkspace();
+    const zone = screen.getByRole('region', { name: 'Danger zone' });
+    expect(zone.className).toContain('border');
+    expect(zone.className).toContain('status-error');
+    expect(within(zone).getByText('Danger zone')).toBeInTheDocument();
+    expect(within(zone).getByText('Remove everything gridctl placed on this machine.')).toBeInTheDocument();
+    const header = screen.getByRole('banner');
+    expect(within(header).queryByRole('button', { name: 'Reset gridctl…' })).not.toBeInTheDocument();
+    fireEvent.click(within(zone).getByRole('button', { name: 'Reset gridctl…' }));
+    expect(screen.getByRole('dialog', { name: 'Reset gridctl' })).toBeInTheDocument();
+  });
+
+  it('retries a health fetch from the empty client list', async () => {
+    useStackStore.setState({ clients: [] });
+    vi.mocked(api.fetchClients).mockResolvedValue([]);
+    renderWorkspace();
+    expect(await screen.findByText('No clients available')).toBeInTheDocument();
+    expect(screen.queryByText(/gridctl apply/)).not.toBeInTheDocument();
+    const calls = vi.mocked(api.fetchClients).mock.calls.length;
+    fireEvent.click(screen.getByRole('button', { name: 'Retry' }));
+    await waitFor(() => expect(api.fetchClients).toHaveBeenCalledTimes(calls + 1));
+  });
+
+  it('toasts the config path only when the copy succeeds', async () => {
+    vi.mocked(copyTextToClipboard).mockResolvedValue(true);
+    vi.mocked(showToast).mockClear();
+    renderWorkspace();
+    fireEvent.click(screen.getByTitle('Copy config path'));
+    await waitFor(() => expect(showToast).toHaveBeenCalledWith('success', 'Config path copied'));
+
+    vi.mocked(copyTextToClipboard).mockResolvedValue(false);
+    vi.mocked(showToast).mockClear();
+    fireEvent.click(screen.getByTitle('Copy config path'));
+    await waitFor(() =>
+      expect(showToast).toHaveBeenCalledWith(
+        'error',
+        expect.stringContaining('/home/u/claude.json'),
+      ),
+    );
+    expect(showToast).not.toHaveBeenCalledWith('success', 'Config path copied');
   });
 });
 
@@ -731,6 +1026,16 @@ describe('ConnectionsWorkspace — staged change guard', () => {
     expect(screen.getByTestId('location')).toHaveTextContent('/tools?client=grok');
   });
 
+  it('holds the header Tools link behind the shared confirm while changes are staged', async () => {
+    renderGuarded();
+    fireEvent.click(screen.getByRole('switch', { name: 'Link Grok Build' }));
+    fireEvent.click(screen.getByRole('link', { name: 'Tools' }));
+    expect(
+      await screen.findByRole('alertdialog', { name: 'Discard unsaved changes' }),
+    ).toBeInTheDocument();
+    expect(screen.getByTestId('location')).toHaveTextContent('/connections?client=grok');
+  });
+
   it('navigates to Tools at once with nothing staged', async () => {
     renderGuarded();
     fireEvent.click(screen.getByRole('button', { name: /access scope/i }));
@@ -747,7 +1052,7 @@ describe('ConnectionsWorkspace — staged change guard', () => {
       expect(screen.getByTestId('location')).toHaveTextContent('/connections?client=cursor'),
     );
     expect(screen.queryByRole('alertdialog')).toBeNull();
-    expect(screen.getByText('1 pending change')).toBeInTheDocument();
+    expect(screen.getByRole('status')).toHaveTextContent('1 pending change: link Grok Build');
   });
 
   it('navigates Review in Global Context to /library?kind=context&client=<slug> without a dialog', async () => {

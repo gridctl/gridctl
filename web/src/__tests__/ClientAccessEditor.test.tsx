@@ -1,6 +1,6 @@
 import { describe, it, expect, beforeEach, vi } from 'vitest';
 import { render, screen, fireEvent, waitFor, within, act } from '@testing-library/react';
-import { MemoryRouter } from 'react-router';
+import { MemoryRouter, Route, Routes, useLocation } from 'react-router';
 import '@testing-library/jest-dom';
 import { ClientAccessEditor } from '../components/workspaces/ClientAccessEditor';
 import { useStackStore } from '../stores/useStackStore';
@@ -537,5 +537,33 @@ describe('ClientAccessEditor — first save', () => {
     renderEditor();
     expect(screen.queryByRole('checkbox', { name: /keep their access/i })).not.toBeInTheDocument();
     expect(screen.queryByText(/unlisted client is denied/i)).not.toBeInTheDocument();
+  });
+});
+
+describe('ClientAccessEditor — empty clients', () => {
+  function LocationProbe() {
+    const location = useLocation();
+    return <div data-testid="location">{location.pathname + location.search}</div>;
+  }
+
+  it('opens Connections and still mentions gridctl link', async () => {
+    useStackStore.setState({ clients: [] });
+    render(
+      <MemoryRouter initialEntries={['/tools']}>
+        <Routes>
+          <Route
+            path="/tools"
+            element={<ClientAccessEditor isOpen onClose={vi.fn()} servers={SERVERS} />}
+          />
+          <Route path="/connections" element={<div>CONNECTIONS</div>} />
+        </Routes>
+        <LocationProbe />
+      </MemoryRouter>,
+    );
+    expect(screen.getByText(/gridctl link/)).toBeInTheDocument();
+    fireEvent.click(screen.getByRole('button', { name: 'Open Connections' }));
+    expect(await screen.findByText('CONNECTIONS')).toBeInTheDocument();
+    expect(screen.getByTestId('location')).toHaveTextContent('/connections?spotlight=unlinked');
+    expect(screen.queryByRole('button', { name: 'Open Connections' })).not.toBeInTheDocument();
   });
 });

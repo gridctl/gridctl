@@ -4,9 +4,15 @@ import { render, screen, cleanup, fireEvent, waitFor, within } from '@testing-li
 import { MemoryRouter } from 'react-router';
 import ConnectionsWorkspace from '../components/workspaces/ConnectionsWorkspace';
 import {
+  clientBadges,
   clientHealth,
+  partitionClients,
+  pendingOf,
+  pendingSummary,
   sortClients,
+  STATUS_GLOSSARY,
   unjoinedAgentSlugs,
+  WIRING_ATTENTION,
 } from '../components/connections/connectionsModel';
 import { useStackStore } from '../stores/useStackStore';
 import { useContextStore } from '../stores/useContextStore';
@@ -161,6 +167,81 @@ describe('sortClients', () => {
       slug === 'cursor' ? { attention: true, reasons: ['wiring drifted'] } : { attention: false, reasons: [] },
     ).map((c) => c.slug);
     expect(order).toEqual(['cursor', 'claude', 'zed']);
+  });
+});
+
+describe('pending and undetected grouping', () => {
+  const quiet = () => ({ attention: false, reasons: [] });
+
+  it('reports a pending link or unlink only when the staged state differs', () => {
+    expect(pendingOf(cursor, {})).toBeNull();
+    expect(pendingOf(cursor, { cursor: false })).toBeNull();
+    expect(pendingOf(cursor, { cursor: true })).toBe('link');
+    expect(pendingOf(claude, { claude: false })).toBe('unlink');
+    expect(pendingOf(claude, { claude: true })).toBeNull();
+  });
+
+  it('keeps declared, drifting, and staged clients out of the undetected group', () => {
+    const declared = client({ slug: 'zed', name: 'Zed', detected: false, declared: true });
+    const drifting = client({ slug: 'windsurf', name: 'Windsurf', detected: false });
+    const staged = client({ slug: 'vscode', name: 'VS Code', detected: false });
+    const quietGhost = client({ slug: 'roo', name: 'Roo', detected: false });
+    const sorted = [claude, declared, drifting, staged, quietGhost, cursor];
+    const parts = partitionClients(sorted, (slug) =>
+      slug === 'windsurf' ? { attention: true, reasons: ['wiring stale'] } : quiet(),
+    { vscode: true });
+    expect(parts.leading.map((c) => c.slug)).toEqual(['claude', 'zed', 'windsurf', 'vscode', 'cursor']);
+    expect(parts.undetected.map((c) => c.slug)).toEqual(['roo']);
+  });
+
+  it('names pending changes in the given order', () => {
+    const text = pendingSummary(
+      [claude, cursor],
+      { claude: false, cursor: true },
+      2,
+    );
+    expect(text).toBe('2 pending changes: unlink Claude Desktop, link Cursor');
+  });
+});
+
+describe('status glossary coverage', () => {
+  it('defines every badge label, pending label, and wiring attention state', () => {
+    const defined = new Set(STATUS_GLOSSARY.flatMap((group) => group.entries.map((entry) => entry.term)));
+    const emitted = new Set<string>();
+    for (const linked of [false, true]) {
+      for (const declared of [false, true]) {
+        for (const drifted of [false, true]) {
+          for (const detected of [false, true]) {
+            for (const pending of [null, 'link', 'unlink'] as const) {
+              for (const badge of clientBadges(
+                client({
+                  slug: 'sample',
+                  name: 'Sample',
+                  linked,
+                  declared,
+                  drifted,
+                  detected,
+                }),
+                pending,
+              )) {
+                emitted.add(badge.label);
+              }
+            }
+          }
+        }
+      }
+    }
+    expect(emitted.size).toBeGreaterThan(0);
+    for (const label of emitted) {
+      expect(defined.has(label), label).toBe(true);
+    }
+    expect(defined.has('Pending link')).toBe(true);
+    expect(defined.has('Pending unlink')).toBe(true);
+    for (const state of WIRING_ATTENTION) {
+      expect(defined.has(state), state).toBe(true);
+    }
+    expect(defined.has('in-sync')).toBe(true);
+    expect(defined.has('missing')).toBe(true);
   });
 });
 

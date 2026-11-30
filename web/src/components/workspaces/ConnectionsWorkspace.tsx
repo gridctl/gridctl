@@ -1,6 +1,6 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 
-import { useSearchParams } from 'react-router';
+import { Link, useSearchParams } from 'react-router';
 import { Bot, Loader2, Plug, Radio } from 'lucide-react';
 import {
   fetchClients,
@@ -18,12 +18,14 @@ import { useStackStore } from '../../stores/useStackStore';
 import { useAuthStore } from '../../stores/useAuthStore';
 import { useListNav } from '../../hooks/useListNav';
 import { useInterval } from '../../hooks/useInterval';
-import { useGuardedNavigate } from '../../hooks/useGuardedNavigate';
+import { useGuardedLinkClick, useGuardedNavigate } from '../../hooks/useGuardedNavigate';
 import { useNavigationGuard } from '../../hooks/useNavigationGuard';
 import { leavesWorkspace } from '../../stores/useNavigationGuardStore';
 import type { AgentProjectionStatus, ClientStatus, SessionEntry, WiringRow } from '../../types';
 import { WORKSPACE_LABELS } from '../../types/workspace';
 import { showToast } from '../ui/Toast';
+import { Button } from '../ui/Button';
+import { Popover } from '../ui/Popover';
 import { describeError, isCancellation } from '../../lib/describeError';
 import { EmptyState, FailedState } from '../ui/EmptyState';
 import { WorkspaceHeader } from '../ui/WorkspaceHeader';
@@ -38,8 +40,12 @@ import {
   attributeSessions,
   clientHealth,
   isConnected,
+  partitionClients,
+  pendingOf,
+  pendingSummary,
   sessionIdentity,
   sortClients,
+  STATUS_GLOSSARY,
   unjoinedAgentSlugs,
   type StagedChanges,
 } from '../connections/connectionsModel';
@@ -77,6 +83,10 @@ export default function ConnectionsWorkspace() {
   const [staged, setStaged] = useState<StagedChanges>({});
   const [reviewing, setReviewing] = useState(false);
   const [applying, setApplying] = useState(false);
+  // null means the user has not chosen. A click on the heading records the
+  // choice for the life of this mount; it is not persisted.
+  const [undetectedChoice, setUndetectedChoice] = useState<boolean | null>(null);
+  const guardLink = useGuardedLinkClick();
 
   // ---- Data: wiring + agent projections + context, refreshed together. ----
   const resetDialogOpen = useUIStore((s) => s.resetDialogOpen);
@@ -262,25 +272,51 @@ export default function ConnectionsWorkspace() {
     setSelectedSlug(selectedSlug);
   }, [selectedParam, clients.length, searchParams, selectedSlug, setSelectedSlug]);
 
-  const visibleClients = useMemo(
+  // Attention filter first, then partition. A grouped client is not in the
+  // navigation list while the group is collapsed, so arrow keys cannot land
+  // on a row that is not rendered. selectedIndex stays -1 in that case:
+  // useListNav sends ArrowDown to the first visible row and ArrowUp to the last.
+  const filteredClients = useMemo(
     () =>
       attentionOnly
         ? sorted.filter((c) => healthOf(c.slug).attention || c.slug === selectedSlug)
         : sorted,
     [attentionOnly, sorted, healthOf, selectedSlug],
   );
+  const { leading, undetected } = useMemo(
+    () => partitionClients(filteredClients, healthOf, staged),
+    [filteredClients, healthOf, staged],
+  );
+  const selectedIsUndetected = undetected.some((c) => c.slug === selectedSlug);
+  const undetectedOpen = undetectedChoice ?? (leading.length === 0 || selectedIsUndetected);
+  const navClients = undetectedOpen ? [...leading, ...undetected] : leading;
+
+  // A user-driven selection change records "open" when the group is open by
+  // default and the user has not chosen yet, so leaving a deep-linked grouped
+  // client does not collapse the group. Default selection and spotlight keep
+  // calling setSelectedSlug directly.
+  const selectFromUser = useCallback(
+    (slug: string | null) => {
+      setUndetectedChoice((choice) => (choice === null && undetectedOpen ? true : choice));
+      setSelectedSlug(slug);
+    },
+    [undetectedOpen, setSelectedSlug],
+  );
+  const toggleUndetected = useCallback(() => {
+    setUndetectedChoice(!undetectedOpen);
+  }, [undetectedOpen]);
 
   // ---- Keyboard: arrows/j/k through the rail, Esc clears selection.
   // useListNav already ignores keypresses inside dialogs and inputs. ----
-  const selectedIndex = visibleClients.findIndex((c) => c.slug === selectedSlug);
+  const selectedIndex = navClients.findIndex((c) => c.slug === selectedSlug);
   useListNav({
-    itemCount: visibleClients.length,
-    selectedIndex: selectedIndex < 0 ? 0 : selectedIndex,
+    itemCount: navClients.length,
+    selectedIndex,
     setSelectedIndex: (i) => {
-      const c = visibleClients[i];
-      if (c) setSelectedSlug(c.slug);
+      const c = navClients[i];
+      if (c) selectFromUser(c.slug);
     },
-    onEscape: selectedParam ? () => setSelectedSlug(null) : undefined,
+    onEscape: selectedParam ? () => selectFromUser(null) : undefined,
   });
 
   // ---- Staged connection changes (unchanged model). ----
@@ -291,6 +327,7 @@ export default function ConnectionsWorkspace() {
         .map((c) => ({ client: c, enable: staged[c.slug] })),
     [clients, staged],
   );
+  const pendingBar = pendingSummary(sorted, staged, changes.length);
 
   // A reset ends in a full reload, which must not raise the leave prompt.
   useNavigationGuard({
@@ -385,12 +422,20 @@ export default function ConnectionsWorkspace() {
       summary={
         loadState === 'loaded' ? (
           <span className="font-mono">
-            {`${clients.filter((c) => c.linked).length} linked · ${clients.filter((c) => c.detected).length} detected · access scoping lives in Tools`}
+            {clients.filter((c) => c.linked).length} linked · {clients.filter((c) => c.detected).length} detected · access scoping lives in{' '}
+            <Link
+              to="/tools"
+              className="text-primary hover:underline"
+              onClick={(event) => guardLink(event, '/tools')}
+            >
+              Tools
+            </Link>
           </span>
         ) : loadState === 'empty' ? (
           <span className="font-mono">No clients reported</span>
         ) : undefined
       }
+      actions={<StatusKeyButton />}
     />
   );
 
@@ -418,7 +463,8 @@ export default function ConnectionsWorkspace() {
               icon={Plug}
               tone="primary"
               title="No clients available"
-              description="Start a stack with 'gridctl apply' to detect and link LLM clients."
+              description="The gateway reported no clients."
+              onRetry={() => void refreshHealth()}
             />
           )}
         </div>
@@ -438,10 +484,14 @@ export default function ConnectionsWorkspace() {
           leftKey={selectedSlug}
           left={
             <ConnectionsRail
-              clients={visibleClients}
+              leading={leading}
+              undetected={undetected}
+              undetectedOpen={undetectedOpen}
+              onToggleUndetected={toggleUndetected}
+              staged={staged}
               totalCount={clients.length}
               activeSlug={selectedSlug}
-              onSelect={setSelectedSlug}
+              onSelect={selectFromUser}
               healthOf={healthOf}
               hasLiveActivity={(slug) => (attributed.bySlug.get(slug)?.length ?? 0) > 0}
               desiredOf={(c) => (c.slug in staged ? staged[c.slug] : isConnected(c))}
@@ -455,6 +505,7 @@ export default function ConnectionsWorkspace() {
             <div className="flex-1 min-h-0 overflow-hidden">
               <ClientDetailPane
                 client={selectedClient}
+                pending={selectedClient ? pendingOf(selectedClient, staged) : null}
                 health={selectedSlug ? healthOf(selectedSlug) : { attention: false, reasons: [] }}
                 wiringRows={
                   wiringRows === null
@@ -499,12 +550,12 @@ export default function ConnectionsWorkspace() {
       <DangerZoneStrip onOpen={() => useUIStore.getState().setResetDialogOpen(true)} />
 
       {changes.length > 0 && (
-        <div className="flex-shrink-0 border-t border-border-subtle bg-surface px-6 py-3">
-          <div className="flex items-center justify-between">
-            <span className="text-xs text-text-secondary">
-              {changes.length} pending change{changes.length === 1 ? '' : 's'}
-            </span>
-            <div className="flex items-center gap-2">
+        <div role="status" className="flex-shrink-0 border-t border-border-subtle bg-surface px-6 py-3">
+          <div className="flex flex-wrap items-center justify-between gap-x-4 gap-y-2">
+            <p className="min-w-0 flex-1 text-xs text-text-secondary">
+              {pendingBar}
+            </p>
+            <div className="ml-auto flex items-center gap-2">
               <button
                 onClick={() => setStaged({})}
                 className="px-3 py-1.5 text-xs rounded-lg text-text-secondary hover:bg-surface-highlight/50"
@@ -540,25 +591,65 @@ export default function ConnectionsWorkspace() {
 }
 
 /**
- * The quiet entry point for the machine-wide reset: a collapsed one-line
- * strip, never a header affordance — the most destructive verb in the
+ * The quiet entry point for the machine-wide reset. It stays at the bottom
+ * of the page, never in header chrome: the most destructive verb in the
  * product must be sought out, not stumbled into from ever-present chrome.
  */
 function DangerZoneStrip({ onOpen }: { onOpen: () => void }) {
   return (
-    <div className="flex-shrink-0 border-t border-border-subtle bg-surface px-6 py-2">
-      <div className="flex items-center justify-between">
+    <section
+      aria-label="Danger zone"
+      className="flex-shrink-0 mx-4 mb-2 mt-1 rounded-md border border-status-error/40 bg-surface px-3 py-1.5"
+    >
+      <div className="flex flex-wrap items-center gap-x-3 gap-y-1">
+        <span className="text-2xs font-medium text-status-error">Danger zone</span>
         <span className="text-2xs text-text-muted">
-          Danger zone: remove everything gridctl placed on this machine
+          Remove everything gridctl placed on this machine.
         </span>
-        <button
-          type="button"
-          onClick={onOpen}
-          className="rounded-md px-2.5 py-1 text-2xs font-medium border border-status-error/30 text-status-error/90 hover:bg-status-error/10 hover:text-status-error transition-colors"
-        >
+        <Button variant="outline-danger" size="sm" className="ml-auto" onClick={onOpen}>
           Reset gridctl…
-        </button>
+        </Button>
       </div>
+    </section>
+  );
+}
+
+function StatusKeyButton() {
+  const [open, setOpen] = useState(false);
+  const triggerRef = useRef<HTMLButtonElement>(null);
+  return (
+    <div className="relative">
+      <button
+        ref={triggerRef}
+        type="button"
+        onClick={() => setOpen((value) => !value)}
+        aria-haspopup="dialog"
+        aria-expanded={open}
+        className="h-7 px-2.5 text-2xs font-medium rounded-md border border-border/50 text-text-secondary hover:text-text-primary hover:bg-surface-highlight/50 focus-visible:-outline-offset-2"
+      >
+        Status key
+      </button>
+      <Popover
+        open={open}
+        onClose={() => setOpen(false)}
+        triggerRef={triggerRef}
+        aria-label="Status key"
+        className="absolute right-0 top-full mt-1 w-80 max-h-80 overflow-y-auto p-3"
+      >
+        {STATUS_GLOSSARY.map((group) => (
+          <div key={group.heading} className="mb-3 last:mb-0">
+            <p className="mb-1 text-3xs uppercase tracking-wider text-text-muted">{group.heading}</p>
+            <dl className="space-y-1">
+              {group.entries.map((entry) => (
+                <div key={entry.term} className="text-2xs leading-snug">
+                  <dt className="inline font-medium text-text-primary">{entry.term}</dt>
+                  <dd className="inline text-text-secondary"> {entry.definition}</dd>
+                </div>
+              ))}
+            </dl>
+          </div>
+        ))}
+      </Popover>
     </div>
   );
 }
