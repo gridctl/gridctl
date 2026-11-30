@@ -26,6 +26,18 @@ function arraysEqual(a: string[], b: string[]): boolean {
   return true;
 }
 
+function deniedClientsMessage(names: string[]): string {
+  const listed =
+    names.length === 1
+      ? names[0]
+      : names.length === 2
+        ? `${names[0]} and ${names[1]}`
+        : `${names.slice(0, -1).join(', ')}, and ${names[names.length - 1]}`;
+  return names.length === 1
+    ? `${listed} was not added and is now denied`
+    : `${listed} were not added and are now denied`;
+}
+
 /**
  * Derive the server set a client currently reaches, used as the editor's saved
  * baseline. An unscoped client (no clients block, default-allow, or an empty
@@ -44,6 +56,12 @@ export function baselineServers(
   return canonical(scope.servers);
 }
 
+/** A linked client to add with full access after the edited client's write. */
+export interface KeepAccessClient {
+  slug: string;
+  name: string;
+}
+
 export interface UseClientScopeEditor {
   selected: Set<string>;
   toggle: (server: string) => void;
@@ -59,7 +77,12 @@ export interface UseClientScopeEditor {
   /** True when no clients: block exists yet, so saving creates one and flips
    *  unlisted clients to the default (deny) policy (a stack-wide consequence). */
   createsBlock: boolean;
-  save: () => Promise<void>;
+  /** Writes the edited client, then each keepAccessFor client in name order
+   *  with an empty servers axis (full access). With no argument, or an empty
+   *  list, only the edited client is written. An auth rejection or a
+   *  cancellation during a keep write stops the rest and names every client
+   *  that was not added. */
+  save: (opts?: { keepAccessFor?: KeepAccessClient[] }) => Promise<void>;
   reset: () => void;
 
   // ---- Tool axis (per-server All/Custom intent over the granted servers) ----
@@ -90,9 +113,13 @@ export interface UseClientScopeEditor {
  * tracks the draft set of servers a client may reach, dirty state against the
  * client's current effective scope, and the save-and-reload flow (mirroring
  * useToolsEditor's structured-error handling). Saving writes a server-level
- * profile (servers allow-list, tools unrestricted) to the stack `clients:`
- * block via updateClientScope, then refreshes the client list so the Stack view
- * reflects the new scope.
+ * profile (servers allow-list; the tool axis is included only when that draft
+ * is dirty) to the stack `clients:` block via updateClientScope, then refreshes
+ * the client list so the Stack view reflects the new scope. An optional
+ * keep-access list is written after the edited client, one empty profile at a
+ * time, and the client list is refreshed once after those writes. An auth
+ * rejection or a cancellation stops the remaining writes after naming the
+ * clients left denied, and does not refresh.
  */
 export function useClientScopeEditor(
   client: ClientStatus | null,
@@ -240,8 +267,11 @@ export function useClientScopeEditor(
     setToolsTouched(true);
   };
 
-  const save = async () => {
+  const save = async (opts?: { keepAccessFor?: KeepAccessClient[] }) => {
     if (!client || selection.length === 0 || emptyCustomGrant || toolAxisBlocked) return;
+    // Name order so the banner and the writes agree. Sequential, not parallel:
+    // overlapping PUTs against the same stack file can return 409.
+    const keep = [...(opts?.keepAccessFor ?? [])].sort((a, b) => a.name.localeCompare(b.name));
     setIsSaving(true);
     setConflict(null);
     try {
@@ -251,43 +281,111 @@ export function useClientScopeEditor(
       // intent replaces it ([] = all tools of the granted servers).
       const update: ClientScopeUpdate = { servers: canonical(selection) };
       if (toolsDirty) update.tools = flatTools;
-      const resp = await updateClientScope(client.slug, update);
-      // The refresh below carries the new baseline; let it reseed cleanly.
-      touchedRef.current = false;
-      showToast('success', `Access saved for ${client.name}`);
-      if (resp.reloaded === false) {
-        showToast('warning', 'Stack updated. Run "gridctl reload" or restart with --watch to apply.');
-      }
-      // Refresh clients (carries the recomputed effectiveScope) and gateway
-      // status so the Stack view and editor reflect the new scope.
+
+      let reloadFailed: string | null = null;
+      const refresh = async () => {
+        try {
+          const [clients, status] = await Promise.all([fetchClients(), fetchStatus()]);
+          useStackStore.getState().setClients(clients);
+          useStackStore.getState().setGatewayStatus(status);
+        } catch {
+          /* ignore refresh failures; polling will catch up */
+        }
+      };
+
       try {
-        const [clients, status] = await Promise.all([fetchClients(), fetchStatus()]);
-        useStackStore.getState().setClients(clients);
-        useStackStore.getState().setGatewayStatus(status);
-      } catch {
-        /* ignore refresh failures; polling will catch up */
+        const resp = await updateClientScope(client.slug, update);
+        // The refresh below carries the new baseline; let it reseed cleanly.
+        touchedRef.current = false;
+        showToast('success', `Access saved for ${client.name}`);
+        if (resp.reloaded === false) {
+          showToast('warning', 'Stack updated. Run "gridctl reload" or restart with --watch to apply.');
+        }
+      } catch (err) {
+        if (err instanceof AuthError) throw err;
+        // reload_failed means the file was written. With clients to keep,
+        // continue those writes and report the reload failure once at the end.
+        // With none, this is the historical path: one toast, no refresh.
+        if (err instanceof ClientScopeError && err.code === 'reload_failed' && keep.length > 0) {
+          touchedRef.current = false;
+          reloadFailed = err.message;
+        } else if (err instanceof ClientScopeError) {
+          if (err.code === 'stack_modified') {
+            setConflict(err.hint || err.message);
+            return;
+          }
+          if (err.code === 'reload_failed') {
+            showToast('error', `Access saved for ${client.name}, but reload failed: ${err.message}.`);
+            return;
+          }
+          if (!isCancellation(err)) {
+            const described = describeError(err, 'Save');
+            showToast('error', described.text, { detail: described.fullDetail });
+          }
+          return;
+        } else {
+          if (!isCancellation(err)) {
+            const described = describeError(err, 'Save');
+            showToast('error', described.text, { detail: described.fullDetail });
+          }
+          return;
+        }
       }
-    } catch (err) {
-      if (err instanceof AuthError) throw err;
-      if (err instanceof ClientScopeError) {
-        if (err.code === 'stack_modified') {
-          setConflict(err.hint || err.message);
-          return;
-        }
-        if (err.code === 'reload_failed') {
-          showToast('error', `Access saved for ${client.name}, but reload failed: ${err.message}.`);
-          return;
-        }
-        if (!isCancellation(err)) {
-          const described = describeError(err, 'Save');
-          showToast('error', described.text, { detail: described.fullDetail });
-        }
+
+      if (keep.length === 0) {
+        await refresh();
         return;
       }
-      if (!isCancellation(err)) {
-        const described = describeError(err, 'Save');
-        showToast('error', described.text, { detail: described.fullDetail });
+
+      const failed: string[] = [];
+      let kept = 0;
+      // The edited client's write has already created the clients block, so a
+      // keep write that stops the loop leaves this client and every later one
+      // denied. Name them before propagating AuthError or returning on
+      // cancellation. Refresh waits until every keep write has been attempted;
+      // the next poll catches up after an interrupted sequence.
+      const reportKeepOutcome = (denied: string[]) => {
+        if (kept > 0) {
+          showToast(
+            'success',
+            kept === 1 ? '1 client kept access' : `${kept} clients kept access`,
+          );
+        }
+        if (denied.length > 0) {
+          showToast('error', deniedClientsMessage(denied));
+        }
+        if (reloadFailed) {
+          showToast('error', `Access saved for ${client.name}, but reload failed: ${reloadFailed}.`);
+        }
+      };
+      for (let i = 0; i < keep.length; i++) {
+        const other = keep[i];
+        try {
+          const resp = await updateClientScope(other.slug, { servers: [] });
+          kept++;
+          if (resp.reloaded === false) {
+            showToast('warning', 'Stack updated. Run "gridctl reload" or restart with --watch to apply.');
+          }
+        } catch (err) {
+          if (err instanceof AuthError || isCancellation(err)) {
+            reportKeepOutcome([...failed, ...keep.slice(i).map((item) => item.name)]);
+            if (err instanceof AuthError) throw err;
+            return;
+          }
+          if (err instanceof ClientScopeError && err.code === 'reload_failed') {
+            // The profile was written; the reload did not apply. Keep going.
+            kept++;
+            if (!reloadFailed) reloadFailed = err.message;
+            continue;
+          }
+          failed.push(other.name);
+        }
       }
+
+      reportKeepOutcome(failed);
+      // One refresh after every write, including a reload_failed that still
+      // landed in the file.
+      await refresh();
     } finally {
       setIsSaving(false);
     }

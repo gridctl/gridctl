@@ -1715,3 +1715,74 @@ describe('ToolsWorkspace — long lists keep the focused row', () => {
     expect(screen.getByRole('option', { name: /^t000, / })).toHaveAttribute('aria-posinset', '1');
   });
 });
+
+function linkedPair() {
+  return [
+    {
+      name: 'Cursor',
+      slug: 'cursor',
+      detected: true,
+      linked: true,
+      transport: 'native HTTP',
+    },
+    {
+      name: 'Windsurf',
+      slug: 'windsurf',
+      detected: true,
+      linked: true,
+      transport: 'native HTTP',
+    },
+  ];
+}
+
+function DeepLinkProbe() {
+  const navigate = useNavigate();
+  return (
+    <button type="button" onClick={() => navigate('/tools?client=windsurf')}>
+      Deep link again
+    </button>
+  );
+}
+
+describe('ToolsWorkspace — client access entry', () => {
+  it('opens the header control on the first linked client after a deep link', async () => {
+    useStackStore.setState({ clients: linkedPair() });
+    renderAt('/tools?client=windsurf');
+    expect(await screen.findByRole('heading', { name: 'Windsurf' })).toBeInTheDocument();
+
+    fireEvent.click(screen.getByRole('button', { name: 'Close' }));
+    fireEvent.click(screen.getByRole('button', { name: 'Open per-client access editor' }));
+    expect(screen.getByRole('heading', { name: 'Cursor' })).toBeInTheDocument();
+    expect(screen.queryByRole('heading', { name: 'Windsurf' })).not.toBeInTheDocument();
+  });
+
+  it('reopens the header control on the first linked client after a pick', () => {
+    useStackStore.setState({ clients: linkedPair() });
+    renderAt('/tools');
+    fireEvent.click(screen.getByRole('button', { name: 'Open per-client access editor' }));
+    expect(screen.getByRole('heading', { name: 'Cursor' })).toBeInTheDocument();
+
+    fireEvent.click(screen.getByRole('button', { name: /Windsurf/ }));
+    expect(screen.getByRole('heading', { name: 'Windsurf' })).toBeInTheDocument();
+    fireEvent.click(screen.getByRole('button', { name: 'Close' }));
+    fireEvent.click(screen.getByRole('button', { name: 'Open per-client access editor' }));
+    expect(screen.getByRole('heading', { name: 'Cursor' })).toBeInTheDocument();
+  });
+
+  it('opens a repeated deep link on that client after another client was picked', async () => {
+    useStackStore.setState({ clients: linkedPair() });
+    render(
+      <MemoryRouter initialEntries={['/tools?client=windsurf']}>
+        <ToolsWorkspace />
+        <DeepLinkProbe />
+      </MemoryRouter>,
+    );
+    expect(await screen.findByRole('heading', { name: 'Windsurf' })).toBeInTheDocument();
+    fireEvent.click(screen.getByRole('button', { name: /Cursor/ }));
+    expect(screen.getByRole('heading', { name: 'Cursor' })).toBeInTheDocument();
+    fireEvent.click(screen.getByRole('button', { name: 'Close' }));
+
+    fireEvent.click(screen.getByRole('button', { name: 'Deep link again' }));
+    expect(await screen.findByRole('heading', { name: 'Windsurf' })).toBeInTheDocument();
+  });
+});

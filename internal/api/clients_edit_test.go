@@ -173,6 +173,31 @@ func TestPatchClientScope_PatchedStackPassesValidation(t *testing.T) {
 	assert.NoError(t, config.Validate(stack))
 }
 
+// An empty servers axis on a new profile is how the access editor keeps
+// another client's full access when the first save creates the clients block.
+// Empty means unrestricted on that axis; the profile must still be present.
+func TestPatchClientScope_EmptyNewProfilePassesValidation(t *testing.T) {
+	src := `version: "1"
+name: example
+network:
+  name: example-net
+mcp-servers:
+  - name: github
+    url: https://api.github.com/mcp
+    transport: http
+`
+	out, err := patchClientScope([]byte(src), "cursor", sp(), nil)
+	require.NoError(t, err)
+
+	stack := parseClients(t, out)
+	require.NotNil(t, stack.Clients)
+	prof, ok := stack.Clients.Profiles["cursor"]
+	require.True(t, ok, "cursor profile should be present")
+	assert.Empty(t, prof.Servers)
+	assert.Empty(t, prof.Tools)
+	assert.NoError(t, config.Validate(stack))
+}
+
 // newClientScopeHarness writes a stack with a clients block and returns a
 // Server wired to it (no gateway, so scope validation is skipped).
 func newClientScopeHarness(t *testing.T) (string, *Server) {
