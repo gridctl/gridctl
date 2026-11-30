@@ -196,6 +196,8 @@ applies (`gridctl skill update` refuses to overwrite a drifted skill unless
 - `POST /api/skills/sources/{name}/skills/{skill}/reset` backs up and
   force-restores a single skill to its upstream content.
 
+The Library shows that explanation on the skill card, on Modified in the inspector, and on the editor's Local edits chip: a sync will skip the skill unless you overwrite.
+
 A local-directory source uses the same skip text and does not advance hashes. `--force` backs that file up as `SKILL.md.pre-local`. See [Local directories and client imports](#local-directories-and-client-imports).
 
 Skill content is never changed by any of this beyond the explicit overwrite a
