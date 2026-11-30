@@ -1551,8 +1551,12 @@ describe('ToolsWorkspace — long lists', () => {
   }
 
   beforeEach(() => {
+    // virtual-core reads the scroll rect from client size as of 3.19; older
+    // versions read offset size, which it still uses to measure rows.
     vi.spyOn(HTMLElement.prototype, 'offsetHeight', 'get').mockReturnValue(480);
     vi.spyOn(HTMLElement.prototype, 'offsetWidth', 'get').mockReturnValue(640);
+    vi.spyOn(HTMLElement.prototype, 'clientHeight', 'get').mockReturnValue(480);
+    vi.spyOn(HTMLElement.prototype, 'clientWidth', 'get').mockReturnValue(640);
   });
   afterEach(() => {
     vi.restoreAllMocks();
@@ -1639,6 +1643,8 @@ describe('ToolsWorkspace — long lists keep the focused row', () => {
   beforeEach(() => {
     vi.spyOn(HTMLElement.prototype, 'offsetHeight', 'get').mockReturnValue(480);
     vi.spyOn(HTMLElement.prototype, 'offsetWidth', 'get').mockReturnValue(640);
+    vi.spyOn(HTMLElement.prototype, 'clientHeight', 'get').mockReturnValue(480);
+    vi.spyOn(HTMLElement.prototype, 'clientWidth', 'get').mockReturnValue(640);
   });
   afterEach(() => {
     vi.restoreAllMocks();
