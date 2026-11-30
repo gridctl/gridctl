@@ -76,12 +76,6 @@ const RESERVED_MARKERS = [
   '<!-- Managed by gridctl.',
 ];
 
-/**
- * Render-time deep-link seeding: run the seed exactly once per distinct
- * non-null initial value, during render, so the first paint already
- * reflects the deep link. Extracted into a hook because hand-copying the
- * adjust block between views has broken this file before.
- */
 function SyncAllButton({
   dirty,
   syncing,
@@ -111,6 +105,12 @@ function SyncAllButton({
   );
 }
 
+/**
+ * Render-time deep-link seeding: run the seed exactly once per distinct
+ * non-null initial value, during render, so the first paint already
+ * reflects the deep link. Extracted into a hook because hand-copying the
+ * adjust block between views has broken this file before.
+ */
 function useDriftSeed(initial: string | null | undefined, seed: (slug: string) => void) {
   const [seeded, setSeeded] = useState<string | null>(null);
   const value = initial ?? null;
