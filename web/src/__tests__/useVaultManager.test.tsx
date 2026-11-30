@@ -45,7 +45,7 @@ function unlocked(variables: Variable[] = [plain, secret]) {
 beforeEach(() => {
   vi.clearAllMocks();
   unlocked();
-  vi.mocked(api.getVariable).mockResolvedValue({ value: 'plain-value' });
+  vi.mocked(api.getVariable).mockResolvedValue({ ...plain, value: 'plain-value' });
   useVaultStore.setState({
     variables: null,
     sets: null,
@@ -111,7 +111,7 @@ describe('useVaultManager plaintext cache', () => {
     });
     expect(onPlaintextLoaded).not.toHaveBeenCalled();
 
-    vi.mocked(api.getVariable).mockResolvedValueOnce({ value: 'recovered' });
+    vi.mocked(api.getVariable).mockResolvedValueOnce({ ...plain, value: 'recovered' });
     await act(async () => {
       await result.current.refresh();
     });
@@ -246,7 +246,7 @@ describe('useVaultManager bulk actions', () => {
     expect(api.deleteVariable).toHaveBeenCalledTimes(5);
     expect(outcome?.succeeded).toEqual(['a', 'b', 'd', 'e']);
     expect(outcome?.failed.map((item) => item.key)).toEqual(['c']);
-    expect(api.fetchVariables.mock.calls.length).toBeGreaterThan(1);
+    expect(vi.mocked(api.fetchVariables).mock.calls.length).toBeGreaterThan(1);
 
     vi.mocked(api.deleteVariable).mockReset();
     calls = 0;

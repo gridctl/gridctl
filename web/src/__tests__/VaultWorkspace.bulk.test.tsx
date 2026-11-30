@@ -434,7 +434,7 @@ describe('VaultWorkspace sort and export', () => {
   });
 
   it('exports checked keys, or the shown rows in display order, without values', async () => {
-    vi.mocked(api.getVariable).mockResolvedValue({ value: 'must-not-export' });
+    vi.mocked(api.getVariable).mockResolvedValue({ ...variable({ key: 'NEW' }), value: 'must-not-export' });
     renderAt();
     fireEvent.click(await screen.findByRole('button', { name: 'Sort by changed' }));
     fireEvent.click(screen.getByRole('button', { name: 'Export' }));
@@ -486,7 +486,10 @@ describe('VaultWorkspace injected move and lock', () => {
     seed([injected, plain], [{ name: 'prod', count: 1 }, { name: 'dev', count: 1 }, { name: 'staging', count: 0 }]);
     vi.mocked(api.fetchVariableUsage).mockResolvedValue(usage);
     useVaultStore.setState({ usage, usageLoaded: true });
-    vi.mocked(api.getVariable).mockResolvedValue({ value: 'visible-value' });
+    vi.mocked(api.getVariable).mockResolvedValue({
+      ...variable({ key: 'INJECTED', is_secret: false }),
+      value: 'visible-value',
+    });
   });
 
   async function moveSelected(value: string) {
