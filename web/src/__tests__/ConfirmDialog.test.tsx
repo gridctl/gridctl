@@ -134,6 +134,18 @@ describe('ConfirmDialog', () => {
     expect(container.firstChild).toBeNull();
   });
 
+  it('renders cancel and a non-danger confirm as flat shared buttons', () => {
+    render(<Harness variant="default" />);
+    const cancel = screen.getByRole('button', { name: 'Cancel' });
+    const confirm = screen.getByRole('button', { name: 'Delete "my-skill"' });
+    expect(cancel).toHaveAttribute('type', 'button');
+    expect(confirm).toHaveAttribute('type', 'button');
+    expect(cancel).toHaveClass('px-3', 'py-1.5', 'text-xs', 'bg-surface-elevated');
+    expect(cancel.className).not.toMatch(/translate-y/);
+    expect(confirm).toHaveClass('bg-primary', 'text-background', 'hover:bg-primary-light');
+    expect(confirm.className).not.toMatch(/bg-gradient|translate-y/);
+  });
+
   it('fills the danger confirm with the flat danger token', () => {
     render(<Harness />);
     const confirm = screen.getByRole('button', { name: 'Delete "my-skill"' });

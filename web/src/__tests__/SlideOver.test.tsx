@@ -53,8 +53,25 @@ describe('SlideOver', () => {
         <p>body</p>
       </SlideOver>,
     );
-    fireEvent.click(screen.getByLabelText('Close access editor'));
+    fireEvent.click(screen.getByRole('button', { name: 'Close' }));
     expect(onClose).toHaveBeenCalledOnce();
+  });
+
+  it('names the close button Close unless a caller passes closeLabel', () => {
+    const { rerender } = render(
+      <SlideOver isOpen onClose={() => {}} title="Access editor">
+        <p>body</p>
+      </SlideOver>,
+    );
+    expect(screen.getByRole('button', { name: 'Close' })).toBeInTheDocument();
+    expect(screen.queryByRole('button', { name: 'Close access editor' })).not.toBeInTheDocument();
+
+    rerender(
+      <SlideOver isOpen onClose={() => {}} title="Access editor" closeLabel="Close access editor">
+        <p>body</p>
+      </SlideOver>,
+    );
+    expect(screen.getByRole('button', { name: 'Close access editor' })).toBeInTheDocument();
   });
 
   it('keeps Escape from reaching the shell on window', () => {

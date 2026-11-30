@@ -2,6 +2,7 @@ import { useId, useRef, type ReactNode } from 'react';
 import { X } from 'lucide-react';
 import { cn } from '../../lib/cn';
 import { useEscapeLayer } from '../../hooks/useEscapeLayer';
+import { IconButton } from './IconButton';
 
 interface SlideOverProps {
   isOpen: boolean;
@@ -34,7 +35,7 @@ export function SlideOver({
   children,
   widthClass,
   describedById,
-  closeLabel = 'Close access editor',
+  closeLabel = 'Close',
 }: SlideOverProps) {
   const titleId = useId();
   const rootRef = useRef<HTMLDivElement>(null);
@@ -62,13 +63,13 @@ export function SlideOver({
         <h2 id={titleId} className="text-sm font-medium text-text-primary">
           {title}
         </h2>
-        <button
+        <IconButton
+          icon={X}
           onClick={onClose}
-          aria-label={closeLabel}
-          className="p-1.5 rounded-lg hover:bg-surface-highlight transition-colors"
-        >
-          <X size={14} className="text-text-muted" />
-        </button>
+          ariaLabel={closeLabel}
+          size="sm"
+          variant="ghost"
+        />
       </div>
       <div className="flex-1 overflow-y-auto scrollbar-dark min-h-0">{children}</div>
     </div>

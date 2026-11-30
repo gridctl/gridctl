@@ -1,8 +1,10 @@
 import { useState, useId, type ReactNode } from 'react';
-import { X, Maximize2, Minimize2, ExternalLink, AppWindow } from 'lucide-react';
+import { X, Maximize2, Minimize2 } from 'lucide-react';
 import { cn } from '../../lib/cn';
 import { useFocusTrap } from '../../hooks/useFocusTrap';
 import { useEscapeLayer } from '../../hooks/useEscapeLayer';
+import { IconButton } from './IconButton';
+import { PopoutButton } from './PopoutButton';
 
 type ModalSize = 'default' | 'wide' | 'full' | 'fullscreen';
 
@@ -109,57 +111,29 @@ export function Modal({
           <h2 id={titleId} className="text-sm font-medium text-text-primary">{title}</h2>
           <div className="flex items-center gap-1">
             {canExpand && (
-              <button
-                type="button"
+              <IconButton
+                icon={expanded ? Minimize2 : Maximize2}
                 onClick={() => setExpanded(!expanded)}
-                title={expanded ? 'Compact view' : 'Expanded view'}
-                aria-label={expanded ? 'Compact view' : 'Expanded view'}
-                className="p-1.5 rounded-lg hover:bg-surface-highlight transition-all duration-200 group"
-              >
-                {expanded ? (
-                  <Minimize2 size={14} className="text-text-muted group-hover:text-primary transition-colors" />
-                ) : (
-                  <Maximize2 size={14} className="text-text-muted group-hover:text-primary transition-colors" />
-                )}
-              </button>
+                tooltip={expanded ? 'Compact view' : 'Expanded view'}
+                size="sm"
+                variant="ghost"
+              />
             )}
             {onPopout && (
-              <button
-                type="button"
+              <PopoutButton
                 onClick={onPopout}
+                tooltip="Open in new window"
+                detached={popoutDetached}
                 disabled={popoutDetached ? false : popoutDisabled}
-                title={popoutDetached ? 'Detached. Click to focus' : 'Open in new window'}
-                aria-label={popoutDetached ? 'Detached. Click to focus' : 'Open in new window'}
-                className={cn(
-                  'p-1.5 rounded-lg transition-all duration-200 group',
-                  'hover:bg-primary/10 hover:shadow-[0_0_12px_--alpha(var(--color-primary)/15%)]',
-                  'disabled:opacity-40 disabled:cursor-not-allowed disabled:pointer-events-none',
-                )}
-              >
-                {popoutDetached ? (
-                  <AppWindow
-                    size={14}
-                    className="text-text-muted transition-colors group-hover:text-primary"
-                  />
-                ) : (
-                  <ExternalLink
-                    size={14}
-                    className={cn(
-                      'text-text-muted transition-all duration-200',
-                      'group-hover:text-primary group-hover:scale-110 group-hover:-translate-y-px group-hover:translate-x-px',
-                    )}
-                  />
-                )}
-              </button>
+              />
             )}
-            <button
-              type="button"
+            <IconButton
+              icon={X}
               onClick={onClose}
-              aria-label="Close"
-              className="p-1.5 rounded-lg hover:bg-surface-highlight transition-colors"
-            >
-              <X size={14} className="text-text-muted" />
-            </button>
+              ariaLabel="Close"
+              size="sm"
+              variant="ghost"
+            />
           </div>
         </div>
 
