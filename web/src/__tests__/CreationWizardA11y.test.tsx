@@ -82,6 +82,10 @@ describe('CreationWizard type picker', () => {
     expect(card).not.toHaveAttribute('title');
     expect(card).not.toHaveAttribute('aria-pressed');
     expect(card).toHaveTextContent('Requires an active stack. Create a Stack first.');
+    expect(card).toHaveAccessibleDescription('Requires an active stack. Create a Stack first.');
+    fireEvent.click(card);
+    card.focus();
+    fireEvent.keyDown(card, { key: 'Enter' });
     fireEvent.click(card);
     expect(useWizardStore.getState().currentStep).toBe('type');
   });

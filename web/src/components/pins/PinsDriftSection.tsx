@@ -13,6 +13,7 @@ import {
   RefreshCw,
 } from 'lucide-react';
 import { cn } from '../../lib/cn';
+import { Tooltip } from '../ui/Tooltip';
 import { usePinsStore } from '../../stores/usePinsStore';
 import { useStackStore } from '../../stores/useStackStore';
 import { TOOL_NAME_DELIMITER } from '../../lib/constants';
@@ -256,21 +257,16 @@ export function DriftSection({ serverName }: { serverName: string }) {
           onEvidence={setEvidence}
           reasonRequired={false}
         />
+        <Tooltip content={diff === null ? 'Review the changes below before approving' : null}>
         <button
           id={APPROVE_BUTTON_ID}
           onClick={handleApproveClick}
-          // Disabled only pre-diff (no blind approval); the in-flight state
-          // is guarded in the handler instead, because the confirm dialog
-          // restores focus here on close and a disabled button cannot take
-          // it, stranding keyboard users at the document root.
-          disabled={diff === null}
+          // Unavailable only pre-diff (no blind approval). aria-disabled, not
+          // native disabled: the confirm dialog restores focus here on close,
+          // and a disabled button cannot take it.
+          aria-disabled={diff === null || undefined}
           aria-busy={isApproving}
           aria-keyshortcuts={APPROVE_ARIA_KEYSHORTCUTS}
-          title={
-            diff === null
-              ? 'Review the changes below before approving'
-              : 'Re-pin the live definitions shown below'
-          }
           className={cn(
             'flex items-center gap-1.5 px-2.5 py-1 rounded-md text-xs font-medium transition-all duration-200',
             isApproving || diff === null
@@ -290,6 +286,7 @@ export function DriftSection({ serverName }: { serverName: string }) {
             </>
           )}
         </button>
+        </Tooltip>
         <span aria-hidden="true" title="Ctrl or Cmd + Enter approves">
           <ShortcutKeys keys={PINS_APPROVE_KEYS} />
         </span>

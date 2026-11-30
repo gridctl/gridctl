@@ -1,8 +1,9 @@
 import { describe, it, expect, beforeEach, afterEach, vi } from 'vitest';
-import { render, screen, fireEvent, waitFor, within } from '@testing-library/react';
+import { useEffect } from 'react';
+import { act, render, screen, fireEvent, waitFor, within } from '@testing-library/react';
 import '@testing-library/jest-dom';
 import { MemoryRouter, useLocation } from 'react-router';
-import { CommandRegistryProvider } from '../hooks/useCommandRegistry';
+import { CommandRegistryProvider, useCommandRegistry } from '../hooks/useCommandRegistry';
 import { PinsWorkspace } from '../components/workspaces/PinsWorkspace';
 import { usePinsStore } from '../stores/usePinsStore';
 import { useUIStore } from '../stores/useUIStore';
@@ -10,6 +11,8 @@ import * as api from '../lib/api';
 import { HTTPError, type ServerPins, type SkillPin, type SkillPinsDiff } from '../lib/api';
 
 vi.mock('../components/ui/Toast', () => ({ showToast: vi.fn(), copyWithToast: vi.fn() }));
+
+import { showToast } from '../components/ui/Toast';
 
 function serverPins(status: ServerPins['status']): ServerPins {
   return {
@@ -57,12 +60,28 @@ function lastLocation(): string {
   return screen.getByTestId('location').textContent ?? '';
 }
 
+let registryProbe: ReturnType<typeof useCommandRegistry> | null = null;
+function RegistryProbe() {
+  const registry = useCommandRegistry();
+  useEffect(() => {
+    registryProbe = registry;
+  });
+  return null;
+}
+
+function pressEnter(el: HTMLElement) {
+  el.focus();
+  fireEvent.keyDown(el, { key: 'Enter' });
+  if (el instanceof HTMLButtonElement && !el.disabled) fireEvent.click(el);
+}
+
 function renderWorkspace(initialEntry = '/pins') {
   return render(
     <MemoryRouter initialEntries={[initialEntry]}>
       <CommandRegistryProvider>
         <PinsWorkspace />
         <LocationProbe />
+        <RegistryProbe />
       </CommandRegistryProvider>
     </MemoryRouter>,
   );
@@ -152,12 +171,16 @@ describe('PinsWorkspace skills kind', () => {
     renderWorkspace('/pins?kind=skill&skill=incident-triage');
 
     const approveBtn = await screen.findByRole('button', { name: 'Approve' });
-    expect(approveBtn).toBeDisabled();
+    expect(approveBtn).toHaveAttribute('aria-disabled', 'true');
+    expect(approveBtn).not.toHaveAttribute('title');
+    expect(approveBtn).toHaveAccessibleDescription(
+      'Approving over unresolved advisory findings requires a reason',
+    );
 
     fireEvent.change(screen.getByLabelText('Approval reason'), {
       target: { value: 'training material' },
     });
-    expect(approveBtn).toBeEnabled();
+    expect(approveBtn).not.toHaveAttribute('aria-disabled');
     fireEvent.click(approveBtn);
     const dialog = screen.getByRole('alertdialog', {
       name: 'Approve content update for incident-triage',
@@ -212,6 +235,39 @@ describe('PinsWorkspace skills kind', () => {
       expect(approve).toHaveBeenCalledWith('incident-triage', 'reviewed-composite', 'training material');
     });
     expect(approve).toHaveBeenCalledTimes(1);
+  });
+
+  it('does not approve a missing reason from the palette or Enter', async () => {
+    vi.spyOn(api, 'fetchSkillPinDiff').mockResolvedValue({
+      ...triageDiff,
+      findings: [
+        {
+          code: 'P001',
+          severity: 'warn',
+          confidence: 'high',
+          field: 'body',
+          message: 'hidden-instruction phrasing',
+        },
+      ],
+    });
+    const approve = vi.spyOn(api, 'approveSkillPin').mockResolvedValue(undefined);
+    renderWorkspace('/pins?kind=skill&skill=incident-triage');
+    const approveBtn = await screen.findByRole('button', { name: 'Approve' });
+    await waitFor(() => expect(registryProbe?.commands.some((c) => c.id === 'pins:approve')).toBe(true));
+
+    pressEnter(approveBtn);
+    expect(approve).not.toHaveBeenCalled();
+
+    const command = registryProbe!.commands.find((c) => c.id === 'pins:approve');
+    act(() => {
+      command!.onSelect();
+    });
+    expect(showToast).toHaveBeenCalledWith(
+      'warning',
+      'Approving over unresolved advisory findings requires a reason',
+    );
+    expect(showToast).not.toHaveBeenCalledWith('warning', 'Not ready yet; the panel is still loading');
+    expect(approve).not.toHaveBeenCalled();
   });
 
   it('confirms a diff of 50 or more changed lines', async () => {

@@ -34,6 +34,7 @@ import {
   fetchGlobalContext,
   fetchGlobalContextDiff,
   saveContextFragment,
+  syncGlobalContext,
 } from '../lib/api';
 import * as toastMod from '../components/ui/Toast';
 
@@ -206,6 +207,20 @@ describe('ContextWorkspace fragments mode', () => {
       'warning',
       'Save or revert your changes before switching fragments',
     );
+  });
+
+  it('does not sync all while a fragment is dirty', async () => {
+    renderFragments({ url: '/library?kind=context&fragment=00-default' });
+    const editor = await screen.findByLabelText('Fragment 00-default');
+    fireEvent.change(editor, { target: { value: '# Dirty\n' } });
+    const sync = screen.getByRole('button', { name: 'Sync all' });
+    expect(sync).toHaveAttribute('aria-disabled', 'true');
+    expect(sync).not.toHaveAttribute('title');
+    expect(sync).toHaveAccessibleDescription('Save before syncing');
+    fireEvent.click(sync);
+    fireEvent.keyDown(sync, { key: 'Enter' });
+    fireEvent.click(sync);
+    expect(syncGlobalContext).not.toHaveBeenCalled();
   });
 
   it('shows fragment metadata and Pins link in the inspector Details tab', async () => {

@@ -63,7 +63,11 @@ describe('Fleet button', () => {
     const fleet = screen.getByRole('button', { name: 'Open fleet tool actions' });
     expect(fleet).not.toHaveAttribute('disabled');
     expect(fleet).toHaveAttribute('aria-disabled', 'true');
-    expect(fleet).toHaveAttribute('title', 'No servers in the stack');
+    expect(fleet).not.toHaveAttribute('title');
+    expect(fleet).toHaveAccessibleDescription('No servers in the stack');
+    fireEvent.click(fleet);
+    fleet.focus();
+    fireEvent.keyDown(fleet, { key: 'Enter' });
     fireEvent.click(fleet);
     expect(screen.queryByRole('dialog', { name: /fleet/i })).not.toBeInTheDocument();
   });
@@ -76,6 +80,7 @@ describe('Fleet button', () => {
     const fleet = screen.getByRole('button', { name: 'Open fleet tool actions' });
     expect(fleet).toHaveAttribute('aria-disabled', 'false');
     expect(fleet).not.toHaveAttribute('title');
+    expect(fleet).not.toHaveAccessibleDescription();
     fireEvent.click(fleet);
     expect(screen.getByRole('dialog', { name: /fleet/i })).toBeInTheDocument();
   });

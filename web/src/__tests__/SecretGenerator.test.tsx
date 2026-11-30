@@ -60,7 +60,14 @@ describe('SecretGenerator', () => {
     fireEvent.click(screen.getByRole('button', { name: 'a-z' }));
     fireEvent.click(screen.getByRole('button', { name: '0-9' }));
     // Only symbols remain — its chip is now locked.
-    expect(screen.getByRole('button', { name: '!@#' })).toBeDisabled();
+    const locked = screen.getByRole('button', { name: '!@#' });
+    expect(locked).toHaveAttribute('aria-disabled', 'true');
+    expect(locked).not.toHaveAttribute('title');
+    expect(locked).toHaveAccessibleDescription('At least one class is required');
+    fireEvent.click(locked);
+    fireEvent.keyDown(locked, { key: 'Enter' });
+    fireEvent.click(locked);
+    expect(locked).toHaveAttribute('aria-pressed', 'true');
   });
 
   it('fills the value and reveals it on Generate', () => {

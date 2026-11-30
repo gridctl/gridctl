@@ -288,7 +288,12 @@ describe('ConnectionsWorkspace', () => {
   it('disables the toggle for undetected clients', () => {
     renderWorkspace();
     expandUndetected();
-    expect(screen.getByRole('switch', { name: 'Link Zed' })).toBeDisabled();
+    const undetected = screen.getByRole('switch', { name: 'Link Zed' });
+    expect(undetected).toHaveAttribute('aria-disabled', 'true');
+    expect(undetected).not.toHaveAttribute('title');
+    expect(undetected).toHaveAccessibleDescription(/Client not detected on this machine/);
+    fireEvent.click(undetected);
+    expect(undetected).not.toBeChecked();
     expect(screen.getByRole('switch', { name: 'Link Grok Build' })).toBeEnabled();
   });
 
@@ -764,8 +769,10 @@ describe('ConnectionsWorkspace — pending, undetected, and vocabulary', () => {
     expect(group).not.toBeNull();
     const reason = within(group!).getByText(/did not find these clients on this machine/);
     const toggle = within(group!).getByRole('switch', { name: 'Link Zed' });
-    expect(toggle).toBeDisabled();
-    expect(toggle).toHaveAttribute('aria-describedby', reason.id);
+    expect(toggle).toHaveAttribute('aria-disabled', 'true');
+    expect(toggle).not.toHaveAttribute('title');
+    expect(toggle.getAttribute('aria-describedby') ?? '').toContain(reason.id);
+    expect(toggle).toHaveAccessibleDescription(/Client not detected on this machine/);
     expect(within(group!).getByText('Not detected')).toBeInTheDocument();
     expect(within(group!).getAllByRole('button', { name: /^Inspect / })).toHaveLength(1);
   });
@@ -781,7 +788,12 @@ describe('ConnectionsWorkspace — pending, undetected, and vocabulary', () => {
     const heading = screen.getByRole('button', { name: 'Not detected on this machine (2)' });
     expect(heading).toHaveAttribute('aria-expanded', 'true');
     expect(heading).toHaveAttribute('aria-controls');
-    expect(screen.getByRole('switch', { name: 'Link Zed' })).toBeDisabled();
+    const undetected = screen.getByRole('switch', { name: 'Link Zed' });
+    expect(undetected).toHaveAttribute('aria-disabled', 'true');
+    expect(undetected).not.toHaveAttribute('title');
+    expect(undetected).toHaveAccessibleDescription(/Client not detected on this machine/);
+    fireEvent.click(undetected);
+    expect(undetected).not.toBeChecked();
     expect(screen.getByText('Select a client to inspect it')).toBeInTheDocument();
   });
 

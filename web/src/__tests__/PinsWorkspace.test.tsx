@@ -584,6 +584,30 @@ describe('PinsWorkspace', () => {
     expect(command?.shortcut).toEqual(['Mod', 'Enter']);
   });
 
+  it('does not approve drift before the diff loads, from the palette or Enter', async () => {
+    vi.spyOn(api, 'fetchPinsDiff').mockReturnValue(new Promise(() => {}));
+    const approve = vi.spyOn(api, 'approveServerPins').mockResolvedValue(undefined);
+    renderWorkspace();
+    const approveButton = await screen.findByRole('button', { name: /^approve/i });
+    expect(approveButton).toHaveAttribute('aria-disabled', 'true');
+    expect(approveButton).not.toHaveAttribute('title');
+    expect(approveButton).toHaveAccessibleDescription('Review the changes below before approving');
+
+    approveButton.focus();
+    fireEvent.keyDown(approveButton, { key: 'Enter' });
+    fireEvent.click(approveButton);
+    expect(approve).not.toHaveBeenCalled();
+
+    await waitFor(() => expect(registryProbe?.commands.some((c) => c.id === 'pins:approve')).toBe(true));
+    const command = registryProbe!.commands.find((c) => c.id === 'pins:approve');
+    act(() => {
+      command!.onSelect();
+    });
+    expect(showToast).toHaveBeenCalledWith('warning', 'Review the changes below before approving');
+    expect(showToast).not.toHaveBeenCalledWith('warning', 'Not ready yet; the panel is still loading');
+    expect(approve).not.toHaveBeenCalled();
+  });
+
   it('moves focus with the selection after a rail row is clicked', async () => {
     renderWorkspace();
     await screen.findByText('poisoned_tool');

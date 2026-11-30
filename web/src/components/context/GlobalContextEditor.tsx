@@ -18,6 +18,7 @@ import {
 } from 'lucide-react';
 import { cn } from '../../lib/cn';
 import { Button } from '../ui/Button';
+import { Tooltip } from '../ui/Tooltip';
 import { Modal } from '../ui/Modal';
 import { FailureBanner } from '../ui/EmptyState';
 import { ConfirmDialog } from '../ui/ConfirmDialog';
@@ -81,6 +82,35 @@ const RESERVED_MARKERS = [
  * reflects the deep link. Extracted into a hook because hand-copying the
  * adjust block between views has broken this file before.
  */
+function SyncAllButton({
+  dirty,
+  syncing,
+  onSync,
+}: {
+  dirty: boolean;
+  syncing: boolean;
+  onSync: () => void;
+}) {
+  return (
+    <Tooltip content={dirty ? 'Save before syncing' : null}>
+      <button
+        type="button"
+        onClick={() => {
+          if (syncing || dirty) return;
+          onSync();
+        }}
+        disabled={syncing && !dirty}
+        aria-disabled={dirty ? true : undefined}
+        title={dirty ? undefined : 'Sync every available client'}
+        className="inline-flex items-center gap-1.5 px-3 py-2 text-xs font-medium text-status-running border border-status-running/25 hover:bg-status-running/10 rounded-lg transition-colors disabled:opacity-50 aria-disabled:opacity-50"
+      >
+        <CloudUpload size={12} aria-hidden="true" className={syncing ? 'animate-pulse' : undefined} />
+        {syncing ? 'Syncing…' : 'Sync all'}
+      </button>
+    </Tooltip>
+  );
+}
+
 function useDriftSeed(initial: string | null | undefined, seed: (slug: string) => void) {
   const [seeded, setSeeded] = useState<string | null>(null);
   const value = initial ?? null;
@@ -574,15 +604,7 @@ export function EditorView({
               <FileDown size={12} aria-hidden="true" />
               Import
             </button>
-            <button
-              onClick={() => void handleSyncAll()}
-              disabled={syncing || dirty}
-              title={dirty ? 'Save before syncing' : 'Sync every available client'}
-              className="inline-flex items-center gap-1.5 px-3 py-2 text-xs font-medium text-status-running border border-status-running/25 hover:bg-status-running/10 rounded-lg transition-colors disabled:opacity-50"
-            >
-              <CloudUpload size={12} aria-hidden="true" className={syncing ? 'animate-pulse' : undefined} />
-              {syncing ? 'Syncing…' : 'Sync all'}
-            </button>
+            <SyncAllButton dirty={dirty} syncing={syncing} onSync={() => void handleSyncAll()} />
             <button
               onClick={() => void handleSave()}
               disabled={!dirty || saving || !!markerIssue}
@@ -1741,15 +1763,7 @@ export function FragmentsView({
             >
               {showPreview ? <Eye size={14} /> : <EyeOff size={14} />}
             </button>
-            <button
-              onClick={() => void handleSyncAll()}
-              disabled={syncing || dirty}
-              title={dirty ? 'Save before syncing' : 'Sync every available client'}
-              className="inline-flex items-center gap-1.5 px-3 py-2 text-xs font-medium text-status-running border border-status-running/25 hover:bg-status-running/10 rounded-lg transition-colors disabled:opacity-50"
-            >
-              <CloudUpload size={12} aria-hidden="true" className={syncing ? 'animate-pulse' : undefined} />
-              {syncing ? 'Syncing…' : 'Sync all'}
-            </button>
+            <SyncAllButton dirty={dirty} syncing={syncing} onSync={() => void handleSyncAll()} />
             <button
               type="button"
               onClick={() => setRevertOpen(true)}

@@ -22,6 +22,7 @@ import { cn } from '../../lib/cn';
 import { useFocusTrap } from '../../hooks/useFocusTrap';
 import { useEscapeLayer } from '../../hooks/useEscapeLayer';
 import { Button } from '../ui/Button';
+import { Tooltip } from '../ui/Tooltip';
 import { ConfirmDialog } from '../ui/ConfirmDialog';
 import { isWizardDirty, useWizardStore, type WizardStep } from '../../stores/useWizardStore';
 import { useStackStore } from '../../stores/useStackStore';
@@ -910,8 +911,8 @@ function TypePicker({
           const showCount = typeof count === 'number' && count > 0;
           const isGated = STACK_GATED_TYPES.includes(rt.type) && !hasActiveStack;
           return (
+            <Tooltip key={rt.type} content={isGated ? 'Requires an active stack. Create a Stack first.' : null}>
             <button
-              key={rt.type}
               type="button"
               onClick={() => !isGated && onSelect(rt.type)}
               aria-disabled={isGated ? 'true' : undefined}
@@ -969,6 +970,7 @@ function TypePicker({
                 </div>
               )}
             </button>
+            </Tooltip>
           );
         })}
       </div>

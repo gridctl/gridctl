@@ -1,5 +1,6 @@
 import type { MouseEvent } from 'react';
 import { cn } from '../../lib/cn';
+import { Tooltip } from './Tooltip';
 
 interface SwitchProps {
   checked: boolean;
@@ -7,7 +8,11 @@ interface SwitchProps {
   /** Accessible name. Rendered as aria-label, not as visible text. */
   label: string;
   disabled?: boolean;
-  title?: string;
+  /**
+   * Why a disabled switch cannot be used. Keeps the control focusable and
+   * shows the reason on hover and focus. Ignored unless `disabled` is set.
+   */
+  disabledReason?: string;
   /** Id of visible text that explains a disabled switch. */
   describedBy?: string;
   size?: 'sm' | 'md';
@@ -21,22 +26,23 @@ export function Switch({
   onChange,
   label,
   disabled,
-  title,
+  disabledReason,
   describedBy,
   size = 'md',
   className,
   onClick,
 }: SwitchProps) {
   const compact = size === 'sm';
-  return (
+  const explain = Boolean(disabled && disabledReason);
+  const button = (
     <button
       type="button"
       role="switch"
       aria-checked={checked}
       aria-label={label}
       aria-describedby={describedBy}
-      disabled={disabled}
-      title={title}
+      disabled={disabled && !explain}
+      aria-disabled={explain ? true : undefined}
       onClick={(event) => {
         onClick?.(event);
         if (event.defaultPrevented || disabled) return;
@@ -45,6 +51,7 @@ export function Switch({
       className={cn(
         'relative inline-flex flex-shrink-0 items-center rounded-full border transition-colors',
         'disabled:opacity-40 disabled:cursor-not-allowed',
+        'aria-disabled:opacity-40 aria-disabled:cursor-not-allowed',
         compact ? 'h-4 w-7' : 'h-5 w-9',
         checked
           ? 'bg-primary/30 border-primary/50'
@@ -65,4 +72,6 @@ export function Switch({
       />
     </button>
   );
+  if (!explain) return button;
+  return <Tooltip content={disabledReason}>{button}</Tooltip>;
 }

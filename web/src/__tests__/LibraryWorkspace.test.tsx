@@ -866,7 +866,8 @@ describe('LibraryWorkspace', () => {
 
         // Present (usage is available) but nameless of any number, and disabled.
         const kpi = await screen.findByRole('button', { name: 'Never used' });
-        expect(kpi).toBeDisabled();
+        expect(kpi).toHaveAttribute('aria-disabled', 'true');
+        expect(kpi).not.toHaveAttribute('title');
         expect(screen.queryByRole('button', { name: /never used \(\d+\)/i })).not.toBeInTheDocument();
       });
 
@@ -874,13 +875,15 @@ describe('LibraryWorkspace', () => {
         seedColdUsage();
         renderAt('/library');
         const kpi = await screen.findByRole('button', { name: 'Never used' });
-        expect(kpi.getAttribute('title') ?? '').toMatch(/tracking started/i);
+        expect(kpi).toHaveAccessibleDescription(/tracking started/i);
+        fireEvent.click(kpi);
+        expect(kpi).not.toHaveAttribute('aria-pressed', 'true');
       });
 
       it('treats a null observedSince as cold rather than as epoch zero', async () => {
         seedColdUsage(null);
         renderAt('/library');
-        expect(await screen.findByRole('button', { name: 'Never used' })).toBeDisabled();
+        expect(await screen.findByRole('button', { name: 'Never used' })).toHaveAttribute('aria-disabled', 'true');
       });
 
       it('leaves a stale ?usage=unused inert instead of selecting the whole catalog', async () => {
@@ -1032,8 +1035,13 @@ describe('LibraryWorkspace', () => {
       renderAt('/library?window=30d');
 
       const kpi = await screen.findByRole('button', { name: 'Stale' });
-      expect(kpi).toBeDisabled();
-      expect(kpi.getAttribute('title') ?? '').toMatch(/less than 30 days/i);
+      expect(kpi).toHaveAttribute('aria-disabled', 'true');
+      expect(kpi).not.toHaveAttribute('title');
+      expect(kpi).toHaveAccessibleDescription(/less than 30 days/i);
+      fireEvent.click(kpi);
+      fireEvent.keyDown(kpi, { key: 'Enter' });
+      fireEvent.click(kpi);
+      expect(kpi).not.toHaveAttribute('aria-pressed', 'true');
     });
 
     it('leaves ?usage=stale inert when the window exceeds the tracking period', async () => {
@@ -1057,7 +1065,7 @@ describe('LibraryWorkspace', () => {
         skills: {},
       });
       renderAt('/library');
-      expect(await screen.findByRole('button', { name: 'Stale' })).toBeDisabled();
+      expect(await screen.findByRole('button', { name: 'Stale' })).toHaveAttribute('aria-disabled', 'true');
     });
   });
 
