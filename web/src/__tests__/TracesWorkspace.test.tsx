@@ -21,7 +21,7 @@ vi.mock('../hooks/useWindowManager', () => ({
 }));
 
 vi.mock('../lib/clipboard', () => ({
-  copyTextToClipboard: vi.fn().mockResolvedValue(undefined),
+  copyTextToClipboard: vi.fn().mockResolvedValue(true),
 }));
 
 const summary: TraceSummary = {

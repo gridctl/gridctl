@@ -136,15 +136,12 @@ subscribeModalPresence(() => {
   }
 });
 
-/** Copy text to the clipboard and toast the outcome. */
+/** Copy text to the clipboard and toast the outcome. A non-true result is a failed copy. */
 // eslint-disable-next-line react-refresh/only-export-components -- imperative toast API lives with its container by design; HMR falls back to a full reload for this module
 export async function copyWithToast(text: string, label: string): Promise<void> {
-  try {
-    await copyTextToClipboard(text);
-    showToast('success', `${label} copied`);
-  } catch {
-    showToast('error', 'Copy failed');
-  }
+  const copied = await copyTextToClipboard(text);
+  if (copied) showToast('success', `${label} copied`);
+  else showToast('error', 'Copy failed');
 }
 
 const SECRET_COPY_DURATION_MS = 30_000;
@@ -156,35 +153,35 @@ const SECRET_COPY_DURATION_MS = 30_000;
 // leaves it so the action can be tried again.
 // eslint-disable-next-line react-refresh/only-export-components -- imperative toast API lives with its container by design; HMR falls back to a full reload for this module
 export async function copySecretWithToast(text: string): Promise<void> {
-  try {
-    await copyTextToClipboard(text);
-    const canClear = typeof navigator.clipboard?.writeText === 'function';
-    if (!canClear) {
-      showToast('success', 'Secret copied');
-      return;
-    }
-    // The handler runs after showToast returns, so it dismisses the id this
-    // call showed, including when a repeat copy reused an existing toast.
-    let toastId = '';
-    toastId = showToast('success', 'Secret copied', {
-      duration: SECRET_COPY_DURATION_MS,
-      persistent: false,
-      action: {
-        label: 'Clear clipboard',
-        onClick: () => {
-          void clearClipboard().then(
-            () => {
-              dismissToast(toastId);
-              showToast('success', 'Clipboard cleared');
-            },
-            () => showToast('error', 'Could not clear the clipboard'),
-          );
-        },
-      },
-    });
-  } catch {
+  const copied = await copyTextToClipboard(text);
+  if (!copied) {
     showToast('error', 'Copy failed');
+    return;
   }
+  const canClear = typeof navigator.clipboard?.writeText === 'function';
+  if (!canClear) {
+    showToast('success', 'Secret copied');
+    return;
+  }
+  // The handler runs after showToast returns, so it dismisses the id this
+  // call showed, including when a repeat copy reused an existing toast.
+  let toastId = '';
+  toastId = showToast('success', 'Secret copied', {
+    duration: SECRET_COPY_DURATION_MS,
+    persistent: false,
+    action: {
+      label: 'Clear clipboard',
+      onClick: () => {
+        void clearClipboard().then(
+          () => {
+            dismissToast(toastId);
+            showToast('success', 'Clipboard cleared');
+          },
+          () => showToast('error', 'Could not clear the clipboard'),
+        );
+      },
+    },
+  });
 }
 
 // eslint-disable-next-line react-refresh/only-export-components -- imperative toast API lives with its container by design; HMR falls back to a full reload for this module

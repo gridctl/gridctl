@@ -9,7 +9,7 @@ import { useUIStore } from '../stores/useUIStore';
 import type { ToolRow } from '../hooks/useToolsEditor';
 import type { PolicyToolStatus } from '../lib/api';
 
-vi.mock('../lib/clipboard', () => ({ copyTextToClipboard: vi.fn().mockResolvedValue(undefined) }));
+vi.mock('../lib/clipboard', () => ({ copyTextToClipboard: vi.fn().mockResolvedValue(true) }));
 import { copyTextToClipboard } from '../lib/clipboard';
 
 const READ_ONLY: ToolRow = { name: 'get_page', annotations: { readOnlyHint: true } } as ToolRow;

@@ -22,50 +22,56 @@ describe('copyTextToClipboard', () => {
     Object.assign(navigator, { clipboard: { writeText } });
     const execCommand = vi.fn(() => true);
     setExecCommand(execCommand);
-    await expect(copyTextToClipboard('value')).resolves.toBeUndefined();
+    await expect(copyTextToClipboard('value')).resolves.toBe(true);
     expect(writeText).toHaveBeenCalledWith('value');
     expect(execCommand).not.toHaveBeenCalled();
   });
 
-  it('resolves when the legacy copy command succeeds', async () => {
+  it('resolves true when the legacy copy command succeeds', async () => {
     rejectAsyncClipboard();
     let copied = '';
     setExecCommand((command) => {
       copied = document.querySelector('textarea')?.value ?? '';
       return command === 'copy';
     });
-    await expect(copyTextToClipboard('legacy value')).resolves.toBeUndefined();
+    await expect(copyTextToClipboard('legacy value')).resolves.toBe(true);
     expect(copied).toBe('legacy value');
     expect(document.querySelector('textarea')).toBeNull();
   });
 
-  it('rejects when the legacy copy command returns false', async () => {
+  it('resolves false when the legacy copy command returns false', async () => {
     rejectAsyncClipboard();
     setExecCommand(() => false);
-    await expect(copyTextToClipboard('value')).rejects.toThrow();
+    await expect(copyTextToClipboard('value')).resolves.toBe(false);
     expect(document.querySelector('textarea')).toBeNull();
   });
 
-  it('rejects when the legacy copy command throws', async () => {
+  it('resolves false when the legacy copy command throws', async () => {
     rejectAsyncClipboard();
     setExecCommand(() => {
       throw new Error('blocked');
     });
-    await expect(copyTextToClipboard('value')).rejects.toThrow('blocked');
+    await expect(copyTextToClipboard('value')).resolves.toBe(false);
     expect(document.querySelector('textarea')).toBeNull();
   });
 
-  it('rejects when the legacy copy command is missing', async () => {
+  it('resolves false when the legacy copy command is missing', async () => {
     rejectAsyncClipboard();
     setExecCommand(undefined);
-    await expect(copyTextToClipboard('value')).rejects.toThrow();
+    await expect(copyTextToClipboard('value')).resolves.toBe(false);
     expect(document.querySelector('textarea')).toBeNull();
   });
 
   it('falls back when the async clipboard API is absent', async () => {
     Object.assign(navigator, { clipboard: undefined });
     setExecCommand(() => true);
-    await expect(copyTextToClipboard('value')).resolves.toBeUndefined();
+    await expect(copyTextToClipboard('value')).resolves.toBe(true);
+  });
+
+  it('resolves false when both paths are unavailable and never rejects', async () => {
+    Object.assign(navigator, { clipboard: undefined });
+    setExecCommand(undefined);
+    await expect(copyTextToClipboard('value')).resolves.toBe(false);
   });
 });
 
