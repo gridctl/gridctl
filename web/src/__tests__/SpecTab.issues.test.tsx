@@ -114,14 +114,15 @@ describe('SpecTab issues list', () => {
     render(<SpecTab />);
     await screen.findByText('line 6');
 
-    fireEvent.click(screen.getByRole('button', { name: /line 2/ }));
+    const issues = screen.getByRole('region', { name: /Issues/ });
+    fireEvent.click(within(issues).getByRole('button', { name: /line 2/ }));
     expect(scroll).toHaveBeenCalledTimes(1);
     expect(scroll.mock.contexts[0]).toBe(yamlRow(2));
     expect(scroll.mock.calls[0][0]).toMatchObject({ block: 'center', behavior: 'smooth' });
     expect(yamlRow(2)).toHaveAttribute('aria-current', 'true');
-    expect(screen.getByRole('button', { name: /line 2/ })).toHaveAttribute('aria-current', 'true');
+    expect(within(issues).getByRole('button', { name: /line 2/ })).toHaveAttribute('aria-current', 'true');
 
-    fireEvent.click(screen.getByRole('button', { name: /line 6/ }));
+    fireEvent.click(within(issues).getByRole('button', { name: /line 6/ }));
     expect(scroll.mock.contexts[1]).toBe(yamlRow(6));
     expect(yamlRow(6)).toHaveAttribute('aria-current', 'true');
     expect(yamlRow(2)).not.toHaveAttribute('aria-current');
@@ -134,7 +135,7 @@ describe('SpecTab issues list', () => {
     window.matchMedia = vi.fn(() => ({ matches: true }) as MediaQueryList);
     try {
       render(<SpecTab />);
-      fireEvent.click(screen.getByRole('button', { name: /line 2/ }));
+      fireEvent.click(within(screen.getByRole('region', { name: /Issues/ })).getByRole('button', { name: /line 2/ }));
       expect(scroll.mock.calls[0][0]).toMatchObject({ behavior: 'auto' });
     } finally {
       window.matchMedia = original;
@@ -166,9 +167,13 @@ describe('SpecTab gutter', () => {
     expect(yamlRow(1).querySelector('.rounded-full')).toBeNull();
     expect(yamlRow(3).querySelector('td:last-child')?.childElementCount).toBe(0);
 
-    const marker = within(yamlRow(2)).getByRole('img', { name: '2 issues on line 2: 1 error, 1 warning' });
-    expect(marker).toHaveAttribute('title', 'error: unknown field "x" (line 2)\nwarning: w on 2');
-    expect(within(yamlRow(6)).getByRole('img', { name: '1 issue on line 6: 1 error' })).toBeInTheDocument();
+    const marker = within(yamlRow(2)).getByRole('button', { name: '2 issues on line 2: 1 error, 1 warning' });
+    expect(marker).not.toHaveAttribute('title');
+    fireEvent.focus(marker);
+    const tip = screen.getByRole('tooltip');
+    expect(tip).toHaveTextContent('unknown field "x" (line 2)');
+    expect(tip).toHaveTextContent('w on 2');
+    expect(within(yamlRow(6)).getByRole('button', { name: '1 issue on line 6: 1 error' })).toBeInTheDocument();
   });
 });
 
@@ -224,7 +229,7 @@ describe('SpecTab refresh failures', () => {
     );
     expect(useSpecStore.getState().specError).toBeNull();
     expect(screen.getByRole('heading', { name: 'Issues (3)' })).toBeInTheDocument();
-    expect(screen.getByText('m1')).toBeInTheDocument();
+    expect(within(screen.getByRole('region', { name: /Issues/ })).getByText('m1')).toBeInTheDocument();
   });
 
   it('releases the load guard after a failure so the next poll runs', async () => {
