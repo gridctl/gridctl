@@ -90,12 +90,8 @@ export function ToolCallResult({
     : `/traces?q=${encodeURIComponent(toolName)}&server=${encodeURIComponent(serverName)}`;
 
   const handleCopy = async () => {
-    try {
-      await copyTextToClipboard(copyText(envelope.result));
-      setCopied('copied');
-    } catch {
-      setCopied('failed');
-    }
+    const copied = await copyTextToClipboard(copyText(envelope.result));
+    setCopied(copied ? 'copied' : 'failed');
     if (copiedTimer.current) clearTimeout(copiedTimer.current);
     copiedTimer.current = setTimeout(() => setCopied(null), 1500);
   };

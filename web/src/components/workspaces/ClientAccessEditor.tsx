@@ -1,5 +1,5 @@
 import { useCallback, useEffect, useMemo, useState } from 'react';
-import { Link } from 'react-router';
+import { Link, useNavigate } from 'react-router';
 import { AlertCircle, Check, Loader2, RefreshCw, Save, ShieldCheck, Users } from 'lucide-react';
 import { cn } from '../../lib/cn';
 import { useStackStore } from '../../stores/useStackStore';
@@ -7,6 +7,7 @@ import { useClientScopeEditor } from '../../hooks/useClientScopeEditor';
 import { useBeforeUnloadGuard } from '../../hooks/useBeforeUnloadGuard';
 import { fetchClients, fetchStatus } from '../../lib/api';
 import { Modal } from '../ui/Modal';
+import { Button } from '../ui/Button';
 import { ConfirmDialog } from '../ui/ConfirmDialog';
 import { ServerToolScopeGroup, type ScopeTool } from '../stack/ServerToolScopeGroup';
 import { TOOL_NAME_DELIMITER } from '../../lib/constants';
@@ -571,15 +572,18 @@ function NotLinkedPane({ slug, name }: { slug: string; name: string }) {
 }
 
 function EmptyClients() {
+  const navigate = useNavigate();
   return (
     <div className="h-full flex items-center justify-center px-6 py-12">
       <div className="max-w-xs text-center space-y-3">
         <div className="mx-auto w-12 h-12 rounded-2xl bg-primary/10 border border-primary/20 flex items-center justify-center">
           <Users size={22} className="text-primary" />
         </div>
+        <Button variant="primary" size="sm" onClick={() => navigate('/connections?spotlight=unlinked')}>
+          Open Connections
+        </Button>
         <p className="text-xs text-text-muted leading-relaxed">
-          No linked clients yet. Run <span className="font-mono text-text-secondary">gridctl link</span>{' '}
-          to connect a client, then set its access here.
+          Run <span className="font-mono text-text-secondary">gridctl link</span> to connect a client, then set its access here.
         </p>
       </div>
     </div>

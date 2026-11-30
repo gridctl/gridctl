@@ -1,27 +1,29 @@
 // Copies text via the async clipboard API, falling back to the legacy
 // textarea + execCommand path in contexts where the API is unavailable
-// (non-secure origins, detached windows on some platforms). Rejects when
-// neither path copied anything, so callers can report the failure.
-export async function copyTextToClipboard(text: string): Promise<void> {
+// (non-secure origins, detached windows on some platforms). Returns true
+// when a path copied the text, false otherwise. Never throws.
+export async function copyTextToClipboard(text: string): Promise<boolean> {
   try {
-    await navigator.clipboard.writeText(text);
-    return;
+    const clipboard = navigator.clipboard;
+    if (clipboard && typeof clipboard.writeText === 'function') {
+      await clipboard.writeText(text);
+      return true;
+    }
   } catch {
     // Fall through to the legacy path.
   }
-  if (typeof document.execCommand !== 'function') {
-    throw new Error('Clipboard is unavailable');
-  }
-  const textArea = document.createElement('textarea');
-  textArea.value = text;
-  document.body.appendChild(textArea);
+  let textArea: HTMLTextAreaElement | null = null;
   try {
+    if (typeof document.execCommand !== 'function') return false;
+    textArea = document.createElement('textarea');
+    textArea.value = text;
+    document.body.appendChild(textArea);
     textArea.select();
-    if (!document.execCommand('copy')) {
-      throw new Error('Copy command was refused');
-    }
+    return document.execCommand('copy') === true;
+  } catch {
+    return false;
   } finally {
-    textArea.remove();
+    textArea?.remove();
   }
 }
 

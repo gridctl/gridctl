@@ -6,6 +6,7 @@ import { StatePill } from '../ui/StatePill';
 import { ProjectedModelChip } from '../registry/ModelChip';
 import { PackChip } from '../registry/PackChip';
 import { showToast } from '../ui/Toast';
+import { copyTextToClipboard } from '../../lib/clipboard';
 import { useGuardedNavigate } from '../../hooks/useGuardedNavigate';
 import {
   ClientLinkError,
@@ -18,12 +19,19 @@ import {
 import { AGENT_TARGET_SLUGS, agentClientName } from '../registry/agents/agentModel';
 import type { AgentProjectionStatus, ClientStatus, SessionEntry, WiringRow } from '../../types';
 import { ClientBrandIcon, ClientBadgeList } from './ConnectionsRail';
-import { sessionIdentity, unsyncConsequence, unsyncDriftWarning, type ClientHealth } from './connectionsModel';
+import {
+  sessionIdentity,
+  unsyncConsequence,
+  unsyncDriftWarning,
+  type ClientHealth,
+  type PendingAction,
+} from './connectionsModel';
 import { SyncPreviewDialog } from './SyncPreviewDialog';
 import { escapeNonPrintable } from '../../lib/nonPrintable';
 
 interface ClientDetailPaneProps {
   client: ClientStatus | null;
+  pending?: PendingAction | null;
   health: ClientHealth;
   /** null while wiring status has not loaded (or its fetch failed) — the
    *  section must say so rather than claiming "no entries recorded". */
@@ -51,6 +59,7 @@ interface ClientDetailPaneProps {
  */
 export function ClientDetailPane({
   client,
+  pending = null,
   health,
   wiringRows,
   contextClient,
@@ -129,13 +138,19 @@ export function ClientDetailPane({
           <span className="min-w-0 flex-1">
             <span className="flex items-center gap-2">
               <h2 className="font-semibold text-text-primary truncate tracking-tight">{client.name}</h2>
-              <ClientBadgeList client={client} />
+              <ClientBadgeList client={client} pending={pending} />
             </span>
             {client.configPath && (
               <button
                 onClick={() => {
-                  void navigator.clipboard?.writeText(client.configPath ?? '');
-                  showToast('success', 'Config path copied');
+                  const path = client.configPath ?? '';
+                  void copyTextToClipboard(path).then((copied) => {
+                    if (copied) {
+                      showToast('success', 'Config path copied');
+                      return;
+                    }
+                    showToast('error', `Could not copy the config path. Select it manually: ${path}`);
+                  });
                 }}
                 title="Copy config path"
                 className="mt-0.5 flex items-center gap-1 font-mono text-3xs text-text-muted hover:text-text-secondary transition-colors max-w-full"

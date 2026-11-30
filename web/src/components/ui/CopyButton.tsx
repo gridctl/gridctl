@@ -48,7 +48,7 @@ export function CopyButton({ value, label, children, className }: CopyButtonProp
   const handleClick = (e: MouseEvent<HTMLButtonElement>) => {
     e.stopPropagation();
     copyTextToClipboard(value).then(
-      () => show('copied'),
+      (copied) => show(copied ? 'copied' : 'failed'),
       () => show('failed'),
     );
   };

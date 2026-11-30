@@ -14,12 +14,9 @@ vi.mock('../components/ui/Toast', async () => {
   return {
     showToast,
     copyWithToast: async (text: string, label: string) => {
-      try {
-        await copyTextToClipboard(text);
-        showToast('success', `${label} copied`);
-      } catch {
-        showToast('error', 'Copy failed');
-      }
+      const copied = await copyTextToClipboard(text);
+      if (copied) showToast('success', `${label} copied`);
+      else showToast('error', 'Copy failed');
     },
   };
 });
