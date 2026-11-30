@@ -32,8 +32,23 @@ describe('planBulkAction — expose-all', () => {
       srv('gitlab', ['m', 'n']), // no whitelist → unchanged
     ];
     const plan = planBulkAction(servers, 'expose-all', '');
-    expect(plan.entries).toEqual([{ name: 'github', tools: [], hidden: [] }]);
+    expect(plan.entries).toEqual([{ name: 'github', tools: [], hidden: [], exposed: ['b'] }]);
     expect(plan.blocked).toEqual([]);
+  });
+
+  it('lists advertised tools that are not in the whitelist, sorted', () => {
+    const plan = planBulkAction([srv('github', ['c', 'a', 'b'], ['a'])], 'expose-all', '');
+    expect(plan.entries).toEqual([{ name: 'github', tools: [], hidden: [], exposed: ['b', 'c'] }]);
+  });
+
+  it('de-duplicates advertised tools that expose-all will newly expose', () => {
+    const plan = planBulkAction([srv('github', ['c', 'b', 'a', 'b'], ['a'])], 'expose-all', '');
+    expect(plan.entries).toEqual([{ name: 'github', tools: [], hidden: [], exposed: ['b', 'c'] }]);
+  });
+
+  it('keeps an entry with an empty exposed list when the whitelist already names every advertised tool', () => {
+    const plan = planBulkAction([srv('s', ['a', 'b'], ['b', 'a'])], 'expose-all', '');
+    expect(plan.entries).toEqual([{ name: 's', tools: [], hidden: [], exposed: [] }]);
   });
 });
 
@@ -45,7 +60,7 @@ describe('planBulkAction — hide-pattern', () => {
     const plan = planBulkAction(servers, 'hide-pattern', 'delete_*');
     expect(plan.matchedTools).toBe(2);
     expect(plan.entries).toEqual([
-      { name: 'github', tools: ['create_issue'], hidden: ['delete_issue', 'delete_repo'] },
+      { name: 'github', tools: ['create_issue'], hidden: ['delete_issue', 'delete_repo'], exposed: [] },
     ]);
     expect(plan.blocked).toEqual([]);
   });
@@ -55,7 +70,7 @@ describe('planBulkAction — hide-pattern', () => {
     const plan = planBulkAction(servers, 'hide-pattern', 'delete_*');
     // Only delete_x is exposed-and-matching; delete_y is already hidden.
     expect(plan.matchedTools).toBe(1);
-    expect(plan.entries).toEqual([{ name: 's', tools: ['a'], hidden: ['delete_x'] }]);
+    expect(plan.entries).toEqual([{ name: 's', tools: ['a'], hidden: ['delete_x'], exposed: [] }]);
   });
 
   it('skips servers with no match', () => {
@@ -71,6 +86,20 @@ describe('planBulkAction — hide-pattern', () => {
     const plan = planBulkAction(servers, 'hide-pattern', 'delete_*');
     expect(plan.entries).toEqual([]);
     expect(plan.blocked).toEqual(['s']);
+    expect(plan.matchedTools).toBe(0);
+  });
+
+  it('counts matches only on servers that get an entry when another server is blocked', () => {
+    const servers = [
+      srv('github', ['create_issue', 'delete_issue', 'delete_repo']),
+      srv('s', ['delete_a']),
+    ];
+    const plan = planBulkAction(servers, 'hide-pattern', 'delete_*');
+    expect(plan.entries).toEqual([
+      { name: 'github', tools: ['create_issue'], hidden: ['delete_issue', 'delete_repo'], exposed: [] },
+    ]);
+    expect(plan.blocked).toEqual(['s']);
+    expect(plan.matchedTools).toBe(2);
   });
 
   it('returns an empty plan for a blank pattern', () => {
@@ -103,7 +132,7 @@ describe('planBulkAction — disable-unused', () => {
       }),
     );
     expect(plan.entries).toEqual([
-      { name: 'github', tools: ['used_a'], hidden: ['never_c', 'stale_b'] },
+      { name: 'github', tools: ['used_a'], hidden: ['never_c', 'stale_b'], exposed: [] },
     ]);
     expect(plan.matchedTools).toBe(2);
     expect(plan.blocked).toEqual([]);
@@ -118,7 +147,7 @@ describe('planBulkAction — disable-unused', () => {
       '',
       ctx({ s: { used_a: { calls: 1, lastCalledAt: '2026-07-26T00:00:00Z' } } }),
     );
-    expect(plan.entries).toEqual([{ name: 's', tools: ['used_a'], hidden: ['stale_b'] }]);
+    expect(plan.entries).toEqual([{ name: 's', tools: ['used_a'], hidden: ['stale_b'], exposed: [] }]);
     expect(plan.matchedTools).toBe(1);
   });
 

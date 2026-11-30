@@ -37,13 +37,20 @@ export interface BulkPlanEntry {
   tools: string[];
   // Tool names this change removes from exposure (for the summary).
   hidden: string[];
+  // Advertised tools expose-all will newly expose (not in the current
+  // whitelist), sorted and de-duplicated. Empty for hide-pattern and
+  // disable-unused, and when the whitelist already names every advertised
+  // tool (the entry still clears the whitelist).
+  exposed: string[];
 }
 
 export interface BulkPlan {
   // Servers that actually change — the source of the batch payload. Servers
   // already in the target state are omitted so the batch stays minimal.
   entries: BulkPlanEntry[];
-  // Total tools the pattern would hide across all entries (the echoed count).
+  // Tools hidden on servers that get an entry (the echoed count). Blocked
+  // servers are omitted, so this equals the sum of hidden.length over entries.
+  // expose-all leaves it at 0.
   matchedTools: number;
   // Servers skipped because the action would hide every exposed tool. The
   // whitelist model can't express "expose nothing" ([] = expose all), so we
@@ -60,6 +67,7 @@ function sortedUnique(names: Iterable<string>): string[] {
 //
 // expose-all: clears the whitelist (persist []) on servers that currently
 // restrict tools; servers already exposing everything are unchanged.
+// `exposed` lists advertised tools that were not in the whitelist.
 //
 // hide-pattern: removes currently-exposed tools matching `pattern` from each
 // server, persisting the kept set as an explicit whitelist. A server whose
@@ -81,9 +89,11 @@ export function planBulkAction(
 
   if (action === 'expose-all') {
     for (const server of servers) {
-      const restricts = (server.toolWhitelist?.length ?? 0) > 0;
-      if (!restricts) continue; // already exposing all
-      entries.push({ name: server.name, tools: [], hidden: [] });
+      const whitelist = server.toolWhitelist ?? [];
+      if (whitelist.length === 0) continue; // already exposing all
+      const current = new Set(whitelist);
+      const exposed = sortedUnique(server.tools.filter((name) => !current.has(name)));
+      entries.push({ name: server.name, tools: [], hidden: [], exposed });
     }
     return { entries, matchedTools, blocked };
   }
@@ -108,7 +118,12 @@ export function planBulkAction(
       // number with entries.length ("Disables N tools across M servers"), so
       // including blocked servers would overstate what the apply will do.
       matchedTools += unused.length;
-      entries.push({ name: server.name, tools: sortedUnique(kept), hidden: sortedUnique(unused) });
+      entries.push({
+        name: server.name,
+        tools: sortedUnique(kept),
+        hidden: sortedUnique(unused),
+        exposed: [],
+      });
     }
     return { entries, matchedTools, blocked };
   }
@@ -119,20 +134,27 @@ export function planBulkAction(
   const re = globToRegExp(trimmed);
 
   for (const server of servers) {
-    const exposed = effectiveEnabledTools(server);
-    const hidden = [...exposed].filter((t) => re.test(t));
+    const enabled = effectiveEnabledTools(server);
+    const hidden = [...enabled].filter((t) => re.test(t));
     if (hidden.length === 0) continue; // nothing matches on this server
-    matchedTools += hidden.length;
 
-    const kept = [...exposed].filter((t) => !re.test(t));
+    const kept = [...enabled].filter((t) => !re.test(t));
     if (kept.length === 0) {
       // Hiding these would leave zero exposed tools, which [] can't express.
       blocked.push(server.name);
       continue;
     }
+    // Counted only for servers that get an entry, matching disable-unused,
+    // so the echoed count equals the tools listed in the confirm step.
+    matchedTools += hidden.length;
     // kept is necessarily a strict subset of advertised (we removed ≥1 exposed
     // tool), so it's always a concrete whitelist — never the expose-all [].
-    entries.push({ name: server.name, tools: sortedUnique(kept), hidden: sortedUnique(hidden) });
+    entries.push({
+      name: server.name,
+      tools: sortedUnique(kept),
+      hidden: sortedUnique(hidden),
+      exposed: [],
+    });
   }
 
   return { entries, matchedTools, blocked };
