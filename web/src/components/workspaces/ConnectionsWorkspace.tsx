@@ -34,6 +34,7 @@ import { ClientDetailPane } from '../connections/ClientDetailPane';
 import { ConnectionsRail } from '../connections/ConnectionsRail';
 import { ReviewDialog } from '../connections/ReviewDialog';
 import {
+  appliedChangesSummary,
   attributeSessions,
   clientHealth,
   isConnected,
@@ -319,6 +320,7 @@ export default function ConnectionsWorkspace() {
     const owner = lifetime.current;
     setApplying(true);
     const failed = new Set<string>();
+    const succeeded: { name: string; enable: boolean }[] = [];
     try {
       for (const { client, enable } of changes) {
         try {
@@ -327,6 +329,7 @@ export default function ConnectionsWorkspace() {
           } else {
             await unlinkClient(client.slug);
           }
+          succeeded.push({ name: client.name, enable });
         } catch (err) {
           if (!current()) return;
           if (isCancellation(err)) return;
@@ -335,8 +338,8 @@ export default function ConnectionsWorkspace() {
         }
         if (!current()) return;
       }
-      if (failed.size === 0) {
-        showToast('success', `Applied ${changes.length} connection change${changes.length === 1 ? '' : 's'}`);
+      if (succeeded.length > 0) {
+        showToast('success', appliedChangesSummary(succeeded));
       }
       // Failed changes stay staged so they remain visible for retry; applied
       // ones clear (the refresh below picks up their new server state).

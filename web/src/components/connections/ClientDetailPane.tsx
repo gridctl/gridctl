@@ -18,7 +18,9 @@ import {
 import { AGENT_TARGET_SLUGS, agentClientName } from '../registry/agents/agentModel';
 import type { AgentProjectionStatus, ClientStatus, SessionEntry, WiringRow } from '../../types';
 import { ClientBrandIcon, ClientBadgeList } from './ConnectionsRail';
-import { sessionIdentity, type ClientHealth } from './connectionsModel';
+import { sessionIdentity, unsyncConsequence, unsyncDriftWarning, type ClientHealth } from './connectionsModel';
+import { SyncPreviewDialog } from './SyncPreviewDialog';
+import { escapeNonPrintable } from '../../lib/nonPrintable';
 
 interface ClientDetailPaneProps {
   client: ClientStatus | null;
@@ -63,6 +65,15 @@ export function ClientDetailPane({
   const [busy, setBusy] = useState(false);
   const [confirmAdopt, setConfirmAdopt] = useState<WiringRow | null>(null);
   const [confirmOverwrite, setConfirmOverwrite] = useState<WiringRow | null>(null);
+  const [confirmUnsync, setConfirmUnsync] = useState(false);
+  const [previewSync, setPreviewSync] = useState(false);
+  const slug = client?.slug ?? '';
+  const [dialogSlug, setDialogSlug] = useState(slug);
+  if (dialogSlug !== slug) {
+    setDialogSlug(slug);
+    setConfirmUnsync(false);
+    setPreviewSync(false);
+  }
 
   const act = useCallback(
     async (fn: () => Promise<unknown>, okMessage: string) => {
@@ -314,12 +325,7 @@ export function ClientDetailPane({
                 <InlineAction
                   label={busy ? 'Syncing…' : 'Sync'}
                   disabled={busy}
-                  onClick={() =>
-                    void act(
-                      () => syncGlobalContext({ clients: [client.slug] }),
-                      `${client.name} context synced`,
-                    )
-                  }
+                  onClick={() => setPreviewSync(true)}
                 />
               )}
               {['in-sync', 'stale', 'drifted'].includes(contextClient.state) && (
@@ -327,12 +333,7 @@ export function ClientDetailPane({
                   label="Unsync"
                   subtle
                   disabled={busy}
-                  onClick={() =>
-                    void act(
-                      () => unsyncGlobalContext(client.slug),
-                      `${client.name} context unsynced`,
-                    )
-                  }
+                  onClick={() => setConfirmUnsync(true)}
                 />
               )}
             </span>
@@ -484,6 +485,50 @@ export function ClientDetailPane({
           <Cable size={9} /> Transport state, not declared links.
         </p>
       </Section>
+
+      {previewSync && (
+        <SyncPreviewDialog
+          slug={client.slug}
+          clientName={client.name}
+          onClose={() => setPreviewSync(false)}
+          onConfirm={() => {
+            setPreviewSync(false);
+            void act(
+              () => syncGlobalContext({ clients: [client.slug] }),
+              `${client.name} context synced`,
+            );
+          }}
+        />
+      )}
+
+      <ConfirmDialog
+        isOpen={confirmUnsync}
+        onClose={() => setConfirmUnsync(false)}
+        onConfirm={() => {
+          setConfirmUnsync(false);
+          void act(
+            () => unsyncGlobalContext(client.slug),
+            `${client.name} context unsynced`,
+          );
+        }}
+        title="Unsync context"
+        confirmLabel="Unsync"
+        variant="danger"
+        message={
+          <>
+            <p>Remove the context gridctl syncs to {client.name}?</p>
+            <p>
+              {contextClient?.target_path && (
+                <span className="font-mono text-text-secondary">
+                  {escapeNonPrintable(contextClient.target_path)}{' '}
+                </span>
+              )}
+              {contextClient ? unsyncConsequence(contextClient) : 'gridctl removes what it manages in this file after a backup.'}
+            </p>
+            {contextClient?.state === 'drifted' && <p>{unsyncDriftWarning()}</p>}
+          </>
+        }
+      />
 
       <ConfirmDialog
         isOpen={confirmAdopt !== null}

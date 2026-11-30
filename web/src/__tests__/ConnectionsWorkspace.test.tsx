@@ -13,6 +13,7 @@ import { POLLING } from '../lib/constants';
 import * as api from '../lib/api';
 import type { ClientStatus } from '../types';
 import { WORKSPACE_LABELS } from '../types/workspace';
+import { showToast } from '../components/ui/Toast';
 
 vi.mock('../components/ui/Toast', () => ({ showToast: vi.fn() }));
 
@@ -73,7 +74,24 @@ beforeEach(() => {
   vi.spyOn(api, 'previewClientLink').mockResolvedValue({
     client: 'grok', serverName: 'gridctl', configPath: '/fixture/client.json', before: '{}', after: '{}', stackDiff: '',
   });
+  vi.spyOn(api, 'previewClientUnlink').mockResolvedValue({
+    client: 'claude',
+    serverName: 'gridctl',
+    detected: true,
+    configPath: '/home/u/claude.json',
+    declared: true,
+    action: 'would-remove',
+    before: '{\n  "mcpServers": {\n    "gridctl": {}\n  }\n}',
+    after: '{\n  "mcpServers": {}\n}',
+    stackDiff: '@@ -1 +0,0 @@\n-  - claude',
+  });
 });
+
+async function clickApplyWhenReady() {
+  const button = await screen.findByRole('button', { name: 'Apply changes' });
+  await waitFor(() => expect(button).toBeEnabled());
+  fireEvent.click(button);
+}
 
 afterEach(() => {
   cleanup();
@@ -130,7 +148,7 @@ describe('ConnectionsWorkspace', () => {
       vi.spyOn(api, 'unlinkClient').mockResolvedValue({ client: 'claude', serverName: 'gridctl', linked: false, declared: false });
       fireEvent.click(screen.getByRole('switch', { name: 'Link Claude Desktop' }));
       fireEvent.click(screen.getByText('Review & Apply'));
-      fireEvent.click(screen.getByText('Apply changes'));
+      await clickApplyWhenReady();
       await waitFor(() => expect(api.fetchWiringStatus).toHaveBeenCalledTimes(2));
     }
     view.unmount();
@@ -147,7 +165,7 @@ describe('ConnectionsWorkspace', () => {
     const view = renderWorkspace();
     fireEvent.click(screen.getByRole('switch', { name: 'Link Claude Desktop' }));
     fireEvent.click(screen.getByText('Review & Apply'));
-    fireEvent.click(screen.getByText('Apply changes'));
+    await clickApplyWhenReady();
     await waitFor(() => expect(api.unlinkClient).toHaveBeenCalledOnce());
     view.unmount();
     await act(async () => { unlink.resolve({ client: 'claude', serverName: 'gridctl', linked: false, declared: false }); });
@@ -162,7 +180,7 @@ describe('ConnectionsWorkspace', () => {
     fireEvent.click(screen.getByRole('switch', { name: 'Link Claude Desktop' }));
     fireEvent.click(screen.getByRole('switch', { name: 'Link Grok Build' }));
     fireEvent.click(screen.getByText('Review & Apply'));
-    fireEvent.click(screen.getByText('Apply changes'));
+    await clickApplyWhenReady();
     await waitFor(() => expect(api.unlinkClient).toHaveBeenCalledOnce());
     act(() => useAuthStore.getState().rejectGeneration(useAuthStore.getState().generation));
     await act(async () => { unlink.reject(new api.AuthError()); });
@@ -297,8 +315,13 @@ describe('ConnectionsWorkspace', () => {
     await waitFor(() => expect(preview).toHaveBeenCalledWith('grok'));
     expect(await screen.findByText(/mcp_servers/)).toBeInTheDocument();
     expect(screen.getByText(/\+\s+- grok/)).toBeInTheDocument();
+    expect(screen.queryByText('Current')).not.toBeInTheDocument();
+    expect(screen.queryByText('After')).not.toBeInTheDocument();
+    const configDiff = screen.getByRole('region', { name: 'Grok Build config diff' });
+    expect(configDiff.textContent).toMatch(/\+ /);
+    expect(configDiff.textContent).toMatch(/- /);
 
-    fireEvent.click(screen.getByText('Apply changes'));
+    await clickApplyWhenReady();
     await waitFor(() => expect(link).toHaveBeenCalledWith('grok'));
     await waitFor(() =>
       expect(screen.queryByText('Review connection changes')).not.toBeInTheDocument(),
@@ -318,8 +341,11 @@ describe('ConnectionsWorkspace', () => {
     fireEvent.click(screen.getByRole('switch', { name: 'Link Claude Desktop' }));
     fireEvent.click(screen.getByText('Review & Apply'));
     expect(screen.getByText('Unlink Claude Desktop')).toBeInTheDocument();
+    expect(await screen.findByRole('region', { name: 'Claude Desktop config diff' })).toBeInTheDocument();
+    expect(screen.getByRole('region', { name: 'stack.yaml' })).toBeInTheDocument();
+    expect(api.previewClientUnlink).toHaveBeenCalledWith('claude');
 
-    fireEvent.click(screen.getByText('Apply changes'));
+    await clickApplyWhenReady();
     await waitFor(() => expect(unlink).toHaveBeenCalledWith('claude'));
   });
 
@@ -332,7 +358,7 @@ describe('ConnectionsWorkspace', () => {
     renderWorkspace();
     fireEvent.click(screen.getByRole('switch', { name: 'Link Grok Build' }));
     fireEvent.click(screen.getByText('Review & Apply'));
-    fireEvent.click(screen.getByText('Apply changes'));
+    await clickApplyWhenReady();
 
     await waitFor(() =>
       expect(screen.queryByText('Review connection changes')).not.toBeInTheDocument(),
@@ -410,6 +436,225 @@ describe('ConnectionsWorkspace', () => {
     expect(screen.getByText('Connections unavailable')).toBeInTheDocument();
     expect(screen.queryByText('No clients available')).not.toBeInTheDocument();
   });
+
+  it('does not apply while a preview is still loading', async () => {
+    const pending = deferred<Awaited<ReturnType<typeof api.previewClientLink>>>();
+    vi.mocked(api.previewClientLink).mockReturnValue(pending.promise);
+    const link = vi.spyOn(api, 'linkClient');
+    const unlink = vi.spyOn(api, 'unlinkClient');
+    renderWorkspace();
+    fireEvent.click(screen.getByRole('switch', { name: 'Link Grok Build' }));
+    fireEvent.click(screen.getByText('Review & Apply'));
+    const apply = await screen.findByRole('button', { name: 'Apply changes' });
+    expect(apply).toBeDisabled();
+    expect(screen.getByText('Loading previews…')).toBeInTheDocument();
+    expect(apply).toHaveAttribute('aria-describedby');
+    fireEvent.click(apply);
+    expect(link).not.toHaveBeenCalled();
+    expect(unlink).not.toHaveBeenCalled();
+    await act(async () => {
+      pending.resolve({
+        client: 'grok', serverName: 'gridctl', configPath: '/fixture/client.json', before: '{}', after: '{}\n', stackDiff: '',
+      });
+    });
+    await waitFor(() => expect(apply).toBeEnabled());
+  });
+
+  it('keeps Apply disabled until a failed preview is retried or acknowledged', async () => {
+    const retry = deferred<Awaited<ReturnType<typeof api.previewClientLink>>>();
+    vi.mocked(api.previewClientLink)
+      .mockRejectedValueOnce(new Error('preview down'))
+      .mockReturnValueOnce(retry.promise);
+    renderWorkspace();
+    fireEvent.click(screen.getByRole('switch', { name: 'Link Grok Build' }));
+    fireEvent.click(screen.getByText('Review & Apply'));
+    expect(await screen.findByText(/Preview unavailable/)).toBeInTheDocument();
+    const apply = screen.getByRole('button', { name: 'Apply changes' });
+    expect(apply).toBeDisabled();
+    const ack = screen.getByRole('checkbox', { name: 'Apply without a preview for Grok Build' });
+    expect(ack).not.toBeChecked();
+    fireEvent.click(ack);
+    expect(apply).toBeEnabled();
+    fireEvent.click(screen.getByRole('button', { name: 'Retry' }));
+    expect(apply).toBeDisabled();
+    expect(screen.queryByRole('checkbox', { name: /Apply without a preview/ })).not.toBeInTheDocument();
+    await act(async () => {
+      retry.resolve({
+        client: 'grok', serverName: 'gridctl', configPath: '/fixture/client.json', before: '{}', after: '{ "added": true }', stackDiff: '',
+      });
+    });
+    await waitFor(() => expect(apply).toBeEnabled());
+    expect(screen.queryByRole('checkbox', { name: /Apply without a preview/ })).not.toBeInTheDocument();
+  });
+
+  it('shows the already-gone sentence when an unlink would remove nothing from the file', async () => {
+    vi.mocked(api.previewClientUnlink).mockResolvedValue({
+      client: 'claude',
+      serverName: 'gridctl',
+      detected: true,
+      configPath: '/home/u/claude.json',
+      declared: true,
+      action: 'would-remove',
+      before: '{}',
+      after: '{}',
+      stackDiff: '@@ -1 +0,0 @@\n-  - claude',
+    });
+    renderWorkspace();
+    fireEvent.click(screen.getByRole('switch', { name: 'Link Claude Desktop' }));
+    fireEvent.click(screen.getByText('Review & Apply'));
+    expect(await screen.findByText(/The entry is already gone from this client's config/)).toBeInTheDocument();
+    expect(screen.getByText(/Only the ownership record and the link: declaration are removed/)).toBeInTheDocument();
+  });
+
+  it('warns when an unlink is neither linked nor declared', async () => {
+    vi.mocked(api.previewClientUnlink).mockResolvedValue({
+      client: 'claude',
+      serverName: 'gridctl',
+      detected: true,
+      declared: false,
+      action: 'not-linked',
+      before: '{}',
+      after: '{}',
+    });
+    renderWorkspace();
+    fireEvent.click(screen.getByRole('switch', { name: 'Link Claude Desktop' }));
+    fireEvent.click(screen.getByText('Review & Apply'));
+    expect(await screen.findByText('This client is neither linked nor declared. Apply will report an error for it.')).toBeInTheDocument();
+  });
+
+  it('shows a refused unlink detail before Apply', async () => {
+    vi.mocked(api.previewClientUnlink).mockResolvedValue({
+      client: 'claude',
+      serverName: 'gridctl',
+      detected: true,
+      configPath: '/home/u/claude.json',
+      declared: true,
+      action: 'skipped-foreign',
+      detail: 'an entry named gridctl exists but was not recorded by gridctl',
+      remediation: "adopt it first with 'gridctl project adopt'",
+      before: '{}',
+      after: '{}',
+      stackDiff: '',
+    });
+    renderWorkspace();
+    fireEvent.click(screen.getByRole('switch', { name: 'Link Claude Desktop' }));
+    fireEvent.click(screen.getByText('Review & Apply'));
+    expect(await screen.findByText('This unlink will be refused.')).toBeInTheDocument();
+    expect(screen.getByText('an entry named gridctl exists but was not recorded by gridctl')).toBeInTheDocument();
+    expect(screen.getByText("adopt it first with 'gridctl project adopt'")).toBeInTheDocument();
+    expect(screen.getByRole('button', { name: 'Apply changes' })).toBeEnabled();
+  });
+
+  it('retries one failed preview and does not refetch the other', async () => {
+    const retry = deferred<Awaited<ReturnType<typeof api.previewClientUnlink>>>();
+    let claudeCalls = 0;
+    vi.mocked(api.previewClientUnlink).mockImplementation((slug) => {
+      if (slug === 'claude') {
+        claudeCalls += 1;
+        if (claudeCalls === 1) return Promise.reject(new Error('claude down'));
+        return retry.promise;
+      }
+      return Promise.reject(new Error('cursor down'));
+    });
+    renderWorkspace();
+    fireEvent.click(screen.getByRole('switch', { name: 'Link Claude Desktop' }));
+    fireEvent.click(screen.getByRole('switch', { name: 'Link Cursor' }));
+    fireEvent.click(screen.getByText('Review & Apply'));
+    await waitFor(() => expect(screen.getAllByText(/Preview unavailable/)).toHaveLength(2));
+    const ack = screen.getByRole('checkbox', { name: 'Apply without a preview for Claude Desktop and Cursor' });
+    fireEvent.click(ack);
+    expect(screen.getByRole('button', { name: 'Apply changes' })).toBeEnabled();
+
+    const claudeCard = screen.getByText('Unlink Claude Desktop').closest('div.rounded-lg');
+    expect(claudeCard).not.toBeNull();
+    fireEvent.click(within(claudeCard as HTMLElement).getByRole('button', { name: 'Retry' }));
+    await act(async () => {
+      retry.resolve({
+        client: 'claude',
+        serverName: 'gridctl',
+        detected: true,
+        declared: true,
+        action: 'would-remove',
+        before: '{}',
+        after: '{}',
+      });
+    });
+    const next = await screen.findByRole('checkbox', { name: 'Apply without a preview for Cursor' });
+    expect(next).not.toBeChecked();
+    expect(screen.getByRole('button', { name: 'Apply changes' })).toBeDisabled();
+    expect(vi.mocked(api.previewClientUnlink).mock.calls.filter((c) => c[0] === 'cursor')).toHaveLength(1);
+    expect(vi.mocked(api.previewClientUnlink).mock.calls.filter((c) => c[0] === 'claude')).toHaveLength(2);
+    expect(vi.mocked(api.previewClientLink)).not.toHaveBeenCalled();
+  });
+
+  it('shows an unlink engine error without a config diff when the file could not be read', async () => {
+    vi.mocked(api.previewClientUnlink).mockResolvedValue({
+      client: 'claude',
+      serverName: 'gridctl',
+      detected: true,
+      configPath: '/home/u/claude.json',
+      declared: true,
+      action: 'error',
+      detail: 'bad\u200bfile',
+    });
+    renderWorkspace();
+    fireEvent.click(screen.getByRole('switch', { name: 'Link Claude Desktop' }));
+    fireEvent.click(screen.getByText('Review & Apply'));
+    expect(await screen.findByText('bad\\u200bfile')).toBeInTheDocument();
+    expect(screen.queryByText('No change to this file')).not.toBeInTheDocument();
+    expect(screen.getByRole('button', { name: 'Apply changes' })).toBeEnabled();
+  });
+
+  it('does not refetch previews when clients are replaced', async () => {
+    renderWorkspace();
+    fireEvent.click(screen.getByRole('switch', { name: 'Link Grok Build' }));
+    fireEvent.click(screen.getByText('Review & Apply'));
+    await waitFor(() => expect(screen.getByRole('button', { name: 'Apply changes' })).toBeEnabled());
+    const linkCalls = vi.mocked(api.previewClientLink).mock.calls.length;
+    const unlinkCalls = vi.mocked(api.previewClientUnlink).mock.calls.length;
+    act(() => {
+      useStackStore.setState({ clients: clients.map((c) => ({ ...c })) });
+    });
+    await act(async () => {});
+    expect(vi.mocked(api.previewClientLink).mock.calls.length).toBe(linkCalls);
+    expect(vi.mocked(api.previewClientUnlink).mock.calls.length).toBe(unlinkCalls);
+    expect(screen.getByRole('button', { name: 'Apply changes' })).toBeEnabled();
+  });
+
+  it('names the succeeded client when another change fails', async () => {
+    vi.mocked(showToast).mockClear();
+    vi.spyOn(api, 'unlinkClient').mockRejectedValue(new Error('unlink failed'));
+    vi.spyOn(api, 'linkClient').mockResolvedValue({
+      client: 'grok', serverName: 'gridctl', linked: true, declared: true,
+    });
+    renderWorkspace();
+    fireEvent.click(screen.getByRole('switch', { name: 'Link Claude Desktop' }));
+    fireEvent.click(screen.getByRole('switch', { name: 'Link Grok Build' }));
+    fireEvent.click(screen.getByText('Review & Apply'));
+    await clickApplyWhenReady();
+    await waitFor(() => expect(showToast).toHaveBeenCalledWith('success', 'Linked Grok Build'));
+    expect(showToast).toHaveBeenCalledWith('error', expect.stringContaining('Claude Desktop'));
+    expect(screen.getByText('1 pending change')).toBeInTheDocument();
+  });
+
+  it('names every succeeded client instead of only a count', async () => {
+    vi.mocked(showToast).mockClear();
+    vi.spyOn(api, 'unlinkClient').mockResolvedValue({
+      client: 'claude', serverName: 'gridctl', linked: false, declared: false,
+    });
+    vi.spyOn(api, 'linkClient').mockResolvedValue({
+      client: 'grok', serverName: 'gridctl', linked: true, declared: true,
+    });
+    renderWorkspace();
+    fireEvent.click(screen.getByRole('switch', { name: 'Link Claude Desktop' }));
+    fireEvent.click(screen.getByRole('switch', { name: 'Link Grok Build' }));
+    fireEvent.click(screen.getByText('Review & Apply'));
+    await clickApplyWhenReady();
+    await waitFor(() =>
+      expect(showToast).toHaveBeenCalledWith('success', 'Unlinked Claude Desktop, linked Grok Build'),
+    );
+    expect(showToast).not.toHaveBeenCalledWith('success', expect.stringMatching(/^Applied /));
+  });
 });
 
 describe('ConnectionsWorkspace — staged change guard', () => {
@@ -458,7 +703,7 @@ describe('ConnectionsWorkspace — staged change guard', () => {
     renderWorkspace();
     fireEvent.click(screen.getByRole('switch', { name: 'Link Grok Build' }));
     fireEvent.click(screen.getByText('Review & Apply'));
-    fireEvent.click(await screen.findByText('Apply changes'));
+    await clickApplyWhenReady();
     await waitFor(() => expect(screen.queryByText(/pending change/)).not.toBeInTheDocument());
     expect(beforeUnloadPrevented()).toBe(false);
   });

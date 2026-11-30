@@ -730,14 +730,24 @@ export interface ClientLinkPreview {
   stackDiff: string;
 }
 
+type ClientLinkTail = '' | '/preview' | '/unlink/preview';
+
+function clientLinkURL(slug: string, tail: ClientLinkTail): string {
+  const id = encodeURIComponent(slug);
+  if (tail === '/unlink/preview') {
+    return `${API_BASE}/api/clients/${id}/unlink/preview`;
+  }
+  return `${API_BASE}/api/clients/${id}/link${tail}`;
+}
+
 async function clientLinkFetch<T>(
   slug: string,
-  sub: '' | '/preview',
+  tail: ClientLinkTail,
   method: 'POST' | 'DELETE',
   body?: unknown,
 ): Promise<T> {
   const response = await fetch(
-    `${API_BASE}/api/clients/${encodeURIComponent(slug)}/link${sub}`,
+    clientLinkURL(slug, tail),
     {
       method,
       headers: buildHeaders(body !== undefined ? { 'Content-Type': 'application/json' } : {}),
@@ -792,6 +802,32 @@ export async function previewClientLink(
   opts: LinkClientOptions = {},
 ): Promise<ClientLinkPreview> {
   return clientLinkFetch<ClientLinkPreview>(slug, '/preview', 'POST', opts);
+}
+
+// ClientUnlinkPreview is the dry-run payload for removing a link. Nothing
+// is written. action is a wiring dry-run action, or "not-detected" when the
+// client is not installed here.
+export interface ClientUnlinkPreview {
+  client: string;
+  serverName: string;
+  detected: boolean;
+  configPath?: string;
+  declared: boolean;
+  action: string;
+  detail?: string;
+  remediation?: string;
+  before?: string;
+  after?: string;
+  stackDiff?: string;
+}
+
+/**
+ * Preview an unlink: client config before/after, the stack.yaml diff, and
+ * whether the engine would remove the entry or refuse. Nothing is written.
+ * POST /api/clients/{slug}/unlink/preview
+ */
+export async function previewClientUnlink(slug: string): Promise<ClientUnlinkPreview> {
+  return clientLinkFetch<ClientUnlinkPreview>(slug, '/unlink/preview', 'POST');
 }
 
 // ClientScopeImpact is one client's before/after access delta in a scope
@@ -3632,10 +3668,14 @@ export interface ContextSyncResult {
   slug: string;
   name: string;
   strategy: string;
+  mode?: ContextMode;
   /** Set on per-fragment rows from multi-file targets in fragments mode. */
   fragment?: string;
   target_path: string;
   action: string;
+  detail?: string;
+  /** True when this row's source is in pin drift. Projection still proceeds. */
+  pin_drift?: boolean;
   backup_path?: string;
   diff?: string;
   error?: string;

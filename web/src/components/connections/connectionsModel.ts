@@ -4,7 +4,7 @@ import type {
   SessionEntry,
   WiringRow,
 } from '../../types';
-import type { ContextClientStatus } from '../../lib/api';
+import type { ClientUnlinkPreview, ContextClientStatus } from '../../lib/api';
 import type { BadgeTone } from '../ui/Badge';
 
 // Desired connection state per slug, staged locally until Apply. Only
@@ -150,4 +150,111 @@ export function sessionIdentity(e: SessionEntry): string {
     return e.clientVersion ? `${e.clientName} ${e.clientVersion}` : e.clientName;
   }
   return `${e.generation} · ${e.id.slice(0, 8)}`;
+}
+
+export interface UnlinkPreviewNote {
+  tone: 'info' | 'warning' | 'error';
+  text: string;
+  detail?: string;
+  remediation?: string;
+}
+
+// unlinkPreviewNote is the extra line an unlink card shows when the diff
+// alone would misstate what Apply does. A real config change needs nothing
+// extra. The link: declaration is mentioned only when it is declared.
+export function unlinkPreviewNote(preview: ClientUnlinkPreview): UnlinkPreviewNote | null {
+  const declared = preview.declared;
+  switch (preview.action) {
+    case 'would-remove':
+      if ((preview.before ?? '') !== (preview.after ?? '')) return null;
+      return {
+        tone: 'info',
+        text: declared
+          ? "The entry is already gone from this client's config. Only the ownership record and the link: declaration are removed."
+          : "The entry is already gone from this client's config. Only the ownership record is removed.",
+      };
+    case 'not-linked':
+      if (declared) {
+        return {
+          tone: 'info',
+          text: "No gateway entry in this client's config. Only the link: declaration is removed.",
+        };
+      }
+      return {
+        tone: 'warning',
+        text: 'This client is neither linked nor declared. Apply will report an error for it.',
+      };
+    case 'not-detected':
+      return {
+        tone: declared ? 'info' : 'warning',
+        text: declared
+          ? 'This client is not installed here. Any ownership record gridctl holds for it and the link: declaration are removed.'
+          : 'This client is not installed here. Any ownership record gridctl holds for it is removed. Apply reports an error if gridctl holds no record.',
+      };
+    case 'skipped-foreign':
+    case 'skipped-drift':
+      return {
+        tone: 'warning',
+        text: 'This unlink will be refused.',
+        detail: preview.detail,
+        remediation: preview.remediation,
+      };
+    case 'error':
+      return { tone: 'error', text: preview.detail || 'Unlink preview failed.' };
+    default:
+      return null;
+  }
+}
+
+// unsyncConsequence describes what Unsync does to this client's projected
+// context. Multi-file mode deletes each projected rule file, not one path.
+export function unsyncConsequence(client: ContextClientStatus): string {
+  if (client.mode === 'multi-file') {
+    return 'gridctl deletes each rule file it projected for this client. Files it did not write are left alone. Backups go under ~/.gridctl/project-backups/context/.';
+  }
+  switch (client.strategy) {
+    case 'dedicated-file':
+      return 'gridctl deletes this file. A timestamped backup is written beside it first.';
+    case 'import-shim':
+    case 'block':
+      return 'gridctl removes its managed section and leaves the rest of the file. If gridctl created the file and nothing else remains, the file is deleted. A timestamped backup is written beside it first.';
+    default:
+      return 'gridctl removes what it manages in this file after a backup.';
+  }
+}
+
+export function unsyncDriftWarning(): string {
+  return 'The content was edited after gridctl wrote it, and those edits are removed with it and kept only in the backup.';
+}
+
+export function syncActionText(action: string, error?: string): string {
+  switch (action) {
+    case 'would-create':
+      return 'will be created';
+    case 'would-update':
+      return 'will be updated';
+    case 'would-remove':
+      return 'will be removed';
+    case 'unchanged':
+      return 'already up to date';
+    case 'skipped-drift':
+      return 'skipped: edited since last sync';
+    case 'error':
+      return error || 'error';
+    default:
+      return action;
+  }
+}
+
+// appliedChangesSummary names succeeded Apply actions. The first verb is
+// capitalized; at most four clients are listed, then "and N more".
+export function appliedChangesSummary(items: { name: string; enable: boolean }[]): string {
+  const phrases = items.map((item, index) => {
+    const verb = item.enable ? 'linked' : 'unlinked';
+    const word = index === 0 ? verb.charAt(0).toUpperCase() + verb.slice(1) : verb;
+    return `${word} ${item.name}`;
+  });
+  if (phrases.length <= 4) return phrases.join(', ');
+  const extra = phrases.length - 4;
+  return `${phrases.slice(0, 4).join(', ')}, and ${extra} more`;
 }
