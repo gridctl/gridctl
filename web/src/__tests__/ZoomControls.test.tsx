@@ -77,4 +77,11 @@ describe('ZoomControls', () => {
     expect(decrease).toHaveClass('size-6', 'rounded-none');
     expect(increase).toHaveClass('size-6', 'rounded-none');
   });
+
+  it('insets keyboard focus so the wrapper does not clip the outline', () => {
+    setup();
+    for (const name of ['Decrease font size', 'Reset font size, currently 13px', 'Increase font size']) {
+      expect(screen.getByRole('button', { name })).toHaveClass('focus-visible:-outline-offset-2');
+    }
+  });
 });

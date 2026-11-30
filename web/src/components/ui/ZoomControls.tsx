@@ -22,6 +22,7 @@ export function ZoomControls({
   isMax,
   isDefault,
 }: ZoomControlsProps) {
+  // The wrapper clips overflow, so each control insets the global outline.
   return (
     <div className="flex items-center gap-0.5 rounded-md border border-border/50 bg-surface-elevated/60 overflow-hidden">
       <IconButton
@@ -30,7 +31,7 @@ export function ZoomControls({
         disabled={isMin}
         size="xs"
         variant="ghost"
-        className="rounded-none"
+        className="rounded-none focus-visible:-outline-offset-2"
         ariaLabel="Decrease font size"
         tooltip="Decrease font size (Ctrl+Scroll down)"
       />
@@ -44,7 +45,7 @@ export function ZoomControls({
         aria-label={`Reset font size, currently ${fontSize}px`}
         className={cn(
           'h-6 rounded-none px-1.5 py-0 text-3xs font-mono tabular-nums min-w-[32px]',
-          'disabled:opacity-100 disabled:cursor-default',
+          'disabled:opacity-100 disabled:cursor-default focus-visible:-outline-offset-2',
           isDefault
             ? 'text-text-muted hover:text-text-muted hover:bg-transparent'
             : 'text-primary hover:text-primary cursor-pointer',
@@ -59,7 +60,7 @@ export function ZoomControls({
         disabled={isMax}
         size="xs"
         variant="ghost"
-        className="rounded-none"
+        className="rounded-none focus-visible:-outline-offset-2"
         ariaLabel="Increase font size"
         tooltip="Increase font size (Ctrl+Scroll up)"
       />
