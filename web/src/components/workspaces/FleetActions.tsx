@@ -604,6 +604,9 @@ interface ErrorViewProps {
 }
 
 function ErrorView({ errorMsg, busy, planEmpty, onBack, onRetry, onClose }: ErrorViewProps) {
+  // Retry cannot start on an empty plan, so an empty plan while busy means the
+  // servers changed under a request that is still writing. The note would be false.
+  const showEmpty = planEmpty && !busy;
   return (
     <>
       {errorMsg && (
@@ -612,7 +615,7 @@ function ErrorView({ errorMsg, busy, planEmpty, onBack, onRetry, onClose }: Erro
           <p className="text-2xs text-status-error">{errorMsg}</p>
         </div>
       )}
-      {planEmpty && (
+      {showEmpty && (
         <p className="text-2xs text-text-muted">Nothing left to change.</p>
       )}
       <div className="flex items-center justify-end gap-2 pt-1">

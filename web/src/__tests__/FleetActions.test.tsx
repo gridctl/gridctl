@@ -321,6 +321,30 @@ describe('FleetActions', () => {
     expect(batchSpy).toHaveBeenCalledTimes(1);
   });
 
+  it('hides the empty-plan line while Retry is still running', async () => {
+    const second = deferred<Awaited<ReturnType<typeof api.setServerToolsBatch>>>();
+    vi.spyOn(api, 'setServerToolsBatch')
+      .mockRejectedValueOnce(new api.SetServerToolsError('stack_modified', 'File changed', 'Reload and retry.', 409))
+      .mockReturnValueOnce(second.promise);
+
+    const view = renderClosable();
+    chooseHidePattern();
+    reviewAndApply();
+    expect(await screen.findByRole('alert')).toHaveTextContent('File changed');
+
+    fireEvent.click(screen.getByRole('button', { name: 'Retry' }));
+    view.setOpen(true, { servers: [server('github', ['create_issue'])] });
+
+    expect(screen.queryByText(/nothing left to change/i)).not.toBeInTheDocument();
+    expect(screen.getByRole('button', { name: 'Retry' })).toBeDisabled();
+    expect(screen.getByRole('button', { name: 'Retry' }).querySelector('.animate-spin')).not.toBeNull();
+
+    await act(async () => {
+      second.resolve({ servers: [{ server: 'github', tools: ['create_issue'] }], reloaded: true });
+    });
+    expect(await screen.findByText(/Updated 1 server/)).toBeInTheDocument();
+  });
+
   it('ignores a late success in the dialog and still refreshes the store', async () => {
     const pending = deferred<Awaited<ReturnType<typeof api.setServerToolsBatch>>>();
     vi.spyOn(api, 'setServerToolsBatch').mockReturnValue(pending.promise);
@@ -353,6 +377,45 @@ describe('FleetActions', () => {
     expect(setGatewayStatus).toHaveBeenCalled();
     expect(setTools).toHaveBeenCalledWith([]);
     expect(setToolCatalog).toHaveBeenCalledWith([]);
+  });
+
+  it('ignores a success that arrives after close during the store refresh', async () => {
+    const pending = deferred<Awaited<ReturnType<typeof api.setServerToolsBatch>>>();
+    const statusPending = deferred<Awaited<ReturnType<typeof api.fetchStatus>>>();
+    vi.spyOn(api, 'setServerToolsBatch').mockReturnValue(pending.promise);
+    vi.spyOn(api, 'fetchStatus').mockReturnValue(statusPending.promise);
+    const setGatewayStatus = vi.spyOn(useStackStore.getState(), 'setGatewayStatus').mockImplementation(() => {});
+
+    const view = renderClosable();
+    chooseHidePattern();
+    reviewAndApply();
+
+    await act(async () => {
+      pending.resolve({ servers: [{ server: 'github', tools: ['create_issue'] }], reloaded: true });
+    });
+    await waitFor(() => expect(api.fetchStatus).toHaveBeenCalled());
+    // The refresh is still held, so this is not the already-covered close-before-write path.
+    expect(showToast).not.toHaveBeenCalled();
+    expect(screen.getByRole('button', { name: /applying/i })).toBeInTheDocument();
+
+    fireEvent.click(screen.getByRole('button', { name: 'Close' }));
+    expect(view.onClose).toHaveBeenCalled();
+    view.setOpen(false);
+    view.setOpen(true);
+    expect(showToast).not.toHaveBeenCalled();
+    expect(screen.getByRole('button', { name: /review & apply/i })).toBeInTheDocument();
+
+    await act(async () => {
+      statusPending.resolve({
+        gateway: { name: 'g', version: '1' },
+        'mcp-servers': [],
+      } as unknown as Awaited<ReturnType<typeof api.fetchStatus>>);
+    });
+
+    await waitFor(() => expect(showToast).toHaveBeenCalledWith('success', 'Updated 1 server'));
+    expect(setGatewayStatus).toHaveBeenCalled();
+    expect(screen.getByRole('button', { name: /review & apply/i })).toBeInTheDocument();
+    expect(screen.queryByText(/Updated/)).not.toBeInTheDocument();
   });
 
   it('ignores a late failure in the dialog and reports it by toast', async () => {
