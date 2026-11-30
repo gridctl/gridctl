@@ -416,9 +416,15 @@ export default function ConnectionsWorkspace() {
       : healthPending
         ? 'loading'
         : 'empty';
+  // backdrop-blur makes this header its own stacking context. Without a
+  // z-index the Status key panel paints under the positioned body. z-raised
+  // stays below the shell header, so that header's popover still wins.
+  // isolate on the loaded body keeps a narrow-screen drawer (z-header) from
+  // escaping that body and covering the panel.
   const header = (
     <WorkspaceHeader
       title={WORKSPACE_LABELS.connections}
+      className="relative z-raised"
       summary={
         loadState === 'loaded' ? (
           <span className="font-mono">
@@ -476,7 +482,7 @@ export default function ConnectionsWorkspace() {
     <div className="absolute inset-0 flex flex-col bg-background text-text-primary overflow-hidden">
       {header}
 
-      <div className="flex-1 min-h-0 relative">
+      <div className="flex-1 min-h-0 relative isolate">
         <WorkspaceShell
           workspace="connections"
           defaultLeftPct={26}

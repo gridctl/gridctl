@@ -806,6 +806,22 @@ describe('ConnectionsWorkspace — pending, undetected, and vocabulary', () => {
     expect(heading).toHaveAttribute('aria-expanded', 'true');
   });
 
+  it('hides the undetected heading when the attention filter leaves no grouped client', () => {
+    renderWorkspace('/connections?attention=1');
+    expect(screen.queryByRole('button', { name: /Not detected on this machine/ })).not.toBeInTheDocument();
+    expect(screen.queryByRole('button', { name: 'Inspect Zed' })).not.toBeInTheDocument();
+    expect(screen.getByRole('button', { name: 'Inspect Claude Desktop' })).toBeInTheDocument();
+    expect(screen.queryByText(/All clear/)).not.toBeInTheDocument();
+  });
+
+  it('keeps the undetected group open when the selected grouped client survives the attention filter', () => {
+    renderWorkspace('/connections?attention=1&client=zed');
+    const heading = screen.getByRole('button', { name: 'Not detected on this machine (1)' });
+    expect(heading).toHaveAttribute('aria-expanded', 'true');
+    expect(screen.getByRole('button', { name: 'Inspect Zed' })).toBeInTheDocument();
+    expect(screen.queryByRole('button', { name: 'Inspect Claude Desktop' })).not.toBeInTheDocument();
+  });
+
   it('keeps a declared undetected client in the leading rows with an enabled switch', () => {
     const listed = [
       client({ slug: 'claude', name: 'Claude Desktop', detected: true, linked: true }),
@@ -879,6 +895,7 @@ describe('ConnectionsWorkspace — pending, undetected, and vocabulary', () => {
   it('opens the status key and returns focus on Escape', () => {
     renderWorkspace();
     const button = screen.getByRole('button', { name: 'Status key' });
+    expect(button.closest('header')).toHaveClass('relative', 'z-raised');
     fireEvent.click(button);
     const dialog = screen.getByRole('dialog', { name: 'Status key' });
     for (const term of STATUS_TERMS) {
@@ -1000,7 +1017,9 @@ describe('ConnectionsWorkspace — staged change guard', () => {
     fireEvent.click(screen.getByText('Review & Apply'));
     await clickApplyWhenReady();
     await waitFor(() => expect(screen.queryByText(/pending change/)).not.toBeInTheDocument());
-    expect(beforeUnloadPrevented()).toBe(false);
+    // The bar can leave the DOM before the passive beforeunload effect drops
+    // its listener. Assert inside waitFor so that gap is not a failure.
+    await waitFor(() => expect(beforeUnloadPrevented()).toBe(false));
   });
 
   it('does not warn while the reset dialog is open', () => {
