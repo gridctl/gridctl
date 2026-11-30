@@ -56,6 +56,13 @@ export function ClientAccessEditor({ isOpen, onClose, servers, initialSlug }: Cl
       setPicked(false);
     }
   }
+  // A confirm describes a dirty draft. A save that lands while it is open
+  // reseeds the pane clean. Drop the prompt in that render so it cannot
+  // outlive the draft, and so the next edit does not reopen it.
+  if (!paneDirty && (closePrompt || pendingSlug !== null)) {
+    setClosePrompt(false);
+    setPendingSlug(null);
+  }
 
   // Derived, not latched: a deep link that arrives before the client list
   // polls in shows not-linked, then corrects itself when the client appears.
@@ -140,7 +147,7 @@ export function ClientAccessEditor({ isOpen, onClose, servers, initialSlug }: Cl
       </div>
 
       <ConfirmDialog
-        isOpen={pendingSlug !== null}
+        isOpen={pendingSlug !== null && paneDirty}
         onClose={() => setPendingSlug(null)}
         onConfirm={confirmSwitch}
         title="Discard unsaved changes"
@@ -156,7 +163,7 @@ export function ClientAccessEditor({ isOpen, onClose, servers, initialSlug }: Cl
         busy={paneSaving}
       />
       <ConfirmDialog
-        isOpen={closePrompt}
+        isOpen={closePrompt && paneDirty}
         onClose={() => setClosePrompt(false)}
         onConfirm={confirmClose}
         title="Discard unsaved changes"

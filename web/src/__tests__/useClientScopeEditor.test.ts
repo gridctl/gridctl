@@ -7,6 +7,7 @@ import {
 import type { ClientStatus } from '../types';
 import * as apiModule from '../lib/api';
 import { AuthError, ClientScopeError } from '../lib/api';
+import { GatewayRequestError } from '../lib/gatewayRequest';
 import { showToast } from '../components/ui/Toast';
 
 vi.mock('../components/ui/Toast', () => ({ showToast: vi.fn() }));
@@ -459,6 +460,40 @@ describe('useClientScopeEditor — keep access', () => {
 
     expect(update).toHaveBeenCalledTimes(2);
     expect(update).toHaveBeenLastCalledWith('claude', { servers: [] });
+    expect(showToast).toHaveBeenCalledWith(
+      'error',
+      'Claude and Zed were not added and are now denied',
+    );
+    expect(showToast).not.toHaveBeenCalledWith('success', expect.stringContaining('kept access'));
+    expect(mockStoreState.setClients).not.toHaveBeenCalled();
+  });
+
+  it('stops a cancelled keep-access write and names the clients left denied', async () => {
+    const update = vi
+      .spyOn(apiModule, 'updateClientScope')
+      .mockResolvedValueOnce(savedResponse('cursor'))
+      .mockResolvedValueOnce(savedResponse('claude'))
+      .mockRejectedValueOnce(new GatewayRequestError('abort', 'Gateway request cancelled.'));
+
+    const result = ready();
+    await act(() =>
+      result.current.save({
+        keepAccessFor: [
+          { slug: 'zed', name: 'Zed' },
+          { slug: 'windsurf', name: 'Windsurf' },
+          { slug: 'claude', name: 'Claude' },
+        ],
+      }),
+    );
+
+    expect(update).toHaveBeenCalledTimes(3);
+    expect(update).toHaveBeenNthCalledWith(2, 'claude', { servers: [] });
+    expect(update).toHaveBeenNthCalledWith(3, 'windsurf', { servers: [] });
+    expect(showToast).toHaveBeenCalledWith('success', '1 client kept access');
+    expect(showToast).toHaveBeenCalledWith(
+      'error',
+      'Windsurf and Zed were not added and are now denied',
+    );
     expect(mockStoreState.setClients).not.toHaveBeenCalled();
   });
 });

@@ -323,6 +323,19 @@ describe('ClientAccessEditor — unsaved state', () => {
           release = resolve;
         }),
     );
+    vi.spyOn(api, 'fetchClients').mockResolvedValue([
+      namedClient('Cursor', 'cursor', true, {
+        configured: true,
+        unscoped: false,
+        servers: ['gitlab'],
+        tools: configuredScope.tools,
+      }),
+      namedClient('Windsurf', 'windsurf', true, configuredScope),
+    ]);
+    vi.spyOn(api, 'fetchStatus').mockResolvedValue({
+      gateway: { name: 'g', version: '1' },
+      'mcp-servers': [],
+    } as unknown as Awaited<ReturnType<typeof api.fetchStatus>>);
     renderEditor();
     fireEvent.click(screen.getByRole('checkbox', { name: 'github' }));
     fireEvent.click(screen.getByRole('button', { name: /save client access and reload/i }));
@@ -339,6 +352,11 @@ describe('ClientAccessEditor — unsaved state', () => {
     await act(async () => {
       release(savedScope('cursor'));
     });
+    await waitFor(() => {
+      expect(screen.queryByRole('alertdialog')).not.toBeInTheDocument();
+    });
+    expect(screen.getByRole('heading', { name: 'Cursor' })).toBeInTheDocument();
+    expect(screen.getByRole('button', { name: 'No changes' })).toBeDisabled();
   });
 });
 
