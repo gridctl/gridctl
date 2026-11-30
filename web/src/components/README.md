@@ -350,7 +350,7 @@ workspace-specific props.
   otherwise asks the shared leave guard first.
 - Spread `listNavProps` from `hooks/useListNav.ts` on the element that
   holds a `useListNav` list's rows, and `listNavRowProps` on each focusable
-  row. Arrows, Home, End, `e`, `d`, and Enter act only when focus is on the
+  row. Arrows, Home, End, `e`, `d`, `x`, and Enter act only when focus is on the
   page or inside the marked element, and not while a modal dialog is open.
   Enter on a focused control (a
   button, a link, or a row with a control role) is left to that control. A
