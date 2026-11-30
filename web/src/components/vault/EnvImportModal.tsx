@@ -570,7 +570,7 @@ export function EnvImportModal({
                                   title={
                                     r.skipped
                                       ? 'A variable with this key already exists; this row is skipped and will not be written'
-                                      : 'A variable with this key already exists; importing will overwrite it'
+                                      : undefined
                                   }
                                 >
                                   {r.skipped ? 'exists' : 'overwrites'}
@@ -716,6 +716,11 @@ export function EnvImportModal({
               </span>{' '}
               overwrite{counts.conflicts === 1 ? '' : 's'}
             </span>
+            {counts.conflicts > 0 && (
+              <span className="text-text-secondary normal-case">
+                Rows marked overwrites replace the stored value for that key.
+              </span>
+            )}
             <span className="text-text-muted">·</span>
             <span>
               <span className="text-status-error font-semibold">{counts.skipped}</span>{' '}

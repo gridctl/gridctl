@@ -66,7 +66,10 @@ describe('EnvImportModal — existing keys', () => {
     renderModal();
     fireEvent.click(skip('A'));
     fireEvent.click(skip('B'));
-    expect(screen.getAllByText('overwrites', { selector: 'td span' })).toHaveLength(2);
+    const chips = screen.getAllByText('overwrites', { selector: 'td span' });
+    expect(chips).toHaveLength(2);
+    for (const chip of chips) expect(chip).not.toHaveAttribute('title');
+    expect(screen.getByText('Rows marked overwrites replace the stored value for that key.')).toBeInTheDocument();
     expect(screen.getByRole('button', { name: 'Import 3, overwrite 2' })).toBeInTheDocument();
   });
 

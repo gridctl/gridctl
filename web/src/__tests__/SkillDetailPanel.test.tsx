@@ -233,9 +233,12 @@ describe('SkillDetailPanel', () => {
 
     it('exposes the Modified chip as a named compare action', () => {
       renderPanel({ source: DRIFTED });
-      expect(
-        screen.getByRole('button', { name: 'Compare incident-triage with upstream' }),
-      ).toBeInTheDocument();
+      const button = screen.getByRole('button', { name: 'Compare incident-triage with upstream' });
+      expect(button).not.toHaveAttribute('title');
+      fireEvent.focus(button);
+      expect(screen.getByRole('tooltip')).toHaveTextContent(
+        'Edited locally; a sync will skip this unless you overwrite. Select to compare with upstream.',
+      );
     });
 
     it('renders no chip for a skill without local edits', () => {

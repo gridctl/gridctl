@@ -23,6 +23,7 @@ import {
   GitFork,
 } from 'lucide-react';
 import { Modal } from '../ui/Modal';
+import { Tooltip } from '../ui/Tooltip';
 import { showToast } from '../ui/Toast';
 import { SkillFileTree } from './SkillFileTree';
 import { MarkdownPreview } from './MarkdownPreview';
@@ -1015,12 +1016,14 @@ export function SkillEditor({
                 )}
               </span>
               {hasLocalEdits && (
-                <span
-                  title="Edited locally; a sync will skip this unless you overwrite"
-                  className="flex-shrink-0 text-3xs font-medium uppercase tracking-wider px-1.5 py-0.5 rounded-full border border-status-pending/30 bg-status-pending/10 text-status-pending"
-                >
-                  Local edits
-                </span>
+                <Tooltip content="Edited locally; a sync will skip this unless you overwrite">
+                  <span
+                    tabIndex={0}
+                    className="flex-shrink-0 text-3xs font-medium uppercase tracking-wider px-1.5 py-0.5 rounded-full border border-status-pending/30 bg-status-pending/10 text-status-pending"
+                  >
+                    Local edits
+                  </span>
+                </Tooltip>
               )}
             </div>
             <div className="flex items-center gap-1 flex-shrink-0">
