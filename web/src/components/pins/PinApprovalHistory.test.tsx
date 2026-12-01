@@ -44,14 +44,13 @@ describe('ApprovalFields', () => {
     const { rerender } = render(
       <ApprovalFields reason="" onReason={() => {}} evidence="" onEvidence={() => {}} reasonRequired={false} />,
     );
-    expect(screen.getByLabelText('Approval reason')).toHaveAttribute('placeholder', 'Reason (optional)');
+    expect(screen.getByLabelText('Approval reason')).not.toHaveAttribute('placeholder');
+    expect(screen.getByText('Reason (optional)')).toBeInTheDocument();
     expect(screen.getByLabelText('Evidence references, one per line')).toBeInTheDocument();
     expect(screen.getByText('Evidence references, one per line')).toBeInTheDocument();
 
     rerender(<ApprovalFields reason="" onReason={() => {}} evidence="" onEvidence={() => {}} reasonRequired />);
-    expect(screen.getByLabelText('Approval reason')).toHaveAttribute(
-      'placeholder',
-      'Reason (required: advisory findings present)',
-    );
+    expect(screen.getByText('Reason (required)')).toBeInTheDocument();
+    expect(screen.getByLabelText('Approval reason')).not.toHaveAttribute('placeholder');
   });
 });

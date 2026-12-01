@@ -1,4 +1,4 @@
-import { useEffect, useMemo, useState } from 'react';
+import { useEffect, useId, useMemo, useState } from 'react';
 import { Clock, GitBranch, Lock, LockOpen } from 'lucide-react';
 import { cn } from '../../lib/cn';
 import {
@@ -28,6 +28,7 @@ import { describeError, isCancellation } from '../../lib/describeError';
 import { showToast } from '../ui/Toast';
 import { Tooltip } from '../ui/Tooltip';
 import { ApprovalFields, PinApprovalHistory } from './PinApprovalHistory';
+import { PinDriftConsequence } from './PinsExplainer';
 import { approvalRisk, credentialRefusalText, splitEvidence } from './pinApproval';
 import { ApprovalRiskNotes } from './ApprovalRiskNotes';
 import { ConfirmDialog } from '../ui/ConfirmDialog';
@@ -179,6 +180,7 @@ function SkillDriftSection({ skillName }: { skillName: string }) {
   const [confirmOpen, setConfirmOpen] = useState(false);
   const [reason, setReason] = useState('');
   const [evidence, setEvidence] = useState('');
+  const disabledReasonId = useId();
 
   // No synchronous reset here: the section is remounted per skill (the
   // workspace keys the detail on the active name), so diff starts null; a
@@ -275,6 +277,15 @@ function SkillDriftSection({ skillName }: { skillName: string }) {
     }
   };
 
+  const reasonMissing = needsReason && reason.trim() === '';
+  const disabledReason = loadError
+    ? 'The changes could not be loaded. Retry before approving.'
+    : diff === null
+      ? 'Loading the changes. Approve is available once they are shown.'
+      : reasonMissing
+        ? 'A reason is required: the current content has advisory findings.'
+        : null;
+
   return (
     <>
     <section
@@ -286,37 +297,44 @@ function SkillDriftSection({ skillName }: { skillName: string }) {
         {diff && (
           <span className="text-2xs text-text-muted">{driftSummary(diff, documentChanged)}</span>
         )}
-        <div className="ml-auto flex items-start gap-2">
-          <ApprovalFields
-            reason={reason}
-            onReason={setReason}
-            evidence={evidence}
-            onEvidence={setEvidence}
-            reasonRequired={needsReason}
-          />
-          <Tooltip
-            content={
-              needsReason && reason.trim() === ''
-                ? 'Approving over unresolved advisory findings requires a reason'
-                : null
-            }
+      </div>
+      <PinDriftConsequence kind="skill" />
+      <div className="flex flex-wrap items-end gap-3">
+        <ApprovalFields
+          reason={reason}
+          onReason={setReason}
+          evidence={evidence}
+          onEvidence={setEvidence}
+          reasonRequired={needsReason}
+        />
+        <Tooltip
+          content={
+            reasonMissing
+              ? 'Approving over unresolved advisory findings requires a reason'
+              : null
+          }
+        >
+          <button
+            id={APPROVE_BUTTON_ID}
+            onClick={handleApproveClick}
+            disabled={diff === null || Boolean(loadError)}
+            aria-disabled={reasonMissing ? true : undefined}
+            aria-describedby={disabledReason ? disabledReasonId : undefined}
+            aria-busy={isApproving}
+            aria-keyshortcuts={APPROVE_ARIA_KEYSHORTCUTS}
+            className="h-6 px-2.5 text-2xs font-medium rounded bg-status-running/15 text-status-running border border-status-running/30 hover:bg-status-running/25 transition-colors disabled:opacity-50 aria-disabled:opacity-50"
           >
-            <button
-              id={APPROVE_BUTTON_ID}
-              onClick={handleApproveClick}
-              disabled={diff === null || Boolean(loadError)}
-              aria-disabled={needsReason && reason.trim() === '' ? true : undefined}
-              aria-busy={isApproving}
-              aria-keyshortcuts={APPROVE_ARIA_KEYSHORTCUTS}
-              className="h-6 px-2.5 text-2xs font-medium rounded bg-status-running/15 text-status-running border border-status-running/30 hover:bg-status-running/25 transition-colors disabled:opacity-50 aria-disabled:opacity-50"
-            >
-              {isApproving ? 'Approving…' : 'Approve'}
-            </button>
-          </Tooltip>
-          <span aria-hidden="true" title="Ctrl or Cmd + Enter approves" className="h-6 flex items-center">
-            <ShortcutKeys keys={PINS_APPROVE_KEYS} />
-          </span>
-        </div>
+            {isApproving ? 'Approving…' : 'Approve'}
+          </button>
+        </Tooltip>
+        <span aria-hidden="true" title="Ctrl or Cmd + Enter approves" className="h-6 flex items-center">
+          <ShortcutKeys keys={PINS_APPROVE_KEYS} />
+        </span>
+        {disabledReason && (
+          <p id={disabledReasonId} className="basis-full text-2xs text-text-secondary">
+            {disabledReason}
+          </p>
+        )}
       </div>
 
       {loadError && (

@@ -114,12 +114,12 @@ export function usePinsCommands({
       },
       {
         id: 'pins:reverify',
-        label: 'Pins: Re-verify Selected Server',
+        label: 'Pins: Re-verify Selected MCP Server',
         section: 'pins',
         workspaces: ['pins'],
         icon: createElement(RefreshCw, { size: 14 }),
-        keywords: ['verify', 'refresh', 'recompute', 'diff'],
-        onSelect: () => clickById(REVERIFY_BUTTON_ID, 'No server selected'),
+        keywords: ['verify', 'refresh', 'recompute', 'diff', 'server'],
+        onSelect: () => clickById(REVERIFY_BUTTON_ID, 'No MCP server selected'),
       },
       {
         id: 'pins:export-diff',
@@ -157,7 +157,7 @@ export function usePinsCommands({
         keywords: ['findings', 'filter', 'tools', 'scan'],
         onSelect: () => {
           if (!serverRef.current) {
-            showToast('warning', 'No server selected');
+            showToast('warning', 'No MCP server selected');
             return;
           }
           findingsRef.current();
@@ -165,12 +165,12 @@ export function usePinsCommands({
       },
       {
         id: 'pins:reset',
-        label: 'Pins: Reset Selected Pin',
+        label: 'Pins: Reset Pin for Selected Item',
         section: 'pins',
         workspaces: ['pins'],
         icon: createElement(Trash2, { size: 14 }),
-        keywords: ['reset', 'delete', 'danger', 'trust'],
-        onSelect: () => clickById(RESET_BUTTON_ID, 'Nothing selected to reset'),
+        keywords: ['reset', 'delete', 'danger', 'trust', 'server'],
+        onSelect: () => clickById(RESET_BUTTON_ID, 'No item selected'),
       },
     ];
     registerCommands('pins-workspace', commands);

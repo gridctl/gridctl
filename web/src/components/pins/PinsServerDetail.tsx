@@ -3,7 +3,7 @@ import { Clock, Lock, LockOpen, RefreshCw, ShieldAlert, Trash2 } from 'lucide-re
 import { cn } from '../../lib/cn';
 import { fetchPinsDiff, fetchServerPins, type ServerPins } from '../../lib/api';
 import { usePinsStore } from '../../stores/usePinsStore';
-import { escapeNonPrintable, shortPinHash } from '../../lib/nonPrintable';
+import { escapeNonPrintable, escapedLines, shortPinHash } from '../../lib/nonPrintable';
 import { formatRelativeTime } from '../../lib/time';
 import { pinStatusMeta } from './pinStatus';
 import { FindingsList, FindingsSummaryBadge } from './PinFindings';
@@ -59,6 +59,9 @@ export function PinsServerDetail({
       : new Set(),
   );
 
+  const [toolQuery, setToolQuery] = useState('');
+  const [expandedDescriptions, setExpandedDescriptions] = useState<Set<string>>(() => new Set());
+
   const toolRecords = useMemo(
     () => Object.values(sp.tools ?? {}).sort((a, b) => a.name.localeCompare(b.name)),
     [sp.tools],
@@ -68,7 +71,43 @@ export function PinsServerDetail({
     [toolRecords],
   );
   const visibleRecords = findingsOnly ? flaggedRecords : toolRecords;
+  const filteredRecords = useMemo(() => {
+    const q = toolQuery.toLowerCase();
+    if (q === '') return visibleRecords;
+    return visibleRecords.filter((rec) => {
+      const raw = rec.name.toLowerCase();
+      const escaped = escapeNonPrintable(rec.name).toLowerCase();
+      return raw.includes(q) || escaped.includes(q);
+    });
+  }, [visibleRecords, toolQuery]);
+  const toggleNames = useMemo(
+    () => filteredRecords.filter((rec) => descriptionNeedsToggle(rec.description)).map((rec) => rec.name),
+    [filteredRecords],
+  );
+  const allExpanded = toggleNames.length > 0 && toggleNames.every((name) => expandedDescriptions.has(name));
   const hasDrift = sp.status === 'drift';
+  const toolFilterActive = findingsOnly || toolQuery !== '';
+
+  const toggleDescription = (toolName: string) => {
+    setExpandedDescriptions((prev) => {
+      const next = new Set(prev);
+      if (next.has(toolName)) next.delete(toolName);
+      else next.add(toolName);
+      return next;
+    });
+  };
+
+  const toggleAllDescriptions = () => {
+    setExpandedDescriptions((prev) => {
+      const next = new Set(prev);
+      if (allExpanded) {
+        for (const name of toggleNames) next.delete(name);
+      } else {
+        for (const name of toggleNames) next.add(name);
+      }
+      return next;
+    });
+  };
 
   const toggleRowFindings = (toolName: string) => {
     setExpandedFindings((prev) => {
@@ -187,13 +226,33 @@ export function PinsServerDetail({
             <ShieldAlert size={9} />
             Findings only
           </button>
-          {findingsOnly && (
+          {toggleNames.length > 0 && (
+            <button
+              type="button"
+              onClick={toggleAllDescriptions}
+              className="h-6 px-2 text-3xs font-medium text-text-secondary hover:text-text-primary hover:underline"
+            >
+              {allExpanded ? 'Collapse all' : 'Expand all'}
+            </button>
+          )}
+          {toolFilterActive && (
             <span className="text-3xs text-text-muted">
-              {flaggedRecords.length} of {toolRecords.length} tools
+              {filteredRecords.length} of {toolRecords.length} tools
             </span>
           )}
         </div>
+        <input
+          type="search"
+          value={toolQuery}
+          onChange={(e) => setToolQuery(e.target.value)}
+          aria-label="Filter tools by name"
+          placeholder="Filter tools"
+          spellCheck={false}
+          autoComplete="off"
+          className="h-6 w-full max-w-xs rounded border border-border/40 bg-background/60 px-2 text-2xs text-text-primary placeholder:text-text-muted"
+        />
         <div className="rounded-lg border border-border/40 bg-background/60 overflow-hidden">
+          {/* py-1 keeps ten two-line rows on screen at 1440x900 once the explainer is dismissed. */}
           <table className="w-full text-xs border-collapse">
             <thead>
               <tr className="border-b border-border/30">
@@ -203,12 +262,13 @@ export function PinsServerDetail({
               </tr>
             </thead>
             <tbody>
-              {visibleRecords.map((rec) => {
+              {filteredRecords.map((rec) => {
                 const findingsShown = expandedFindings.has(rec.name);
                 const hasFindings = (rec.findings?.length ?? 0) > 0;
+                const descriptionOpen = expandedDescriptions.has(rec.name);
                 return (
                   <tr key={rec.name} className="border-b border-border/20 last:border-b-0">
-                    <td className="px-3 py-2 align-top">
+                    <td className="px-3 py-1 align-top">
                       <div className="flex items-center gap-2">
                         <span className="font-mono text-text-primary">
                           {escapeNonPrintable(rec.name)}
@@ -223,11 +283,30 @@ export function PinsServerDetail({
                             <FindingsSummaryBadge findings={rec.findings} />
                           </button>
                         )}
+                        {descriptionNeedsToggle(rec.description) && (
+                          <button
+                            type="button"
+                            onClick={() => toggleDescription(rec.name)}
+                            aria-expanded={descriptionOpen}
+                            aria-label={
+                              descriptionOpen
+                                ? `Show less of the description for ${escapeNonPrintable(rec.name)}`
+                                : `Show full description for ${escapeNonPrintable(rec.name)}`
+                            }
+                            className="ml-auto flex-shrink-0 text-3xs text-primary hover:underline"
+                          >
+                            {descriptionOpen ? 'Show less' : 'Show full'}
+                          </button>
+                        )}
                       </div>
                       {rec.description && (
-                        <div className="text-3xs text-text-muted mt-0.5 whitespace-pre-wrap break-words">
-                          {escapeNonPrintable(rec.description)}
-                        </div>
+                        descriptionOpen ? (
+                          <ExpandedDescription description={rec.description} />
+                        ) : (
+                          <div className="text-3xs text-text-muted mt-0.5 leading-snug line-clamp-2 break-words">
+                            {escapeNonPrintable(rec.description)}
+                          </div>
+                        )
                       )}
                       {hasFindings && findingsShown && (
                         <div className="mt-1.5">
@@ -236,13 +315,13 @@ export function PinsServerDetail({
                       )}
                     </td>
                     <td
-                      className="px-3 py-2 align-top font-mono text-text-muted whitespace-nowrap"
+                      className="px-3 py-1 align-top font-mono text-text-muted whitespace-nowrap"
                       title={rec.hash}
                     >
                       {shortPinHash(rec.hash)}
                     </td>
                     <td
-                      className="px-3 py-2 align-top text-text-muted whitespace-nowrap"
+                      className="px-3 py-1 align-top text-text-muted whitespace-nowrap"
                       title={rec.pinned_at || undefined}
                     >
                       {rec.pinned_at ? formatRelativeTime(new Date(rec.pinned_at)) : '—'}
@@ -250,10 +329,14 @@ export function PinsServerDetail({
                   </tr>
                 );
               })}
-              {visibleRecords.length === 0 && (
+              {filteredRecords.length === 0 && (
                 <tr>
                   <td colSpan={3} className="px-3 py-4 text-center text-text-muted italic">
-                    {findingsOnly ? 'No tools with scan findings.' : 'No pinned tools.'}
+                    {toolQuery !== ''
+                      ? `No tools match "${escapeNonPrintable(toolQuery)}".`
+                      : findingsOnly
+                        ? 'No tools with scan findings.'
+                        : 'No pinned tools.'}
                   </td>
                 </tr>
               )}
@@ -302,6 +385,27 @@ export function PinsServerDetail({
           toolCount={sp.tool_count}
         />
       </div>
+    </div>
+  );
+}
+
+// Measure the escaped string: one hidden character renders as up to six
+// visible characters, so a short raw description can still need a toggle.
+function descriptionNeedsToggle(description: string | undefined): boolean {
+  if (!description) return false;
+  const escaped = escapeNonPrintable(description);
+  return escaped !== description || escaped.length > 80;
+}
+
+function ExpandedDescription({ description }: { description: string }) {
+  const lines = useMemo(() => escapedLines(description), [description]);
+  return (
+    <div className="mt-0.5">
+      {lines.map((line, index) => (
+        <div key={index} className="text-3xs text-text-muted leading-snug whitespace-pre-wrap break-words">
+          {line}
+        </div>
+      ))}
     </div>
   );
 }

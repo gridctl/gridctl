@@ -30,6 +30,7 @@ import { useListNav } from '../../hooks/useListNav';
 import { useUIStore } from '../../stores/useUIStore';
 import { WorkspaceShell } from '../layout/WorkspaceShell';
 import { PinsRail, type PinsKind } from '../pins/PinsRail';
+import { PinsExplainer } from '../pins/PinsExplainer';
 import { PinsServerDetail, TOOLS_SECTION_ID } from '../pins/PinsServerDetail';
 import { PinsSkillDetail } from '../pins/PinsSkillDetail';
 import { PinsContextDetail } from '../pins/PinsContextDetail';
@@ -127,6 +128,16 @@ export function PinsWorkspace() {
     });
   }, [hookPins]);
 
+  const driftCounts: Record<PinsKind, number> = useMemo(
+    () => ({
+      server: entries.filter(([, sp]) => sp.status === 'drift').length,
+      skill: skillEntries.filter(([, pin]) => pin.status === 'drift').length,
+      context: contextEntries.filter(([, pin]) => pin.status === 'drift').length,
+      hook: hookEntries.filter(([, pin]) => pin.status === 'drift').length,
+    }),
+    [entries, skillEntries, contextEntries, hookEntries],
+  );
+
   const updateParams = useCallback(
     (mutate: (p: URLSearchParams) => void) => {
       setSearchParams(
@@ -202,27 +213,41 @@ export function PinsWorkspace() {
         ? false
         : (pinsPrefs.attentionOnly ?? attentionDefault);
 
-  // The active selection stays visible even when the filter would drop it,
-  // so a deep link never lands on a silently reselected item.
+  // Rail search is local: not in the URL, not persisted, cleared on kind change.
+  const [railSearch, setRailSearch] = useState('');
+  const [searchKind, setSearchKind] = useState(kind);
+  if (searchKind !== kind) {
+    setSearchKind(kind);
+    setRailSearch('');
+  }
+  const railQuery = railSearch.trim().toLowerCase();
+  const searchInputRef = useRef<HTMLInputElement>(null);
+
+  // The active selection stays visible even when attention or search would
+  // drop it, so typing a query never changes the reviewed item or its URL.
   const visibleEntries = useMemo(() => {
-    if (!attentionOnly) return entries;
-    return entries.filter((e) => needsAttention(e) || e[0] === serverParam);
-  }, [entries, attentionOnly, needsAttention, serverParam]);
+    return entries.filter(
+      (e) => (passesRailFilters(e, attentionOnly, needsAttention, railQuery) || e[0] === serverParam),
+    );
+  }, [entries, attentionOnly, needsAttention, serverParam, railQuery]);
 
   const visibleSkillEntries = useMemo(() => {
-    if (!attentionOnly) return skillEntries;
-    return skillEntries.filter((e) => skillNeedsAttention(e) || e[0] === skillParam);
-  }, [skillEntries, attentionOnly, skillNeedsAttention, skillParam]);
+    return skillEntries.filter(
+      (e) => (passesRailFilters(e, attentionOnly, skillNeedsAttention, railQuery) || e[0] === skillParam),
+    );
+  }, [skillEntries, attentionOnly, skillNeedsAttention, skillParam, railQuery]);
 
   const visibleContextEntries = useMemo(() => {
-    if (!attentionOnly) return contextEntries;
-    return contextEntries.filter((e) => contextNeedsAttention(e) || e[0] === fragmentParam);
-  }, [contextEntries, attentionOnly, contextNeedsAttention, fragmentParam]);
+    return contextEntries.filter(
+      (e) => (passesRailFilters(e, attentionOnly, contextNeedsAttention, railQuery) || e[0] === fragmentParam),
+    );
+  }, [contextEntries, attentionOnly, contextNeedsAttention, fragmentParam, railQuery]);
 
   const visibleHookEntries = useMemo(() => {
-    if (!attentionOnly) return hookEntries;
-    return hookEntries.filter((e) => hookNeedsAttention(e) || e[0] === hookParam);
-  }, [hookEntries, attentionOnly, hookNeedsAttention, hookParam]);
+    return hookEntries.filter(
+      (e) => (passesRailFilters(e, attentionOnly, hookNeedsAttention, railQuery) || e[0] === hookParam),
+    );
+  }, [hookEntries, attentionOnly, hookNeedsAttention, hookParam, railQuery]);
 
   const activeVisible =
     kind === 'server'
@@ -448,6 +473,11 @@ export function PinsWorkspace() {
     });
   }, [attentionOnly, attentionDefault, updateParams]);
 
+  const showAllInRail = useCallback(() => {
+    setRailSearch('');
+    if (attentionOnly) toggleAttention();
+  }, [attentionOnly, toggleAttention]);
+
   // ?view= targeting: scroll the requested section into view once the
   // selection has rendered. rAF defers past the commit; scrollIntoView is
   // absent in jsdom, hence the optional call.
@@ -480,6 +510,7 @@ export function PinsWorkspace() {
       const name = activeVisible[i]?.[0];
       if (name) applySelection(name);
     },
+    onSlash: () => searchInputRef.current?.focus(),
   });
 
   usePinsCommands({
@@ -518,16 +549,31 @@ export function PinsWorkspace() {
             onSelect={applySelection}
             attentionOnly={attentionOnly}
             onToggleAttention={toggleAttention}
-            isOutsideFilter={(name) =>
-              attentionOnly &&
-              (kind === 'server'
-                ? !entries.filter(needsAttention).some(([n]) => n === name)
-                : kind === 'skill'
-                  ? !skillEntries.filter(skillNeedsAttention).some(([n]) => n === name)
-                  : kind === 'context'
-                    ? !contextEntries.filter(contextNeedsAttention).some(([n]) => n === name)
-                    : !hookEntries.filter(hookNeedsAttention).some(([n]) => n === name))
-            }
+            search={railSearch}
+            onSearchChange={setRailSearch}
+            searchInputRef={searchInputRef}
+            driftCounts={driftCounts}
+            isOutsideFilter={(name) => {
+              const list =
+                kind === 'server'
+                  ? entries
+                  : kind === 'skill'
+                    ? skillEntries
+                    : kind === 'context'
+                      ? contextEntries
+                      : hookEntries;
+              const needs =
+                kind === 'server'
+                  ? needsAttention
+                  : kind === 'skill'
+                    ? skillNeedsAttention
+                    : kind === 'context'
+                      ? contextNeedsAttention
+                      : hookNeedsAttention;
+              const entry = list.find(([n]) => n === name);
+              if (!entry) return false;
+              return !passesRailFilters(entry, attentionOnly, needs, railQuery);
+            }}
           />
         }
         minLeftPx={220}
@@ -540,16 +586,41 @@ export function PinsWorkspace() {
             compact={compact}
             summary={(
               <span className="font-mono">
-                {kind === 'server'
-                  ? headerTally(entries)
-                  : kind === 'skill'
-                    ? skillHeaderTally(skillEntries)
-                    : kind === 'context'
-                      ? `${contextEntries.length} ${contextEntries.length === 1 ? 'fragment' : 'fragments'} pinned`
-                      : hookHeaderTally(hookEntries)}
+                <HeaderTallyWithFilter
+                  tally={
+                    kind === 'server'
+                      ? headerTally(entries)
+                      : kind === 'skill'
+                        ? skillHeaderTally(skillEntries)
+                        : kind === 'context'
+                          ? `${contextEntries.length} ${contextEntries.length === 1 ? 'fragment' : 'fragments'} pinned`
+                          : hookHeaderTally(hookEntries)
+                  }
+                  shown={activeVisible.length}
+                  total={activeCount}
+                  attentionOnly={attentionOnly}
+                  searchActive={railQuery !== ''}
+                  onShowAll={showAllInRail}
+                />
               </span>
             )}
+            actions={
+              pinsPrefs.explainerDismissed ? (
+                <button
+                  type="button"
+                  onClick={() => useUIStore.getState().setPinsPrefs({ explainerDismissed: false })}
+                  className="text-xs text-primary hover:underline"
+                >
+                  What is a pin?
+                </button>
+              ) : undefined
+            }
           />
+          {!pinsPrefs.explainerDismissed && (
+            <PinsExplainer
+              onDismiss={() => useUIStore.getState().setPinsPrefs({ explainerDismissed: true })}
+            />
+          )}
 
           <div className="flex-1 min-h-0 overflow-y-auto scrollbar-dark flex flex-col">
             {activeError && activeMap === null ? (
@@ -578,8 +649,8 @@ export function PinsWorkspace() {
                     <EmptyState
                       icon={Pin}
                       tone="primary"
-                      title="No servers pinned yet"
-                      description="Servers are pinned automatically on first verify after deploy. If schema pinning is disabled in your stack, nothing will appear here."
+                      title="No MCP servers pinned yet"
+                      description="MCP servers are pinned automatically on first verify after deploy. If schema pinning is disabled in your stack, nothing will appear here."
                       className="flex-1"
                     />
                   ) : kind === 'skill' ? (
@@ -603,7 +674,7 @@ export function PinsWorkspace() {
                       icon={Pin}
                       tone="primary"
                       title="No fragment pins yet"
-                      description="Context fragments are pinned on the next sync. Run gridctl ctx sync, then review drift here."
+                      description="Context fragments are pinned on the next sync. Use Sync all in Global Context, or run gridctl ctx sync, then review drift here."
                       className="flex-1"
                     />
                   )
@@ -650,13 +721,14 @@ export function PinsWorkspace() {
   );
 }
 
-// headerTally summarizes the rail: "N servers pinned · X drifted · Y with
+// headerTally summarizes the rail: "N MCP servers pinned · X drifted · Y with
 // findings", omitting zero segments so a quiet stack reads as before. Always
-// computed over ALL pins, never the attention-filtered view.
+// computed over ALL pins, never the attention-filtered view. The showing
+// suffix, when the rail is hiding rows, is added by HeaderTallyWithFilter.
 function headerTally(entries: Array<[string, ServerPins]>): string {
   const drifted = entries.filter(([, sp]) => sp.status === 'drift').length;
   const withFindings = entries.filter(([, sp]) => countServerAlertFindings(sp) > 0).length;
-  const parts = [`${entries.length} ${entries.length === 1 ? 'server' : 'servers'} pinned`];
+  const parts = [`${entries.length} ${entries.length === 1 ? 'MCP server' : 'MCP servers'} pinned`];
   if (drifted > 0) parts.push(`${drifted} drifted`);
   if (withFindings > 0) parts.push(`${withFindings} with findings`);
   return parts.join(' · ');
@@ -678,6 +750,55 @@ function hookHeaderTally(entries: Array<[string, HookPin]>): string {
   if (drifted > 0) parts.push(`${drifted} drifted`);
   if (withFindings > 0) parts.push(`${withFindings} with findings`);
   return parts.join(' · ');
+}
+
+function HeaderTallyWithFilter({
+  tally,
+  shown,
+  total,
+  attentionOnly,
+  searchActive,
+  onShowAll,
+}: {
+  tally: string;
+  shown: number;
+  total: number;
+  attentionOnly: boolean;
+  searchActive: boolean;
+  onShowAll: () => void;
+}) {
+  if (shown >= total) return tally;
+  const cause =
+    attentionOnly && searchActive
+      ? 'Attention filter and search active'
+      : attentionOnly
+        ? 'Attention filter on'
+        : 'search active';
+  return (
+    <>
+      {tally}
+      {' · '}
+      showing {shown} of {total}
+      {' · '}
+      {cause}{' '}
+      <button type="button" onClick={onShowAll} className="font-sans text-primary hover:underline">
+        Show all
+      </button>
+    </>
+  );
+}
+
+// A selected row stays listed when it fails attention or search, so the
+// review target does not move while the operator is filtering.
+function passesRailFilters<T>(
+  entry: [string, T],
+  attentionOnly: boolean,
+  needsAttention: (entry: [string, T]) => boolean,
+  query: string,
+): boolean {
+  if (attentionOnly && !needsAttention(entry)) return false;
+  if (query !== '' && !entry[0].toLowerCase().includes(query)) return false;
+  return true;
 }
 
 export default PinsWorkspace;

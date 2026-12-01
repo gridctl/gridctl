@@ -1,3 +1,4 @@
+import type { RefObject } from 'react';
 import { CheckCircle2, GitBranch, Lock, LockOpen, ShieldAlert } from 'lucide-react';
 import { cn } from '../../lib/cn';
 import type { ContextPin, ServerPins, SkillPin } from '../../lib/api';
@@ -34,6 +35,11 @@ interface PinsRailProps {
   onToggleAttention: () => void;
   /** Marks the row kept visible only because it is the active selection. */
   isOutsideFilter: (name: string) => boolean;
+  search: string;
+  onSearchChange: (value: string) => void;
+  searchInputRef: RefObject<HTMLInputElement | null>;
+  /** Unfiltered drift counts, one per kind, including kinds with zero. */
+  driftCounts: Record<PinsKind, number>;
 }
 
 export function PinsRail({
@@ -50,6 +56,10 @@ export function PinsRail({
   attentionOnly,
   onToggleAttention,
   isOutsideFilter,
+  search,
+  onSearchChange,
+  searchInputRef,
+  driftCounts,
 }: PinsRailProps) {
   const visibleCount =
     kind === 'server'
@@ -59,50 +69,89 @@ export function PinsRail({
         : kind === 'context'
           ? contextEntries.length
           : hookEntries.length;
-  const noun = kind === 'server' ? 'server' : kind === 'skill' ? 'skill' : kind === 'context' ? 'fragment' : 'hook';
+  const noun = kind === 'server' ? 'MCP server' : kind === 'skill' ? 'skill' : kind === 'context' ? 'fragment' : 'hook';
+  const searchLabel =
+    kind === 'server'
+      ? 'Search pinned MCP servers'
+      : kind === 'skill'
+        ? 'Search pinned skills'
+        : kind === 'context'
+          ? 'Search pinned fragments'
+          : 'Search pinned hooks';
+  const trimmedSearch = search.trim();
   return (
     <aside aria-label="Pins rail" className="h-full flex flex-col bg-surface border-r border-border-subtle">
       <div
         className={cn(
-          'flex-shrink-0 px-3 border-b border-border-subtle/60 flex items-center justify-between gap-2',
+          'flex-shrink-0 px-3 border-b border-border-subtle/60 space-y-2',
           compact ? 'py-2' : 'py-3',
         )}
       >
-        <div className="flex items-center gap-1" role="group" aria-label="Pin kind">
-          {(['server', 'skill', 'context', 'hook'] as const).map((k) => (
-            <button
-              key={k}
-              onClick={() => onKindChange(k)}
-              aria-pressed={kind === k}
-              className={cn(
-                'h-6 px-2 text-3xs font-medium rounded border transition-colors',
-                kind === k
-                  ? 'bg-primary/10 text-primary border-primary/25'
-                  : 'bg-background/60 text-text-muted border-border/40 hover:text-text-secondary hover:border-border/60',
-              )}
-            >
-              {k === 'server' ? 'Servers' : k === 'skill' ? 'Skills' : k === 'context' ? 'Context' : 'Hooks'}
-            </button>
-          ))}
+        <div className="flex flex-wrap items-center gap-1" role="group" aria-label="Pin kind">
+          {(['server', 'skill', 'context', 'hook'] as const).map((k) => {
+            const label = KIND_LABELS[k];
+            const drifted = driftCounts[k];
+            return (
+              <button
+                key={k}
+                type="button"
+                onClick={() => onKindChange(k)}
+                aria-pressed={kind === k}
+                aria-label={drifted > 0 ? `${label}, ${drifted} drifted` : undefined}
+                className={cn(
+                  'h-6 px-2 text-3xs font-medium rounded border transition-colors inline-flex items-center',
+                  kind === k
+                    ? 'bg-primary/10 text-primary border-primary/25'
+                    : 'bg-background/60 text-text-muted border-border/40 hover:text-text-secondary hover:border-border/60',
+                )}
+              >
+                {label}
+                {drifted > 0 && (
+                  <span className="ml-1 inline-flex min-w-4 items-center justify-center rounded-full bg-status-pending/15 px-1 text-3xs text-status-pending">
+                    {drifted}
+                  </span>
+                )}
+              </button>
+            );
+          })}
         </div>
-        <button
-          onClick={onToggleAttention}
-          aria-pressed={attentionOnly}
-          title={
-            attentionOnly
-              ? `Show all pinned ${noun}s`
-              : `Show only ${noun}s with drift or warn-or-critical findings`
-          }
-          className={cn(
-            'h-6 px-2 text-3xs font-medium rounded border transition-colors flex items-center gap-1 flex-shrink-0',
-            attentionOnly
-              ? 'bg-status-pending/15 text-status-pending border-status-pending/30'
-              : 'bg-background/60 text-text-muted border-border/40 hover:text-text-secondary hover:border-border/60',
-          )}
-        >
-          <ShieldAlert size={9} />
-          Attention
-        </button>
+        <div className="flex items-center gap-2">
+          <input
+            ref={searchInputRef}
+            type="search"
+            value={search}
+            onChange={(e) => onSearchChange(e.target.value)}
+            onKeyDown={(e) => {
+              if (e.key !== 'Escape') return;
+              e.preventDefault();
+              onSearchChange('');
+            }}
+            aria-label={searchLabel}
+            placeholder="Search"
+            spellCheck={false}
+            autoComplete="off"
+            className="h-6 min-w-0 flex-1 rounded border border-border/40 bg-background/60 px-2 text-2xs text-text-primary placeholder:text-text-muted"
+          />
+          <button
+            type="button"
+            onClick={onToggleAttention}
+            aria-pressed={attentionOnly}
+            title={
+              attentionOnly
+                ? `Show all pinned ${noun}s`
+                : `Show only ${noun}s with drift or warn-or-critical findings`
+            }
+            className={cn(
+              'h-6 px-2 text-3xs font-medium rounded border transition-colors flex items-center gap-1 flex-shrink-0',
+              attentionOnly
+                ? 'bg-status-pending/15 text-status-pending border-status-pending/30'
+                : 'bg-background/60 text-text-muted border-border/40 hover:text-text-secondary hover:border-border/60',
+            )}
+          >
+            <ShieldAlert size={9} />
+            Attention
+          </button>
+        </div>
       </div>
 
       <div className="flex-1 min-h-0 overflow-y-auto scrollbar-dark px-2 py-2 space-y-0.5" {...listNavProps}>
@@ -191,11 +240,27 @@ export function PinsRail({
             />
           ))}
 
-        {attentionOnly && visibleCount === 0 && (
+        {visibleCount === 0 && trimmedSearch !== '' && (
+          <div className="px-3 py-6 text-center space-y-2">
+            <p className="text-2xs text-text-muted">
+              No matches for "{escapeNonPrintable(trimmedSearch)}"
+            </p>
+            <button
+              type="button"
+              onClick={() => onSearchChange('')}
+              className="text-2xs text-primary hover:underline"
+            >
+              Clear search
+            </button>
+          </div>
+        )}
+
+        {attentionOnly && visibleCount === 0 && trimmedSearch === '' && (
           <div className="px-3 py-6 text-center space-y-2">
             <CheckCircle2 size={16} className="mx-auto text-status-running/70" />
             <p className="text-2xs text-text-muted">All clear: no drift or findings.</p>
             <button
+              type="button"
               onClick={onToggleAttention}
               className="text-2xs text-primary hover:underline"
             >
@@ -234,7 +299,7 @@ function RailRow({
       onClick={() => onSelect(name)}
       aria-current={active}
       {...listNavRowProps}
-      title={outside ? 'Not in the attention filter' : undefined}
+      title={outside ? 'Not in the current filter' : undefined}
       className={cn(
         'w-full flex flex-col gap-0.5 px-3 py-1.5 rounded-md text-left transition-colors',
         active
@@ -276,6 +341,13 @@ function RailRow({
     </button>
   );
 }
+
+const KIND_LABELS: Record<PinsKind, string> = {
+  server: 'MCP servers',
+  skill: 'Skills',
+  context: 'Context',
+  hook: 'Hooks',
+};
 
 type SkillRailItem =
   | { type: 'group'; repo: string; count: number }

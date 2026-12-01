@@ -294,11 +294,14 @@ export interface PinsPrefs {
   attentionOnly: boolean | null;
   /** Pinned-records table filtered to tools with findings. */
   findingsOnly: boolean;
+  /** The Pins explainer under the workspace header has been dismissed. */
+  explainerDismissed: boolean;
 }
 
 const PINS_PREFS_DEFAULTS: PinsPrefs = {
   attentionOnly: null,
   findingsOnly: false,
+  explainerDismissed: false,
 };
 
 function normalizePinsPrefs(value: unknown): PinsPrefs {
@@ -306,6 +309,7 @@ function normalizePinsPrefs(value: unknown): PinsPrefs {
   return {
     attentionOnly: typeof v.attentionOnly === 'boolean' ? v.attentionOnly : null,
     findingsOnly: typeof v.findingsOnly === 'boolean' ? v.findingsOnly : false,
+    explainerDismissed: typeof v.explainerDismissed === 'boolean' ? v.explainerDismissed : false,
   };
 }
 

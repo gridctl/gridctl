@@ -1,4 +1,4 @@
-import { useEffect, useMemo, useState } from 'react';
+import { useEffect, useId, useMemo, useState } from 'react';
 import {
   CheckCircle2,
   ChevronDown,
@@ -43,6 +43,7 @@ import { PINS_APPROVE_KEYS } from '../../lib/shortcuts';
 import { copyWithToast, showToast } from '../ui/Toast';
 import { describeError, isCancellation } from '../../lib/describeError';
 import { ApprovalFields } from './PinApprovalHistory';
+import { PinDriftConsequence } from './PinsExplainer';
 import {
   approvalRisk,
   credentialRefusalText,
@@ -84,6 +85,7 @@ export function DriftSection({ serverName }: { serverName: string }) {
   const [confirmOpen, setConfirmOpen] = useState(false);
   const [reason, setReason] = useState('');
   const [evidence, setEvidence] = useState('');
+  const disabledReasonId = useId();
   // Bumped by Retry and by a failed approve so the effect refetches.
   const [attempt, setAttempt] = useState(0);
 
@@ -207,6 +209,13 @@ export function DriftSection({ serverName }: { serverName: string }) {
     }
   };
 
+  // aria-disabled while the diff has not loaded. The visible reason is linked
+  // with aria-describedby; the existing tooltip id is merged onto that attribute.
+  const approveUnavailable = diff === null;
+  const disabledReason = approveUnavailable
+    ? 'Loading the changes. Approve is available once they are shown.'
+    : null;
+
   return (
     <>
     <section
@@ -253,6 +262,11 @@ export function DriftSection({ serverName }: { serverName: string }) {
             <RefreshCw size={11} className={cn(isReverifying && 'animate-spin')} />
           </button>
         </div>
+      </div>
+
+      <PinDriftConsequence kind="server" />
+
+      <div className="flex flex-wrap items-end gap-3">
         <ApprovalFields
           reason={reason}
           onReason={setReason}
@@ -268,6 +282,7 @@ export function DriftSection({ serverName }: { serverName: string }) {
           // native disabled: the confirm dialog restores focus here on close,
           // and a disabled button cannot take it.
           aria-disabled={diff === null || undefined}
+          aria-describedby={disabledReason ? disabledReasonId : undefined}
           aria-busy={isApproving}
           aria-keyshortcuts={APPROVE_ARIA_KEYSHORTCUTS}
           className={cn(
@@ -293,6 +308,11 @@ export function DriftSection({ serverName }: { serverName: string }) {
         <span aria-hidden="true" title="Ctrl or Cmd + Enter approves">
           <ShortcutKeys keys={PINS_APPROVE_KEYS} />
         </span>
+        {disabledReason && (
+          <p id={disabledReasonId} className="basis-full text-2xs text-text-secondary">
+            {disabledReason}
+          </p>
+        )}
       </div>
 
       {error && (

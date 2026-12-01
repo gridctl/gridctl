@@ -27,6 +27,7 @@ import { ShortcutKeys } from '../ui/ShortcutKeys';
 import { PINS_APPROVE_KEYS } from '../../lib/shortcuts';
 import { showToast } from '../ui/Toast';
 import { ApprovalFields, PinApprovalHistory } from './PinApprovalHistory';
+import { PinDriftConsequence } from './PinsExplainer';
 import { approvalRisk, credentialRefusalText, splitEvidence } from './pinApproval';
 import { ApprovalRiskNotes } from './ApprovalRiskNotes';
 import { ConfirmDialog } from '../ui/ConfirmDialog';
@@ -296,6 +297,7 @@ function ContextDriftSection({
     >
       <div className="flex items-center gap-3 flex-wrap">
         <h3 className="text-xs font-medium text-status-pending">Pin drift</h3>
+        <PinDriftConsequence kind="context" />
         <div className="ml-auto flex items-start gap-2">
           <ApprovalFields
             reason={reason}

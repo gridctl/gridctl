@@ -85,7 +85,7 @@ describe('context pin workspace', () => {
         </MemoryRouter>
       </CommandRegistryProvider>,
     );
-    expect(screen.getByRole('button', { name: 'Context' })).toHaveAttribute('aria-pressed', 'true');
+    expect(screen.getByRole('button', { name: 'Context, 1 drifted' })).toHaveAttribute('aria-pressed', 'true');
     expect(screen.getByRole('button', { name: /^style/ })).toHaveAttribute('aria-current', 'true');
   });
 });
@@ -559,7 +559,7 @@ describe('context pin detail review', () => {
     );
     const button = await screen.findByRole('button', { name: 'Approve' });
     await waitFor(() => expect(button).toBeEnabled());
-    expect(screen.getByTestId('pins:reset')).toHaveTextContent('Pins: Reset Selected Pin');
+    expect(screen.getByTestId('pins:reset')).toHaveTextContent('Pins: Reset Pin for Selected Item');
     run('pins:approve');
     await waitFor(() => expect(approve).toHaveBeenCalledWith('style', 'abc', undefined));
     run('pins:reset');

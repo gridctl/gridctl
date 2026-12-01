@@ -1,5 +1,5 @@
 import { describe, it, expect } from 'vitest';
-import { escapeNonPrintable, shortPinHash } from '../lib/nonPrintable';
+import { escapeNonPrintable, escapedLines, shortPinHash } from '../lib/nonPrintable';
 
 describe('escapeNonPrintable', () => {
   it('leaves printable text untouched', () => {
@@ -33,6 +33,39 @@ describe('escapeNonPrintable', () => {
 
   it('escapes C0 controls', () => {
     expect(escapeNonPrintable('bell')).toBe('bell\\u0007');
+  });
+});
+
+describe('escapedLines', () => {
+  it('joins back to escapeNonPrintable for the required cases', () => {
+    const samples = [
+      'line\nbreak',
+      'crlf\r\nnext',
+      'lone\rreturn',
+      'literal \\n not a newline',
+      'sep\u2028line',
+      '',
+      'trailing\n',
+      '\n',
+      'a\n\nb',
+      'zero\u200bwidth\nsecond',
+    ];
+    for (const sample of samples) {
+      expect(escapedLines(sample).join('')).toBe(escapeNonPrintable(sample));
+    }
+  });
+
+  it('keeps a newline marker on the segment that ended with one and drops the empty tail', () => {
+    expect(escapedLines('hello\nworld')).toEqual(['hello\\n', 'world']);
+    expect(escapedLines('hello\r\nworld')).toEqual(['hello\\r\\n', 'world']);
+    expect(escapedLines('hello\n')).toEqual(['hello\\n']);
+  });
+
+  it('does not split on a lone CR, a line separator, or a literal backslash-n', () => {
+    expect(escapedLines('a\rb')).toEqual(['a\\rb']);
+    expect(escapedLines('a\u2028b')).toEqual(['a\\u2028b']);
+    expect(escapedLines('a\u2029b')).toEqual(['a\\u2029b']);
+    expect(escapedLines('a\\nb')).toEqual(['a\\\\nb']);
   });
 });
 
