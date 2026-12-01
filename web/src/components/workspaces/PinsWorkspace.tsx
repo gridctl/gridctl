@@ -554,25 +554,19 @@ export function PinsWorkspace() {
             searchInputRef={searchInputRef}
             driftCounts={driftCounts}
             isOutsideFilter={(name) => {
-              const list =
-                kind === 'server'
-                  ? entries
-                  : kind === 'skill'
-                    ? skillEntries
-                    : kind === 'context'
-                      ? contextEntries
-                      : hookEntries;
-              const needs =
-                kind === 'server'
-                  ? needsAttention
-                  : kind === 'skill'
-                    ? skillNeedsAttention
-                    : kind === 'context'
-                      ? contextNeedsAttention
-                      : hookNeedsAttention;
-              const entry = list.find(([n]) => n === name);
-              if (!entry) return false;
-              return !passesRailFilters(entry, attentionOnly, needs, railQuery);
+              // One branch per kind. Two independent ternaries leave the entry
+              // and the predicate as unrelated unions, which passesRailFilters
+              // cannot accept.
+              if (kind === 'server') {
+                return railEntryOutside(name, entries, attentionOnly, needsAttention, railQuery);
+              }
+              if (kind === 'skill') {
+                return railEntryOutside(name, skillEntries, attentionOnly, skillNeedsAttention, railQuery);
+              }
+              if (kind === 'context') {
+                return railEntryOutside(name, contextEntries, attentionOnly, contextNeedsAttention, railQuery);
+              }
+              return railEntryOutside(name, hookEntries, attentionOnly, hookNeedsAttention, railQuery);
             }}
           />
         }
@@ -790,6 +784,18 @@ function HeaderTallyWithFilter({
 
 // A selected row stays listed when it fails attention or search, so the
 // review target does not move while the operator is filtering.
+function railEntryOutside<T>(
+  name: string,
+  list: Array<[string, T]>,
+  attentionOnly: boolean,
+  needsAttention: (entry: [string, T]) => boolean,
+  query: string,
+): boolean {
+  const entry = list.find(([n]) => n === name);
+  if (!entry) return false;
+  return !passesRailFilters(entry, attentionOnly, needsAttention, query);
+}
+
 function passesRailFilters<T>(
   entry: [string, T],
   attentionOnly: boolean,

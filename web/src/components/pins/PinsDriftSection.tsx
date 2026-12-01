@@ -209,12 +209,15 @@ export function DriftSection({ serverName }: { serverName: string }) {
     }
   };
 
-  // aria-disabled while the diff has not loaded. The visible reason is linked
-  // with aria-describedby; the existing tooltip id is merged onto that attribute.
-  const approveUnavailable = diff === null;
-  const disabledReason = approveUnavailable
-    ? 'Loading the changes. Approve is available once they are shown.'
-    : null;
+  // aria-disabled while the diff has not loaded, including a failed load.
+  // The visible reason is linked with aria-describedby. The loading tooltip
+  // is merged onto that attribute only while the fetch is still in flight;
+  // a failed load has nothing to review, so that tooltip stays off.
+  const disabledReason = error
+    ? 'The changes could not be loaded. Retry before approving.'
+    : diff === null
+      ? 'Loading the changes. Approve is available once they are shown.'
+      : null;
 
   return (
     <>
@@ -274,7 +277,7 @@ export function DriftSection({ serverName }: { serverName: string }) {
           onEvidence={setEvidence}
           reasonRequired={false}
         />
-        <Tooltip content={diff === null ? 'Review the changes below before approving' : null}>
+        <Tooltip content={diff === null && error === null ? 'Review the changes below before approving' : null}>
         <button
           id={APPROVE_BUTTON_ID}
           onClick={handleApproveClick}

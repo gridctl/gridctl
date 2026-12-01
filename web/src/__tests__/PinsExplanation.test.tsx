@@ -319,7 +319,7 @@ describe('pins rail and header filters', () => {
     expect(screen.getByText(/Attention filter on/)).toBeInTheDocument();
     expect(screen.queryByRole('button', { name: /^github/ })).not.toBeInTheDocument();
 
-    fireEvent.click(screen.getByRole('button', { name: 'Show all', exact: true }));
+    fireEvent.click(screen.getByRole('button', { name: 'Show all' }));
     expect(screen.getByRole('button', { name: /^github/ })).toBeInTheDocument();
     expect(screen.getByRole('button', { name: /^zapier/ })).toBeInTheDocument();
     expect(screen.queryByText(/showing 1 of 2/)).not.toBeInTheDocument();
@@ -355,7 +355,7 @@ describe('pins rail and header filters', () => {
       target: { value: 'git' },
     });
     expect(screen.getByText(/Attention filter and search active/)).toBeInTheDocument();
-    fireEvent.click(screen.getByRole('button', { name: 'Show all', exact: true }));
+    fireEvent.click(screen.getByRole('button', { name: 'Show all' }));
     expect(screen.getByRole('searchbox', { name: 'Search pinned MCP servers' })).toHaveValue('');
     expect(screen.getByRole('button', { name: 'Attention' })).toHaveAttribute('aria-pressed', 'false');
 
@@ -398,6 +398,17 @@ describe('approval row and wording', () => {
     expect(approve.getAttribute('aria-describedby')?.split(/\s+/)).toContain(loading.id);
     expect(screen.getByLabelText('Approval reason')).toBeInTheDocument();
     expect(screen.getByLabelText('Evidence references, one per line')).toBeInTheDocument();
+  });
+
+  it('explains a failed server diff instead of a loading state', async () => {
+    vi.spyOn(api, 'fetchPinsDiff').mockRejectedValue(new Error('offline'));
+    renderWorkspace('/pins?server=zapier');
+    const failed = await screen.findByText('The changes could not be loaded. Retry before approving.');
+    const approve = screen.getByRole('button', { name: /^approve/i });
+    expect(approve).toHaveAccessibleDescription('The changes could not be loaded. Retry before approving.');
+    expect(approve.getAttribute('aria-describedby')?.split(/\s+/)).toContain(failed.id);
+    expect(screen.queryByText(/Loading the changes/)).not.toBeInTheDocument();
+    expect(screen.getByRole('alert')).toHaveTextContent('offline');
   });
 
   it('explains a failed skill diff and a required reason', async () => {
