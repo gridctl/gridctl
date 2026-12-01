@@ -219,12 +219,46 @@ class CheckTests(unittest.TestCase):
             json.dumps({"routes": {"initial": {"max_kb": 1, "forbid": ["vendor-charts"]}}}),
             json.dumps({"routes": {"StackWorkspace": {"max_kb": 1, "forbid": [""]}}}),
             json.dumps({"routes": {}}),
+            '{"routes": {"initial": {"max_kb": 700}, "initial": {"max_kb": 1}}}',
+            '{"routes": {"initial": {"max_kb": 1}, "initial": {"max_kb": 700}}}',
+            '{"routes": {"initial": {"max_kb": 1, "max_kb": 700}}}',
+            '{"routes": {"initial": {"max_kb": ' + ("9" * 400) + "}}}",
         ]
         for raw in cases:
-            with self.subTest(raw=raw):
+            with self.subTest(raw=raw[:80]):
                 result = run_report(self.dist, self.budgets(raw))
                 self.assertEqual(result.returncode, 2, result.stderr)
                 self.assertEqual(len(result.stderr.strip().splitlines()), 1)
+                self.assertNotIn("Traceback", result.stderr)
+
+    def test_duplicate_key_cannot_loosen_a_budget(self):
+        # Last-wins would read this as 700 kB and exit 0. A repeated key is malformed.
+        raw = '{"routes": {"initial": {"max_kb": 1}, "initial": {"max_kb": 700}}}'
+        result = run_report(self.dist, self.budgets(raw))
+        self.assertEqual(result.returncode, 2, result.stderr)
+        self.assertIn("duplicate key", result.stderr)
+        self.assertEqual(len(result.stderr.strip().splitlines()), 1)
+
+    def test_unreadable_index_html_exits_2(self):
+        index = self.dist / "index.html"
+        index.write_bytes(index.read_bytes() + b"\xff")
+        result = run_report(self.dist)
+        self.assertEqual(result.returncode, 2, result.stderr)
+        self.assertIn("unreadable", result.stderr)
+        self.assertEqual(len(result.stderr.strip().splitlines()), 1)
+        self.assertNotIn("Traceback", result.stderr)
+
+    def test_unreadable_chunk_exits_2(self):
+        chunk = self.dist / "assets" / "shared-bbb.js"
+        chunk.chmod(0)
+        try:
+            result = run_report(self.dist)
+        finally:
+            chunk.chmod(0o644)
+        self.assertEqual(result.returncode, 2, result.stderr)
+        self.assertIn("unreadable", result.stderr)
+        self.assertEqual(len(result.stderr.strip().splitlines()), 1)
+        self.assertNotIn("Traceback", result.stderr)
 
     def test_budget_for_an_absent_route_exits_2(self):
         path = self.budgets({"routes": {"MissingWorkspace": {"max_kb": 10}}})
@@ -246,6 +280,34 @@ class CheckTests(unittest.TestCase):
         self.assertIn("| StackWorkspace |", text)
         # Route rows are sorted by name; Connections comes before Stack.
         self.assertLess(text.index("ConnectionsWorkspace"), text.index("StackWorkspace"))
+
+    def test_step_summary_records_violations(self):
+        summary = Path(self.tmp.name) / "summary.md"
+        path = self.budgets({"routes": {"ConnectionsWorkspace": {"max_kb": 0.1}}})
+        result = run_report(self.dist, path, summary=summary)
+        self.assertEqual(result.returncode, 1, result.stderr)
+        text = summary.read_text()
+        self.assertIn("| ConnectionsWorkspace |", text)
+        self.assertIn("FAIL ConnectionsWorkspace is", text)
+        self.assertIn("over the 0.1 kB budget", text)
+
+    def test_step_summary_failure_still_prints_the_table(self):
+        missing = Path(self.tmp.name) / "missing-dir" / "summary.md"
+        result = run_report(self.dist, summary=missing)
+        self.assertEqual(result.returncode, 2, result.stderr)
+        self.assertEqual(len(result.stderr.strip().splitlines()), 1)
+        self.assertIn("step summary", result.stderr)
+        self.assertIn("initial", result.stdout)
+        self.assertIn("ConnectionsWorkspace", result.stdout)
+
+    def test_summary_failure_does_not_hide_a_budget_violation(self):
+        missing = Path(self.tmp.name) / "missing-dir" / "summary.md"
+        path = self.budgets({"routes": {"ConnectionsWorkspace": {"max_kb": 0.1}}})
+        result = run_report(self.dist, path, summary=missing)
+        self.assertEqual(result.returncode, 1, result.stderr)
+        self.assertIn("over the 0.1 kB budget", result.stderr)
+        self.assertIn("step summary", result.stderr)
+        self.assertIn("ConnectionsWorkspace", result.stdout)
 
 
 class WiringTests(unittest.TestCase):

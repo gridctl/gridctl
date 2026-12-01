@@ -14,9 +14,13 @@ Exit codes:
   0 = report printed; with --check, every listed route is within budget
   1 = a listed route exceeds its raw-kB budget, or its static closure
       contains a chunk whose name starts with a forbidden prefix
-  2 = the dist directory, index.html, or entry script is missing, a static
-      import cannot be resolved, or the budgets file is unreadable, malformed,
-      or names a route the build does not contain
+  2 = the dist directory, index.html, or entry script is missing or
+      unreadable, a chunk cannot be read, a static import cannot be resolved,
+      or the budgets file is unreadable, malformed, or names a route the build
+      does not contain
+
+A step-summary write failure is exit 2 as well, after the table has been
+printed. A budget violation still exits 1 when the summary cannot be written.
 """
 
 import argparse
@@ -124,16 +128,23 @@ def build_report(dist):
     index_path = dist / "index.html"
     if not index_path.is_file():
         raise InputError(f"index.html is missing in {dist}")
+    try:
+        html = index_path.read_text(encoding="utf-8")
+    except (OSError, UnicodeDecodeError) as err:
+        raise InputError(f"index.html in {dist} is unreadable: {err}") from err
     parser = _IndexHTML()
-    parser.feed(index_path.read_text(encoding="utf-8"))
+    parser.feed(html)
     if not parser.entry:
         raise InputError(f"entry script is missing in {dist}")
 
     assets = dist / "assets"
     chunks = {}
     if assets.is_dir():
-        for path in sorted(assets.glob("*.js")):
-            chunks[path.name] = path.read_bytes()
+        try:
+            for path in sorted(assets.glob("*.js")):
+                chunks[path.name] = path.read_bytes()
+        except OSError as err:
+            raise InputError(f"assets in {dist} are unreadable: {err}") from err
     entry = asset_name(parser.entry)
     if entry not in chunks:
         raise InputError(f"entry script {entry} is missing")
@@ -202,16 +213,27 @@ def format_markdown(report):
     return "\n".join(lines) + "\n"
 
 
+def _object_without_duplicates(pairs):
+    """json object_pairs_hook. A repeated key can silently loosen a budget."""
+    parsed = {}
+    for key, value in pairs:
+        if key in parsed:
+            raise ValueError(f"duplicate key {key}")
+        parsed[key] = value
+    return parsed
+
+
 def load_budgets(path):
     """Return {route: {max_kb, forbid}} or raise InputError.
 
-    `routes` is a non-empty object. Each value needs a positive numeric
-    `max_kb`. `forbid` is an optional list of non-empty prefixes and is not
-    allowed on `initial`. Any other key, a wrong type, or invalid JSON fails.
+    `routes` is a non-empty object. Each value needs a positive finite
+    numeric `max_kb`. `forbid` is an optional list of non-empty prefixes and
+    is not allowed on `initial`. A duplicate key, any other key, a wrong
+    type, or invalid JSON fails.
     """
     try:
         with open(path, encoding="utf-8") as handle:
-            document = json.load(handle)
+            document = json.load(handle, object_pairs_hook=_object_without_duplicates)
     except (OSError, ValueError) as err:
         raise InputError(f"budgets file {path}: {err}") from err
     if not isinstance(document, dict) or set(document) != {"routes"}:
@@ -232,7 +254,13 @@ def load_budgets(path):
         if "max_kb" not in entry:
             raise InputError(f"budgets file {path}: {name} is missing max_kb")
         max_kb = entry["max_kb"]
-        if isinstance(max_kb, bool) or not isinstance(max_kb, (int, float)) or not math.isfinite(max_kb) or max_kb <= 0:
+        if isinstance(max_kb, bool) or not isinstance(max_kb, (int, float)):
+            raise InputError(f"budgets file {path}: max_kb for {name} is not a positive number")
+        try:
+            finite = math.isfinite(max_kb)
+        except OverflowError:
+            finite = False
+        if not finite or max_kb <= 0:
             raise InputError(f"budgets file {path}: max_kb for {name} is not a positive number")
         if name == "initial" and "forbid" in entry:
             raise InputError(f"budgets file {path}: forbid is not allowed on initial")
@@ -275,7 +303,8 @@ def violations(report, budgets):
     return found
 
 
-def write_summary(report):
+def write_summary(report, failures=()):
+    """Append the size table, then any budget violations, to the step summary."""
     path = os.environ.get("GITHUB_STEP_SUMMARY")
     if not path:
         return
@@ -283,6 +312,10 @@ def write_summary(report):
         with open(path, "a", encoding="utf-8") as handle:
             handle.write("\n")
             handle.write(format_markdown(report))
+            if failures:
+                handle.write("\n")
+                for line in failures:
+                    handle.write(f"FAIL {line}\n")
     except OSError as err:
         raise InputError(f"step summary {path}: {err}") from err
 
@@ -294,21 +327,40 @@ def main(argv=None):
     args = parser.parse_args(argv)
     try:
         report = build_report(Path(args.dist))
-        write_summary(report)
     except InputError as err:
         print(f"web-bundle-report: {err}", file=sys.stderr)
         return 2
+    # Print before the summary write. A summary failure must not hide sizes.
     sys.stdout.write(format_table(report))
-    if not args.check:
-        return 0
+
+    found = []
+    budgets_error = None
+    if args.check:
+        try:
+            found = violations(report, load_budgets(Path(args.check)))
+        except InputError as err:
+            budgets_error = err
+
+    summary_error = None
     try:
-        found = violations(report, load_budgets(Path(args.check)))
+        write_summary(report, found)
     except InputError as err:
-        print(f"web-bundle-report: {err}", file=sys.stderr)
+        summary_error = err
+
+    if budgets_error is not None:
+        print(f"web-bundle-report: {budgets_error}", file=sys.stderr)
+        if summary_error is not None:
+            print(f"web-bundle-report: {summary_error}", file=sys.stderr)
         return 2
     for line in found:
         print(f"web-bundle-report: FAIL {line}", file=sys.stderr)
-    return 1 if found else 0
+    if summary_error is not None:
+        print(f"web-bundle-report: {summary_error}", file=sys.stderr)
+    if found:
+        return 1
+    if summary_error is not None:
+        return 2
+    return 0
 
 
 if __name__ == "__main__":
