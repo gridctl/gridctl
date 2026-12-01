@@ -426,7 +426,8 @@ describe('HooksWorkspace load failures', () => {
     fireEvent.click(await screen.findByRole('tab', { name: 'Projection' }));
     fireEvent.click(await screen.findByRole('button', { name: 'Review drift' }));
 
-    const review = screen.getByRole('dialog', { name: 'Drift review' });
+    const review = screen.getByRole('group', { name: 'Drift review' });
+    expect(screen.queryByRole('dialog')).not.toBeInTheDocument();
     const notice = screen.getByTestId('drift-no-diff');
     expect(review).toContainElement(notice);
     expect(notice).toHaveTextContent('cannot show this diff in the UI yet');

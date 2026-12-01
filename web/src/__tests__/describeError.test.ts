@@ -168,7 +168,7 @@ describe('describeError', () => {
     ).toBe('Refresh the client list.');
     expect(
       describeError(new SetServerToolsError('reload_failed', 'reload broke', 'server hint', 502), 'Save').hint,
-    ).toBe('The file was saved. Use Reload Config or run gridctl reload.');
+    ).toBe('The file was saved. Use Reload config or run gridctl reload.');
     expect(describeError(new ProbeError('rate_limited', 'slow down', 'Wait and retry.', 429), 'Probe').hint).toBe(
       'Wait and retry.',
     );

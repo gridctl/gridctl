@@ -303,7 +303,7 @@ describe('SpecDiffModal', () => {
   it('renders an apply-mode plan as a structured list', () => {
     useSpecStore.getState().openApplyPlan(CHANGE_PLAN);
     render(<SpecDiffModal onApply={vi.fn()} />);
-    expect(screen.getByRole('dialog', { name: 'Reload Config' })).toBeInTheDocument();
+    expect(screen.getByRole('dialog', { name: 'Reload config' })).toBeInTheDocument();
     expect(screen.getByText('github')).toBeInTheDocument();
     expect(screen.getByText('image changed')).toBeInTheDocument();
     expect(screen.getByText('postgres')).toBeInTheDocument();

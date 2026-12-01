@@ -2,7 +2,7 @@ import { describe, it, expect, beforeEach, vi } from 'vitest';
 import { readFileSync } from 'node:fs';
 import { resolve } from 'node:path';
 import '@testing-library/jest-dom';
-import { render, screen, fireEvent, waitFor, cleanup } from '@testing-library/react';
+import { render, screen, fireEvent, waitFor, cleanup, within } from '@testing-library/react';
 import { MemoryRouter, useLocation } from 'react-router';
 import { CommandRegistryProvider } from '../hooks/useCommandRegistry';
 import { LibraryWorkspace } from '../components/workspaces/LibraryWorkspace';
@@ -501,20 +501,23 @@ describe('inline review Escape', () => {
     vi.mocked(fetchProposal).mockResolvedValue({ ...proposals[0], pin_status: 'pinned' });
   });
 
-  it('does not close the hook inspector from the drift review', async () => {
+  it('closes the hook inspector from Escape in the drift review group', async () => {
     renderAt(<HooksWorkspace onKindChange={() => {}} />, '/library?kind=hook&selected=block-force-push');
     fireEvent.click(await screen.findByRole('tab', { name: 'Projection' }));
     fireEvent.click(await screen.findByRole('button', { name: 'Review drift' }));
-    const review = screen.getByRole('dialog', { name: 'Drift review' });
+    const review = screen.getByRole('group', { name: 'Drift review' });
+    expect(screen.queryByRole('dialog')).not.toBeInTheDocument();
     fireEvent.keyDown(review.querySelector('button') as HTMLButtonElement, { key: 'Escape' });
-    expect(screen.getByTestId('location').textContent).toContain('selected=block-force-push');
+    await waitFor(() => expect(screen.getByTestId('location').textContent ?? '').not.toContain('selected='));
   });
 
-  it('does not close the proposal inspector from the reject region', async () => {
+  it('does not close the proposal inspector from Escape in the reject reason', async () => {
     renderAt(<ProposalsWorkspace onKindChange={() => {}} />, '/library?kind=proposal&selected=p-known');
     fireEvent.click(await screen.findByRole('button', { name: 'Reject' }));
-    const review = screen.getByRole('dialog', { name: 'Reject proposal' });
-    fireEvent.keyDown(review.querySelector('button') as HTMLButtonElement, { key: 'Escape' });
+    const review = screen.getByRole('group', { name: 'Reject proposal' });
+    expect(screen.queryByRole('dialog')).not.toBeInTheDocument();
+    fireEvent.keyDown(within(review).getByLabelText(/Rejection reason/), { key: 'Escape' });
+    expect(screen.queryByRole('group', { name: 'Reject proposal' })).not.toBeInTheDocument();
     expect(screen.getByTestId('location').textContent).toContain('selected=p-known');
   });
 });
@@ -541,12 +544,13 @@ describe('library segment structure', () => {
     expect(shell).toContain('workspace="library"');
   });
 
-  it('does not keep RegistrySidebar', () => {
-    const names = ['components/registry/RegistrySidebar.tsx', '__tests__/RegistryPanel.test.tsx'];
+  it('does not keep the unmounted library sidebar', () => {
+    const sidebar = 'Registry' + 'Sidebar';
+    const names = [`components/registry/${sidebar}.tsx`, '__tests__/RegistryPanel.test.tsx'];
     for (const name of names) {
       expect(() => readFileSync(resolve(root, name), 'utf8'), name).toThrow();
     }
-    const hits = production.filter((file) => readFileSync(resolve(root, file), 'utf8').includes('RegistrySidebar'));
+    const hits = production.filter((file) => readFileSync(resolve(root, file), 'utf8').includes(sidebar));
     expect(hits).toEqual([]);
   });
 

@@ -245,12 +245,25 @@ describe('ProposalsWorkspace', () => {
     });
     renderWorkspace(`/library?kind=proposal&selected=${pending.id}`);
     fireEvent.click(await screen.findByRole('button', { name: 'Reject' }));
-    const dialog = screen.getByRole('dialog', { name: 'Reject proposal' });
-    const confirm = within(dialog).getByRole('button', { name: 'Confirm reject' });
+    const group = screen.getByRole('group', { name: 'Reject proposal' });
+    expect(screen.queryByRole('dialog')).not.toBeInTheDocument();
+    const input = within(group).getByLabelText(/Rejection reason/);
+    expect(input).toHaveFocus();
+    const confirm = within(group).getByRole('button', { name: 'Confirm reject' });
     expect(confirm).toBeDisabled();
-    fireEvent.change(within(dialog).getByLabelText(/Rejection reason/), { target: { value: 'duplicate' } });
-    fireEvent.click(confirm);
+    fireEvent.change(input, { target: { value: 'duplicate' } });
+    fireEvent.keyDown(input, { key: 'Enter' });
     await waitFor(() => expect(rejectProposal).toHaveBeenCalledWith(pending.id, 'duplicate'));
+  });
+
+  it('closes the reject group on Escape and leaves the inspector open', async () => {
+    renderWorkspace(`/library?kind=proposal&selected=${pending.id}`);
+    fireEvent.click(await screen.findByRole('button', { name: 'Reject' }));
+    fireEvent.keyDown(screen.getByLabelText(/Rejection reason/), { key: 'Escape' });
+    expect(screen.queryByRole('group', { name: 'Reject proposal' })).not.toBeInTheDocument();
+    expect(screen.queryByRole('dialog')).not.toBeInTheDocument();
+    expect(screen.getByRole('button', { name: 'Reject' })).toBeInTheDocument();
+    expect(rejectProposal).not.toHaveBeenCalled();
   });
 });
 

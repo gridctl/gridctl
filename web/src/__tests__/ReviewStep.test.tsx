@@ -761,7 +761,7 @@ describe('ReviewStep states what the primary action changes', () => {
     render(<ReviewStep yaml={SERVER} resourceType="mcp-server" resourceName="fetch" />);
     const group = screen.getByRole('group', { name: 'What Deploy changes' });
     await within(group).findByText(/The gateway is not watching this file\./);
-    expect(group).toHaveTextContent('Reload Config');
+    expect(group).toHaveTextContent('Reload config');
     expect(within(group).getByText('gridctl reload').tagName).toBe('CODE');
     expect(group).not.toHaveTextContent('tries to start');
   });
@@ -844,7 +844,7 @@ describe('ReviewStep states what the primary action changes', () => {
     fireEvent.click(deploy);
 
     await waitFor(() => expect(onDeploy).toHaveBeenCalledTimes(1));
-    expect(showToast).toHaveBeenCalledWith('warning', 'fetch-renamed was added to the stack file. Use Reload Config to start it.');
+    expect(showToast).toHaveBeenCalledWith('warning', 'fetch-renamed was added to the stack file. Use Reload config to start it.');
     expect(fetchStatus).not.toHaveBeenCalled();
     expect(useWizardStore.getState().appendedResource).toBeNull();
   });
@@ -859,7 +859,7 @@ describe('ReviewStep states what the primary action changes', () => {
 
     await waitFor(() => expect(onDeploy).toHaveBeenCalledTimes(1));
     expect(showToast).toHaveBeenCalledWith('success', "resource 'db' added to stack");
-    expect(showToast).toHaveBeenCalledWith('warning', 'Use Reload Config to start it.');
+    expect(showToast).toHaveBeenCalledWith('warning', 'Use Reload config to start it.');
   });
 
   it('states the server is already appended and requests no preview', async () => {

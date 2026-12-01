@@ -307,10 +307,10 @@ export function ReviewStep({
           if (sentType === 'mcp-server') {
             setAppendedResource(null);
             setBuildState('idle');
-            showToast('warning', `${result.resourceName} was added to the stack file. Use Reload Config to start it.`);
+            showToast('warning', `${result.resourceName} was added to the stack file. Use Reload config to start it.`);
           } else {
             showToast('success', `${result.resourceType} '${result.resourceName}' added to stack`);
-            showToast('warning', 'Use Reload Config to start it.');
+            showToast('warning', 'Use Reload config to start it.');
           }
           if (!signal.aborted) onDeploy?.();
           return;

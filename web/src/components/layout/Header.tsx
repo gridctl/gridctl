@@ -123,7 +123,7 @@ export function Header({ onRefresh, isRefreshing }: HeaderProps) {
     });
   }, [executeReload, refreshHealth, releaseReload]);
 
-  // The palette's Reload Config runs this same flow. handleReload ignores a
+  // The palette's Reload config runs this same flow. handleReload ignores a
   // call while a reload is in flight.
   useEffect(() => {
     const { register, clear } = useShellActionsStore.getState();
@@ -148,7 +148,7 @@ export function Header({ onRefresh, isRefreshing }: HeaderProps) {
     },
     {
       key: 'reload',
-      label: 'Reload Config',
+      label: 'Reload config',
       icon: FileCog,
       onSelect: () => void handleReload(),
       disabled: isReloading,
@@ -227,7 +227,7 @@ export function Header({ onRefresh, isRefreshing }: HeaderProps) {
         <IconButton
           icon={Command}
           onClick={toggleCommandPalette}
-          tooltip={`Command Palette (${formatShortcut([MOD_KEY, 'K'])})`}
+          tooltip={`Command palette (${formatShortcut([MOD_KEY, 'K'])})`}
           className="hover:text-primary hover:border-primary/30"
         />
         <HeaderMenu tooltip="Help" menuLabel="Help" icon={CircleQuestionMark} items={helpItems} />

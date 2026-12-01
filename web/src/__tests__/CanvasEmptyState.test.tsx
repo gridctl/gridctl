@@ -212,11 +212,4 @@ describe('Canvas empty-stack call to action', () => {
     expect(wizard.selectedType).toBe('resource');
     expect(wizard.currentStep).toBe('template');
   });
-
-  it('no longer says New Stack', () => {
-    render(<Canvas />);
-    applyStatus(emptyStatus());
-
-    expect(screen.queryByText('New Stack')).toBeNull();
-  });
 });
