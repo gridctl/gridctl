@@ -9,6 +9,7 @@ import {
 import { Wand2, Copy } from 'lucide-react';
 import { cn } from '../../lib/cn';
 import { Button } from '../ui/Button';
+import { Tooltip } from '../ui/Tooltip';
 import { showToast } from '../ui/Toast';
 import {
   buildAlphabet,
@@ -196,13 +197,15 @@ export function SecretGenerator({
               const enabled = classes[key];
               const locked = enabled && activeCount === 1;
               return (
+                <Tooltip key={key} content={locked ? 'At least one class is required' : null}>
                 <button
-                  key={key}
                   type="button"
                   aria-pressed={enabled}
-                  disabled={locked}
-                  onClick={() => toggleClass(key)}
-                  title={locked ? 'At least one class is required' : label}
+                  aria-disabled={locked || undefined}
+                  onClick={() => {
+                    if (locked) return;
+                    toggleClass(key);
+                  }}
                   className={cn(
                     'rounded px-2 py-1 text-3xs font-mono font-medium transition-colors',
                     enabled
@@ -213,6 +216,7 @@ export function SecretGenerator({
                 >
                   {label}
                 </button>
+                </Tooltip>
               );
             })}
           </div>

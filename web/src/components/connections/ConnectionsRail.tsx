@@ -62,8 +62,8 @@ export function ConnectToggle({
       onChange={() => onToggle()}
       label={`Link ${client.name}`}
       disabled={disabled}
+      disabledReason={!canLink && !desired ? 'Client not detected on this machine' : undefined}
       describedBy={disabled ? describedBy : undefined}
-      title={!canLink && !desired ? 'Client not detected on this machine' : undefined}
       onClick={(e) => e.stopPropagation()}
     />
   );

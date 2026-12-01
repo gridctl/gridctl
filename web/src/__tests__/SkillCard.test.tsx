@@ -1,7 +1,7 @@
 import { describe, it, expect, beforeEach, vi } from 'vitest';
 import '@testing-library/jest-dom';
 import { MemoryRouter } from 'react-router';
-import { render, screen, cleanup, fireEvent, within } from '@testing-library/react';
+import { act, render, screen, cleanup, fireEvent, within } from '@testing-library/react';
 import { SkillCard } from '../components/registry/SkillCard';
 import { useRegistryStore } from '../stores/useRegistryStore';
 import type { PackListItem } from '../lib/api';
@@ -139,6 +139,7 @@ describe('SkillCard', () => {
     const button = screen.getByRole('button', { name: 'Inspect branch-fork' });
     expect(button.tagName).toBe('BUTTON');
     expect(button).toHaveAccessibleDescription(/active/);
+    expect(button).not.toHaveAccessibleDescription(/sync will skip this/);
     expect(button.className).toContain('after:absolute');
     expect(button.className).toContain('after:inset-0');
     expect(button.className).toContain('focus-visible:after:ring-2');
@@ -161,7 +162,20 @@ describe('SkillCard', () => {
       driftedSkills: ['branch-fork'],
     };
     renderCard(skill(), source, { onSelect: vi.fn() });
-    expect(screen.getByRole('button', { name: 'Inspect branch-fork' })).toHaveAccessibleDescription(/Modified/);
+    const inspect = screen.getByRole('button', { name: 'Inspect branch-fork' });
+    expect(inspect).toHaveAccessibleDescription(/Modified/);
+    expect(inspect).toHaveAccessibleDescription(/Edited locally; a sync will skip this unless you overwrite/);
+    const chip = screen.getByText('Modified');
+    expect(chip).not.toHaveAttribute('tabindex');
+    vi.useFakeTimers();
+    fireEvent.mouseEnter(chip);
+    act(() => {
+      vi.advanceTimersByTime(300);
+    });
+    expect(screen.getByRole('tooltip')).toHaveTextContent(
+      'Edited locally; a sync will skip this unless you overwrite',
+    );
+    vi.useRealTimers();
 
     cleanup();
     renderCard(skill({ governance: { pinStatus: 'drift' } }), undefined, { onSelect: vi.fn() });

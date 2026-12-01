@@ -570,7 +570,7 @@ export function EnvImportModal({
                                   title={
                                     r.skipped
                                       ? 'A variable with this key already exists; this row is skipped and will not be written'
-                                      : 'A variable with this key already exists; importing will overwrite it'
+                                      : undefined
                                   }
                                 >
                                   {r.skipped ? 'exists' : 'overwrites'}
@@ -699,6 +699,11 @@ export function EnvImportModal({
               ? '1 key already exists.'
               : `${conflictKeys.length} keys already exist.`}{' '}
             Skipped rows are not written. Clear Skip on a row to overwrite it.
+          </p>
+        )}
+        {counts.conflicts > 0 && (
+          <p className="flex-shrink-0 px-5 pt-2 text-3xs text-status-pending">
+            Rows marked overwrites replace the stored value for that key.
           </p>
         )}
 

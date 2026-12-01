@@ -94,12 +94,12 @@ describe('ToastContainer', () => {
     act(() => {
       vi.advanceTimersByTime(2000);
     });
-    fireEvent.pointerEnter(screen.getByRole('status'));
+    fireEvent.pointerEnter(screen.getByRole('status').parentElement!);
     act(() => {
       vi.advanceTimersByTime(2000);
     });
     expect(screen.getByRole('status')).toBeInTheDocument();
-    fireEvent.pointerLeave(screen.getByRole('status'));
+    fireEvent.pointerLeave(screen.getByRole('status').parentElement!);
     act(() => {
       vi.advanceTimersByTime(999);
     });
@@ -160,13 +160,13 @@ describe('ToastContainer', () => {
     act(() => {
       vi.advanceTimersByTime(2000);
     });
-    fireEvent.pointerEnter(screen.getByRole('status'));
+    fireEvent.pointerEnter(screen.getByRole('status').parentElement!);
     act(() => {
       showToast('success', 'hold');
       vi.advanceTimersByTime(10_000);
     });
     expect(screen.getByRole('status')).toBeInTheDocument();
-    fireEvent.pointerLeave(screen.getByRole('status'));
+    fireEvent.pointerLeave(screen.getByRole('status').parentElement!);
     act(() => {
       vi.advanceTimersByTime(2999);
     });
@@ -412,12 +412,104 @@ describe('ToastContainer', () => {
     expect(toggle).toHaveAttribute('type', 'button');
     expect(toggle).toHaveAttribute('aria-expanded', 'false');
     expect(screen.queryByText('long text')).not.toBeInTheDocument();
-    expect(screen.getByText('short')).toHaveAttribute('title', 'long text');
+    expect(screen.getByText('short')).not.toHaveAttribute('title');
     fireEvent.click(toggle);
     expect(toggle).toHaveAttribute('aria-expanded', 'true');
-    expect(screen.getByText('long text')).toBeInTheDocument();
+    const detail = screen.getByText('long text');
+    expect(detail).toBeInTheDocument();
+    expect(screen.getByRole('alert').contains(detail)).toBe(false);
     fireEvent.click(toggle);
     expect(screen.queryByText('long text')).not.toBeInTheDocument();
+  });
+
+  it('pauses a timed toast with detail while the detail is expanded', () => {
+    render(<ToastContainer />);
+    act(() => {
+      showToast('warning', 'heads up', { detail: 'full error text', duration: 1000 });
+    });
+    expect(screen.queryByRole('button', { name: 'Details' })).toBeInTheDocument();
+    const panel = screen.getByRole('status').parentElement!;
+    fireEvent.click(screen.getByRole('button', { name: 'Details' }));
+    const detail = screen.getByText('full error text');
+    expect(detail).toBeInTheDocument();
+    expect(screen.getByRole('status').contains(detail)).toBe(false);
+    expect(screen.getByRole('button', { name: 'Details' })).toHaveAttribute('aria-expanded', 'true');
+
+    act(() => {
+      vi.advanceTimersByTime(5000);
+    });
+    expect(screen.getByText('heads up')).toBeInTheDocument();
+
+    fireEvent.pointerLeave(panel);
+    fireEvent.blur(panel);
+    act(() => {
+      vi.advanceTimersByTime(5000);
+    });
+    expect(screen.getByText('heads up')).toBeInTheDocument();
+
+    fireEvent.click(screen.getByRole('button', { name: 'Details' }));
+    act(() => {
+      vi.advanceTimersByTime(999);
+    });
+    expect(screen.getByText('heads up')).toBeInTheDocument();
+    act(() => {
+      vi.advanceTimersByTime(1);
+    });
+    expect(screen.queryByText('heads up')).not.toBeInTheDocument();
+  });
+
+  it.each([
+    ['absent', undefined],
+    ['the same as the message', 'heads up'],
+  ] as const)('resumes a timed toast when a repeat makes the detail %s while expanded', (_label, detail) => {
+    render(<ToastContainer />);
+    act(() => {
+      showToast('warning', 'heads up', { detail: 'full error text', duration: 1000 });
+    });
+    const panel = screen.getByRole('status').parentElement!;
+    fireEvent.click(screen.getByRole('button', { name: 'Details' }));
+    fireEvent.blur(panel);
+    act(() => {
+      showToast('warning', 'heads up', detail === undefined ? undefined : { detail });
+    });
+    expect(screen.queryByRole('button', { name: 'Details' })).not.toBeInTheDocument();
+    expect(screen.queryByText('full error text')).not.toBeInTheDocument();
+    act(() => {
+      vi.advanceTimersByTime(999);
+    });
+    expect(screen.getByText('heads up')).toBeInTheDocument();
+    act(() => {
+      vi.advanceTimersByTime(1);
+    });
+    expect(screen.queryByText('heads up')).not.toBeInTheDocument();
+  });
+
+  it('keeps a hovered toast paused after detail is dropped until the pointer leaves', () => {
+    render(<ToastContainer />);
+    act(() => {
+      showToast('warning', 'heads up', { detail: 'full error text', duration: 1000 });
+    });
+    const panel = screen.getByRole('status').parentElement!;
+    fireEvent.pointerEnter(panel);
+    fireEvent.click(screen.getByRole('button', { name: 'Details' }));
+    fireEvent.blur(panel);
+    act(() => {
+      showToast('warning', 'heads up');
+    });
+    expect(screen.queryByRole('button', { name: 'Details' })).not.toBeInTheDocument();
+    act(() => {
+      vi.advanceTimersByTime(5000);
+    });
+    expect(screen.getByText('heads up')).toBeInTheDocument();
+    fireEvent.pointerLeave(panel);
+    act(() => {
+      vi.advanceTimersByTime(999);
+    });
+    expect(screen.getByText('heads up')).toBeInTheDocument();
+    act(() => {
+      vi.advanceTimersByTime(1);
+    });
+    expect(screen.queryByText('heads up')).not.toBeInTheDocument();
   });
 
   it('has no Details toggle when the detail is absent or matches the message', () => {

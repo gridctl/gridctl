@@ -18,11 +18,26 @@ interface UsePinsCommandsOptions {
   toggleFindingsOnly: () => void;
 }
 
+const NOT_READY = 'Not ready yet; the panel is still loading';
+
+// The tooltip stays mounted while closed, so its text is the button's reason
+// even before the bubble opens.
+function describedReason(el: HTMLButtonElement): string | null {
+  const ids = el.getAttribute('aria-describedby');
+  if (!ids) return null;
+  const text = ids
+    .split(/\s+/)
+    .map((id) => document.getElementById(id)?.textContent?.trim() ?? '')
+    .filter((part) => part !== '')
+    .join(' ');
+  return text || null;
+}
+
 // clickById dispatches through the rendered button so every entry point runs
 // the same gated handler (the approve confirmation, the loaded-diff guards).
-// A missing button means the action does not apply to the current selection;
-// a disabled one means it is not ready yet - the guard copy must not claim
-// the wrong reason.
+// A missing button means the action does not apply to the current selection.
+// Native disabled means the panel is still loading. aria-disabled means the
+// button named its own reason; do not click it.
 function clickById(id: string, missingMessage: string): void {
   const el = document.getElementById(id);
   if (!(el instanceof HTMLButtonElement)) {
@@ -30,7 +45,11 @@ function clickById(id: string, missingMessage: string): void {
     return;
   }
   if (el.disabled) {
-    showToast('warning', 'Not ready yet; the panel is still loading');
+    showToast('warning', NOT_READY);
+    return;
+  }
+  if (el.getAttribute('aria-disabled') === 'true') {
+    showToast('warning', describedReason(el) ?? NOT_READY);
     return;
   }
   el.click();
@@ -52,7 +71,7 @@ function approveChordHandler(e: KeyboardEvent): void {
     return;
   }
   const el = document.getElementById(APPROVE_BUTTON_ID);
-  if (!(el instanceof HTMLButtonElement) || el.disabled) return;
+  if (!(el instanceof HTMLButtonElement) || el.disabled || el.getAttribute('aria-disabled') === 'true') return;
   e.preventDefault();
   if (e.repeat) return;
   el.click();

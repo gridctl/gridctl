@@ -16,6 +16,7 @@ import {
   type YamlModule,
 } from '../../lib/lineIssues';
 import { cn } from '../../lib/cn';
+import { Tooltip } from '../ui/Tooltip';
 import { useInterval } from '../../hooks/useInterval';
 
 // YAML syntax highlighting tokens
@@ -436,14 +437,27 @@ export function SpecTab() {
                   {/* Annotation */}
                   <td className="w-8 text-center align-top py-px">
                     {lineIssues && severity && (
-                      <span
-                        role="img"
-                        aria-label={gutterLabel(lineNum, lineIssues)}
-                        title={lineIssues.map((i) => `${i.severity}: ${i.message}`).join('\n')}
-                        className="inline-flex items-center justify-center cursor-help align-middle"
+                      <Tooltip
+                        placement="left"
+                        content={
+                          <ul className="space-y-1">
+                            {lineIssues.map((issue, index) => (
+                              <li key={`${issue.field}-${index}`} className="flex items-start gap-1.5">
+                                <SeverityIcon severity={issue.severity} />
+                                <span>{issue.message}</span>
+                              </li>
+                            ))}
+                          </ul>
+                        }
                       >
-                        <SeverityIcon severity={severity} />
-                      </span>
+                        <button
+                          type="button"
+                          aria-label={gutterLabel(lineNum, lineIssues)}
+                          className="inline-flex items-center justify-center cursor-help align-middle focus-visible:outline-2 focus-visible:outline-primary"
+                        >
+                          <SeverityIcon severity={severity} />
+                        </button>
+                      </Tooltip>
                     )}
                   </td>
                 </tr>

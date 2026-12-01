@@ -67,6 +67,7 @@ import { usePolicy } from '../../hooks/usePolicy';
 import { ANNOTATION_CHIP_LEGEND, CHIP_TONE_CLASS, groupsForTool } from '../../lib/groups';
 import { toolExposureSummary } from '../../lib/toolExposure';
 import { Popover } from '../ui/Popover';
+import { Tooltip } from '../ui/Tooltip';
 import { ToolRowList } from './ToolRowList';
 import type { PolicyToolStatus } from '../../lib/api';
 import { ToolDetailPanel } from './ToolDetailPanel';
@@ -961,6 +962,7 @@ function ToolsHeader({
             <Users size={11} aria-hidden="true" />
             Access
           </button>
+          <Tooltip content={fleetDisabled ? 'No servers in the stack' : null}>
           <button
             type="button"
             onClick={() => {
@@ -969,7 +971,6 @@ function ToolsHeader({
             }}
             aria-disabled={fleetDisabled}
             aria-label="Open fleet tool actions"
-            title={fleetDisabled ? 'No servers in the stack' : undefined}
             className={cn(
               'inline-flex items-center gap-1.5 rounded-md px-2 py-1 text-3xs font-medium border transition-colors',
               'bg-background/40 text-text-muted border-border/40 hover:text-text-secondary hover:border-border',
@@ -979,6 +980,7 @@ function ToolsHeader({
             <Layers size={11} aria-hidden="true" />
             Fleet
           </button>
+          </Tooltip>
           <button
             type="button"
             onClick={onToggleAudit}

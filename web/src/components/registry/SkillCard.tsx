@@ -1,6 +1,7 @@
 import { memo, useId } from 'react';
 import { BookOpen, Check, GitBranch } from 'lucide-react';
 import { cn } from '../../lib/cn';
+import { Tooltip } from '../ui/Tooltip';
 import { ModelChip } from './ModelChip';
 import { PackChip } from './PackChip';
 import { StateBadge } from './StateBadge';
@@ -60,7 +61,12 @@ export const SkillCard = memo(({
   const metaSummary = skillMetaSummary(skill).join(' · ');
   const hasLocalEdits = source?.driftedSkills?.includes(skill.name) ?? false;
   const descriptionId = useId();
+  const localEditsId = useId();
   const description = skillCardDescription(skill, { modified: hasLocalEdits });
+  const localEdits = 'Edited locally; a sync will skip this unless you overwrite';
+  const inspectDescribedBy = [descriptionId, hasLocalEdits ? localEditsId : undefined]
+    .filter((part): part is string => Boolean(part))
+    .join(' ');
 
   return (
     <div
@@ -100,6 +106,9 @@ export const SkillCard = memo(({
       {onSelect && (
         <span id={descriptionId} className="sr-only pointer-events-none">{description}</span>
       )}
+      {onSelect && hasLocalEdits && (
+        <span id={localEditsId} className="sr-only pointer-events-none">{localEdits}</span>
+      )}
 
       {/* Card body. Not itself a button: the name button's ::after stretches
           to the card root, the nearest positioned ancestor. Keep the body and
@@ -134,7 +143,7 @@ export const SkillCard = memo(({
             <button
               type="button"
               aria-label={`Inspect ${skill.name}`}
-              aria-describedby={descriptionId}
+              aria-describedby={inspectDescribedBy}
               onClick={() => onSelect(skill)}
               className="flex-1 min-w-0 mt-0.5 text-left cursor-pointer after:content-[''] after:absolute after:inset-0 after:z-0 after:rounded-xl focus-visible:after:ring-2 focus-visible:after:ring-inset focus-visible:after:ring-primary"
             >
@@ -159,12 +168,13 @@ export const SkillCard = memo(({
           {source && <PackChip source={source.name} className="relative z-10 mt-0.5" />}
           <SkillGovernanceBadge governance={skill.governance} className="relative z-10 mt-0.5" />
           {hasLocalEdits && (
-            <span
-              title="Edited locally; a sync will skip this unless you overwrite"
-              className="relative z-10 flex-shrink-0 text-3xs font-medium uppercase tracking-wider px-1.5 py-0.5 rounded-full border border-status-pending/30 bg-status-pending/10 text-status-pending mt-0.5"
-            >
-              Modified
-            </span>
+            <Tooltip content={localEdits}>
+              <span
+                className="relative z-10 flex-shrink-0 text-3xs font-medium uppercase tracking-wider px-1.5 py-0.5 rounded-full border border-status-pending/30 bg-status-pending/10 text-status-pending mt-0.5"
+              >
+                Modified
+              </span>
+            </Tooltip>
           )}
           <StateBadge state={skill.state} />
         </div>

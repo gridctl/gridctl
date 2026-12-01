@@ -14,6 +14,7 @@ import {
 } from 'lucide-react';
 import { cn } from '../../lib/cn';
 import { Button } from '../ui/Button';
+import { Tooltip } from '../ui/Tooltip';
 import { IconButton } from '../ui/IconButton';
 import { SkillEditor } from '../registry/SkillEditor';
 import { SkillCardSkeleton } from '../registry/SkillCardSkeleton';
@@ -1662,9 +1663,10 @@ interface SkillKpiStripProps {
   // the row carries no zero-state noise on a gateway without an accumulator.
   usageTracked: boolean;
   // null while the tracking window is too young to support the claim; the card
-  // then shows a dash and goes inert rather than counting the whole catalog.
+  // then shows a dash and stays focusable without filtering, rather than
+  // counting the whole catalog.
   neverUsedCount: number | null;
-  // Why the count is withheld, shown on hover of the inert card.
+  // Why the count is withheld, shown on hover and focus of the card.
   coldCaveat: string | null;
   usageFilterActive: boolean;
   onToggleNeverUsed: () => void;
@@ -1722,13 +1724,13 @@ function SkillKpiStrip({ counts, activeTab, onSelectFilter, usageTracked, neverU
 
 interface KpiCardProps {
   label: string;
-  /** null means "not knowable yet"; the card shows a dash and goes inert. */
+  /** null means "not knowable yet"; the card shows a dash and does not filter. */
   count: number | null;
   dot: ItemState | null;
   active: boolean;
   compact: boolean;
   onClick: () => void;
-  /** Explanation for a null count, surfaced on hover and to assistive tech. */
+  /** Explanation for a null count, shown on hover, focus, and to assistive tech. */
   unknownReason?: string | null;
 }
 
@@ -1738,13 +1740,16 @@ function KpiCard({ label, count, dot, active, compact, onClick, unknownReason }:
   // a placeholder into it would announce "Never used (dash)".
   const unknown = count === null;
   return (
+    <Tooltip content={unknown ? unknownReason : null}>
     <button
       type="button"
-      onClick={onClick}
-      disabled={unknown}
+      onClick={() => {
+        if (unknown) return;
+        onClick();
+      }}
+      aria-disabled={unknown || undefined}
       aria-pressed={unknown ? undefined : active}
       aria-label={unknown ? label : `${label} (${count})`}
-      title={unknown ? unknownReason ?? undefined : undefined}
       className={cn(
         'flex flex-col items-start rounded-lg border transition-colors text-left min-w-[60px]',
         compact ? 'px-2.5 py-1' : 'px-3 py-1.5',
@@ -1779,6 +1784,7 @@ function KpiCard({ label, count, dot, active, compact, onClick, unknownReason }:
         {unknown ? '–' : count}
       </span>
     </button>
+    </Tooltip>
   );
 }
 

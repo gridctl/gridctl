@@ -423,6 +423,21 @@ describe('ContextWorkspace single-file mode', () => {
     });
   });
 
+  it('does not sync while the canonical file is dirty', async () => {
+    vi.mocked(fetchGlobalContext).mockResolvedValue(readyDoc);
+    renderContext();
+    const editor = await screen.findByLabelText('Canonical global context');
+    fireEvent.change(editor, { target: { value: '# Dirty\n' } });
+    const sync = screen.getByRole('button', { name: 'Sync all' });
+    expect(sync).toHaveAttribute('aria-disabled', 'true');
+    expect(sync).not.toHaveAttribute('title');
+    expect(sync).toHaveAccessibleDescription('Save before syncing');
+    fireEvent.click(sync);
+    fireEvent.keyDown(sync, { key: 'Enter' });
+    fireEvent.click(sync);
+    expect(syncGlobalContext).not.toHaveBeenCalled();
+  });
+
   it('confirms before discarding canonical edits on kind switch', async () => {
     vi.mocked(fetchGlobalContext).mockResolvedValue(readyDoc);
     const onKindChange = vi.fn();

@@ -6,6 +6,7 @@ import { PackChip } from './PackChip';
 import { updateSkillSource } from '../../lib/api';
 import { summarizeSkillResults, syncCountsMessage } from '../../lib/skillSync';
 import { showToast } from '../ui/Toast';
+import { Tooltip } from '../ui/Tooltip';
 import { extractRepoInfo } from '../../lib/repo';
 import { toTitleCase } from '../../lib/text';
 import { parseAcceptanceCriterion } from '../../lib/skillCriteria';
@@ -214,16 +215,17 @@ export function SkillDetailPanel({
             {/* The chip is the natural place to ask "modified how?", so it
                 opens the same diff the editor's Compare action does. */}
             {hasLocalEdits && source && (
-              <button
-                type="button"
-                onClick={() => setShowCompare(true)}
-                aria-label={`Compare ${skill.name} with upstream`}
-                title="Edited locally; a sync will skip this unless you overwrite. Click to compare with upstream."
-                className="inline-flex items-center gap-1 text-3xs font-medium uppercase tracking-wider px-1.5 py-0.5 rounded-full border border-status-pending/30 bg-status-pending/10 text-status-pending hover:bg-status-pending/20 transition-colors"
-              >
-                <GitCompareArrows size={9} aria-hidden="true" />
-                Modified
-              </button>
+              <Tooltip content="Edited locally; a sync will skip this unless you overwrite. Select to compare with upstream.">
+                <button
+                  type="button"
+                  onClick={() => setShowCompare(true)}
+                  aria-label={`Compare ${skill.name} with upstream`}
+                  className="inline-flex items-center gap-1 text-3xs font-medium uppercase tracking-wider px-1.5 py-0.5 rounded-full border border-status-pending/30 bg-status-pending/10 text-status-pending hover:bg-status-pending/20 transition-colors"
+                >
+                  <GitCompareArrows size={9} aria-hidden="true" />
+                  Modified
+                </button>
+              </Tooltip>
             )}
             {/* Policy denial is a visibility filter, never a state change:
                 the StateBadge above stays untouched, this chip carries the

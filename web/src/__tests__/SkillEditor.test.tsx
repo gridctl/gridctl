@@ -257,6 +257,16 @@ describe('SkillEditor discard guard', () => {
     });
   });
 
+  it('explains local edits on focus', async () => {
+    render(<SkillEditor isOpen onClose={() => {}} onSaved={() => {}} skill={LIST_SKILL} source={SOURCE} />);
+    const chip = await screen.findByText('Local edits');
+    expect(chip).toHaveAttribute('tabindex', '0');
+    fireEvent.focus(chip);
+    expect(screen.getByRole('tooltip')).toHaveTextContent(
+      'Edited locally; a sync will skip this unless you overwrite',
+    );
+  });
+
   it('closes a freshly hydrated skill without a discard prompt', async () => {
     const onClose = vi.fn();
     render(<SkillEditor isOpen onClose={onClose} onSaved={() => {}} skill={LIST_SKILL} />);

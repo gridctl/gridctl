@@ -27,7 +27,7 @@ interface ToastOptions {
   persistent?: boolean;
   /** Defaults to true. Set false to hide the dismiss control. */
   dismissible?: boolean;
-  /** Untrimmed server text, shown as the message title and behind a Details toggle. */
+  /** Untrimmed server text, shown behind a Details toggle. */
   detail?: string;
   /** Hold the toast, with its timer paused, while a modal dialog is open. */
   deferWhileModal?: boolean;
@@ -228,10 +228,25 @@ function hasDetails(toast: Toast): boolean {
   return Boolean(toast.detail) && toast.detail !== toast.message;
 }
 
+function expansionApplies(id: string): boolean {
+  const toast = toasts.find((t) => t.id === id);
+  return toast != null && hasDetails(toast);
+}
+
 export function ToastContainer() {
   const [, setTick] = useState(0);
   const [expanded, setExpanded] = useState<ReadonlySet<string>>(() => new Set());
+  const expandedRef = useRef(expanded);
+  const hoveredRef = useRef(new Set<string>());
+  const focusedRef = useRef(new Set<string>());
   const modalOpen = useSyncExternalStore(subscribeModalPresence, isModalOpen, isModalOpen);
+
+  function timerHeld(id: string): boolean {
+    if (hoveredRef.current.has(id) || focusedRef.current.has(id)) return true;
+    // Expanded holds the timer only while Details is still shown. A repeat
+    // can clear detail, and the control that would collapse it is gone.
+    return expandedRef.current.has(id) && expansionApplies(id);
+  }
 
   useEffect(() => {
     const listener = () => setTick((t) => t + 1);
@@ -241,13 +256,33 @@ export function ToastContainer() {
     };
   }, []);
 
+  // Resume after a render drops an expansion whose detail is gone. Pointer
+  // and focus still hold the timer; those handlers resume on leave and blur.
+  useEffect(() => {
+    const dropped = [...expandedRef.current].filter((id) => !expanded.has(id));
+    expandedRef.current = expanded;
+    for (const id of dropped) {
+      if (hoveredRef.current.has(id) || focusedRef.current.has(id)) continue;
+      resumeTimer(id);
+    }
+  });
+
+  // A repeat can clear detail while the id is still expanded. The Details
+  // control is gone, so collapse never runs. Drop the id in this render; the
+  // effect above resumes the timer once that state commits.
+  if ([...expanded].some((id) => !expansionApplies(id))) {
+    setExpanded(new Set([...expanded].filter((id) => expansionApplies(id))));
+  }
+
   const toggleDetails = (id: string) => {
-    setExpanded((prev) => {
-      const next = new Set(prev);
-      if (next.has(id)) next.delete(id);
-      else next.add(id);
-      return next;
-    });
+    const next = new Set(expandedRef.current);
+    const expanding = !next.has(id);
+    if (expanding) next.add(id);
+    else next.delete(id);
+    expandedRef.current = next;
+    setExpanded(next);
+    if (expanding) pauseTimer(id);
+    else if (!hoveredRef.current.has(id) && !focusedRef.current.has(id)) resumeTimer(id);
   };
 
   const visible = modalOpen ? toasts.filter((t) => !t.deferWhileModal) : toasts;
@@ -276,14 +311,22 @@ export function ToastContainer() {
         return (
           <div
             key={toast.id}
-            role={toast.type === 'error' ? 'alert' : 'status'}
-            aria-atomic="true"
-            onPointerEnter={() => pauseTimer(toast.id)}
-            onPointerLeave={() => resumeTimer(toast.id)}
-            onFocus={() => pauseTimer(toast.id)}
+            onPointerEnter={() => {
+              hoveredRef.current.add(toast.id);
+              pauseTimer(toast.id);
+            }}
+            onPointerLeave={() => {
+              hoveredRef.current.delete(toast.id);
+              if (!timerHeld(toast.id)) resumeTimer(toast.id);
+            }}
+            onFocus={() => {
+              focusedRef.current.add(toast.id);
+              pauseTimer(toast.id);
+            }}
             onBlur={(e) => {
               if (!e.currentTarget.contains(e.relatedTarget as Node | null)) {
-                resumeTimer(toast.id);
+                focusedRef.current.delete(toast.id);
+                if (!timerHeld(toast.id)) resumeTimer(toast.id);
               }
             }}
             className={cn(
@@ -294,11 +337,15 @@ export function ToastContainer() {
               toast.type === 'warning' && 'text-status-pending',
             )}
           >
-            <div className="flex items-center gap-2">
+            <div
+              role={toast.type === 'error' ? 'alert' : 'status'}
+              aria-atomic="true"
+              className="flex items-center gap-2"
+            >
               {toast.type === 'success' && <CheckCircle size={14} />}
               {toast.type === 'error' && <XCircle size={14} />}
               {toast.type === 'warning' && <AlertTriangle size={14} />}
-              <span className="flex-1 min-w-0 break-words" title={toast.detail}>{toast.message}</span>
+              <span className="flex-1 min-w-0 break-words">{toast.message}</span>
               {showDetailsToggle && (
                 <button
                   type="button"
@@ -333,7 +380,7 @@ export function ToastContainer() {
             {isExpanded && (
               <p
                 id={detailId}
-                className="mt-1.5 pl-[22px] font-normal text-text-secondary whitespace-pre-wrap break-words max-h-40 overflow-y-auto"
+                className="mt-1.5 pl-[22px] font-mono text-2xs font-normal text-text-secondary whitespace-pre-wrap break-words select-text max-h-40 overflow-y-auto"
               >
                 {toast.detail}
               </p>

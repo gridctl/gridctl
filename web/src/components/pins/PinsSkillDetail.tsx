@@ -26,6 +26,7 @@ import { ShortcutKeys } from '../ui/ShortcutKeys';
 import { PINS_APPROVE_KEYS } from '../../lib/shortcuts';
 import { describeError, isCancellation } from '../../lib/describeError';
 import { showToast } from '../ui/Toast';
+import { Tooltip } from '../ui/Tooltip';
 import { ApprovalFields, PinApprovalHistory } from './PinApprovalHistory';
 import { approvalRisk, credentialRefusalText, splitEvidence } from './pinApproval';
 import { ApprovalRiskNotes } from './ApprovalRiskNotes';
@@ -228,6 +229,7 @@ function SkillDriftSection({ skillName }: { skillName: string }) {
     // click, Ctrl/Cmd+Enter, or palette command during an approve is a no-op
     // while the button keeps focus.
     if (!diff || isApproving) return;
+    if (needsReason && reason.trim() === '') return;
     setIsApproving(true);
     try {
       const refs = splitEvidence(evidence);
@@ -265,6 +267,7 @@ function SkillDriftSection({ skillName }: { skillName: string }) {
 
   const handleApproveClick = () => {
     if (!diff || isApproving) return;
+    if (needsReason && reason.trim() === '') return;
     if (risk.needsConfirm) {
       setConfirmOpen(true);
     } else {
@@ -291,21 +294,25 @@ function SkillDriftSection({ skillName }: { skillName: string }) {
             onEvidence={setEvidence}
             reasonRequired={needsReason}
           />
-          <button
-            id={APPROVE_BUTTON_ID}
-            onClick={handleApproveClick}
-            disabled={diff === null || loadError || (needsReason && reason.trim() === '')}
-            aria-busy={isApproving}
-            aria-keyshortcuts={APPROVE_ARIA_KEYSHORTCUTS}
-            title={
-              needsReason
+          <Tooltip
+            content={
+              needsReason && reason.trim() === ''
                 ? 'Approving over unresolved advisory findings requires a reason'
-                : 'Re-pin the current content'
+                : null
             }
-            className="h-6 px-2.5 text-2xs font-medium rounded bg-status-running/15 text-status-running border border-status-running/30 hover:bg-status-running/25 transition-colors disabled:opacity-50"
           >
-            {isApproving ? 'Approving…' : 'Approve'}
-          </button>
+            <button
+              id={APPROVE_BUTTON_ID}
+              onClick={handleApproveClick}
+              disabled={diff === null || Boolean(loadError)}
+              aria-disabled={needsReason && reason.trim() === '' ? true : undefined}
+              aria-busy={isApproving}
+              aria-keyshortcuts={APPROVE_ARIA_KEYSHORTCUTS}
+              className="h-6 px-2.5 text-2xs font-medium rounded bg-status-running/15 text-status-running border border-status-running/30 hover:bg-status-running/25 transition-colors disabled:opacity-50 aria-disabled:opacity-50"
+            >
+              {isApproving ? 'Approving…' : 'Approve'}
+            </button>
+          </Tooltip>
           <span aria-hidden="true" title="Ctrl or Cmd + Enter approves" className="h-6 flex items-center">
             <ShortcutKeys keys={PINS_APPROVE_KEYS} />
           </span>

@@ -17,7 +17,33 @@ describe('Switch', () => {
   it('does not toggle while disabled', () => {
     const onChange = vi.fn();
     render(<Switch checked={false} onChange={onChange} label="Library" disabled />);
-    fireEvent.click(screen.getByRole('switch', { name: 'Library' }));
+    const control = screen.getByRole('switch', { name: 'Library' });
+    expect(control).toBeDisabled();
+    fireEvent.click(control);
+    expect(onChange).not.toHaveBeenCalled();
+  });
+
+  it('keeps a reasoned disabled switch focusable and does not toggle it', () => {
+    const onChange = vi.fn();
+    render(
+      <Switch
+        checked={false}
+        onChange={onChange}
+        label="Library"
+        disabled
+        disabledReason="Client not detected on this machine"
+      />,
+    );
+    const control = screen.getByRole('switch', { name: 'Library' });
+    expect(control).toHaveAttribute('aria-disabled', 'true');
+    expect(control).not.toHaveAttribute('disabled');
+    expect(control).not.toHaveAttribute('title');
+    expect(control).toHaveAccessibleDescription('Client not detected on this machine');
+    control.focus();
+    expect(control).toHaveFocus();
+    fireEvent.click(control);
+    fireEvent.keyDown(control, { key: 'Enter' });
+    fireEvent.click(control);
     expect(onChange).not.toHaveBeenCalled();
   });
 });
