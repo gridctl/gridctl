@@ -1450,7 +1450,7 @@ Malformed requests and resolution failures return `422` as described for `/api/p
 
 #### `GET /api/stack/plan`
 
-Compares the on-disk stack file against the configuration the daemon loaded and returns a plan diff. The web UI's Reload Config preview and "Compare to running" render this diff. The spec-mode overlay reads drift from [`/api/stack/health`](#get-apistackhealth).
+Compares the on-disk stack file against the configuration the daemon loaded and returns a plan diff. The web UI's Reload config preview and "Compare to running" render this diff. The spec-mode overlay reads drift from [`/api/stack/health`](#get-apistackhealth).
 
 Optional `override` is the path the daemon merged, omitted when none. A change item adds `override: true` when a detail comes from an overridden field. Store-backed `image`, `url`, and `network` details on an `mcp-server` item are reported as `image changed`, `url changed`, and `network changed`, without old or new values. A `resource` item uses that same form for store-backed `image` and `network`. Other details are unchanged. A candidate that cannot be loaded returns `500` with `Failed to load stack file: ...` and a value-free message. Missing variable names may appear. Resolved values never do.
 
@@ -1528,7 +1528,7 @@ curl -H "Authorization: Bearer $TOKEN" http://localhost:8180/api/stack/export
 
 #### `GET /api/stack/recipes`
 
-Returns built-in stack templates for the wizard.
+Returns built-in stack templates. The create wizard does not use this endpoint.
 
 **Auth:** Yes
 
@@ -1572,7 +1572,7 @@ curl -X POST -H "Authorization: Bearer $TOKEN" \
 
 `resourceType` must be `mcp-server` or `resource`. Returns `422` with `{error, validation}` when the post-append stack would be invalid (for example, a duplicate name); `validation` is a `ValidationResult` with every issue. An unknown or mistyped key in the snippet returns `400` with a `ValidationResult` body. Other rejections return `{error}`. The wizard's Review step shows the message and every returned issue in a persistent alert. After it appends an MCP server, returning to Review with the same YAML offers `Check deployment`, which polls `GET /api/status` instead of calling this endpoint again. In form mode the wizard's Configure step catches empty required fields and names that collide with a server or resource in the running stack's status before Review; a name declared in the stack file but absent from status still reaches this endpoint and returns `422`. This endpoint's validation remains authoritative.
 
-Success returns `{success: true, resourceType, resourceName, path, watching}`. `path` is the absolute path of the stack file that was written. `watching` is `true` while a file watcher for that stack file runs in the daemon (started with `--watch`, or by `POST /api/stack/initialize`). The append itself does not reload the gateway: the gateway applies the change only when it is watching the file, or on the next reload (Reload Config or `gridctl reload`).
+Success returns `{success: true, resourceType, resourceName, path, watching}`. `path` is the absolute path of the stack file that was written. `watching` is `true` while a file watcher for that stack file runs in the daemon (started with `--watch`, or by `POST /api/stack/initialize`). The append itself does not reload the gateway: the gateway applies the change only when it is watching the file, or on the next reload (Reload config or `gridctl reload`).
 
 #### `POST /api/stack/append/preview`
 
