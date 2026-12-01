@@ -240,7 +240,7 @@ Pull requests are automatically checked for:
 - Vulnerability scanning (`govulncheck`, `npm audit`). The frontend audit fails on any high or critical advisory. `web/audit-exceptions.json` may accept a named advisory that has no patched release, with a reason and an expiry at most 30 days ahead; `scripts/npm-audit-gate.py` fails on an expired entry and on an entry the audit no longer needs, so remove an entry in the same pull request that clears its advisory
 - Unit tests with race detection, plus overall and per-package coverage thresholds
 - Integration tests against both Docker and Podman
-- Frontend type check, lint, tests, and build
+- Frontend type check, lint, tests, and build. After the build, `scripts/web-bundle-report.py` checks `web/bundle-budgets.json` and fails the job when a listed route exceeds its raw-kB budget or its static closure contains a forbidden chunk prefix
 - Example stack validation
 - Successful binary build
 
