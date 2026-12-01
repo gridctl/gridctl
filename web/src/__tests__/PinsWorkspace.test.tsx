@@ -94,7 +94,7 @@ beforeEach(() => {
 afterEach(() => {
   useStackStore.setState({ toolCatalog: [] });
   usePinsStore.setState({ pins: null, skillPins: null, pinsError: null, skillPinsError: null });
-  useUIStore.setState({ pinsPrefs: { attentionOnly: null, findingsOnly: false } });
+  useUIStore.setState({ pinsPrefs: { attentionOnly: null, findingsOnly: false, explainerDismissed: false } });
   vi.restoreAllMocks();
 });
 
@@ -388,7 +388,7 @@ describe('PinsWorkspace', () => {
     // The explicit choice persists.
     expect(useUIStore.getState().pinsPrefs.attentionOnly).toBe(false);
     // The tally never shrinks to the filtered view.
-    expect(screen.getByText('2 servers pinned · 1 drifted')).toBeInTheDocument();
+    expect(screen.getByText('2 MCP servers pinned · 1 drifted')).toBeInTheDocument();
   });
 
   it('keeps a deep-linked clean server visible outside the attention filter', async () => {
@@ -450,7 +450,7 @@ describe('PinsWorkspace', () => {
     const approveButton = screen.getByRole('button', { name: /approve/i });
 
     for (const target of [
-      screen.getByRole('button', { name: 'Servers' }),
+      screen.getByRole('button', { name: 'MCP servers, 1 drifted' }),
       screen.getByRole('button', { name: /attention/i }),
     ]) {
       target.focus();
@@ -591,7 +591,9 @@ describe('PinsWorkspace', () => {
     const approveButton = await screen.findByRole('button', { name: /^approve/i });
     expect(approveButton).toHaveAttribute('aria-disabled', 'true');
     expect(approveButton).not.toHaveAttribute('title');
-    expect(approveButton).toHaveAccessibleDescription('Review the changes below before approving');
+    expect(approveButton).toHaveAccessibleDescription(
+      'Loading the changes. Approve is available once they are shown. Review the changes below before approving',
+    );
 
     approveButton.focus();
     fireEvent.keyDown(approveButton, { key: 'Enter' });
@@ -603,7 +605,10 @@ describe('PinsWorkspace', () => {
     act(() => {
       command!.onSelect();
     });
-    expect(showToast).toHaveBeenCalledWith('warning', 'Review the changes below before approving');
+    expect(showToast).toHaveBeenCalledWith(
+      'warning',
+      'Loading the changes. Approve is available once they are shown. Review the changes below before approving',
+    );
     expect(showToast).not.toHaveBeenCalledWith('warning', 'Not ready yet; the panel is still loading');
     expect(approve).not.toHaveBeenCalled();
   });
@@ -671,7 +676,7 @@ describe('PinsWorkspace', () => {
     renderWorkspace();
 
     // Header tally: 2 pinned, 1 drifted, 1 with findings.
-    expect(await screen.findByText('2 servers pinned · 1 drifted · 1 with findings')).toBeInTheDocument();
+    expect(await screen.findByText('2 MCP servers pinned · 1 drifted · 1 with findings')).toBeInTheDocument();
     // Rail mark counts warn+critical only (the info finding is excluded).
     expect(screen.getByLabelText('1 finding on github')).toBeInTheDocument();
   });

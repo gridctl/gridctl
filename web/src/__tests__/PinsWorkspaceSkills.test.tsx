@@ -100,7 +100,7 @@ beforeEach(() => {
 
 afterEach(() => {
   usePinsStore.setState({ pins: null, skillPins: null });
-  useUIStore.setState({ pinsPrefs: { attentionOnly: null, findingsOnly: false } });
+  useUIStore.setState({ pinsPrefs: { attentionOnly: null, findingsOnly: false, explainerDismissed: false } });
   vi.restoreAllMocks();
 });
 
@@ -108,7 +108,7 @@ describe('PinsWorkspace skills kind', () => {
   it('toggles to the skill kind and lists skills drift-first', async () => {
     renderWorkspace();
 
-    fireEvent.click(screen.getByRole('button', { name: 'Skills' }));
+    fireEvent.click(screen.getByRole('button', { name: 'Skills, 1 drifted' }));
 
     await waitFor(() => {
       expect(lastLocation()).toContain('kind=skill');
@@ -174,7 +174,7 @@ describe('PinsWorkspace skills kind', () => {
     expect(approveBtn).toHaveAttribute('aria-disabled', 'true');
     expect(approveBtn).not.toHaveAttribute('title');
     expect(approveBtn).toHaveAccessibleDescription(
-      'Approving over unresolved advisory findings requires a reason',
+      'A reason is required: the current content has advisory findings. Approving over unresolved advisory findings requires a reason',
     );
 
     fireEvent.change(screen.getByLabelText('Approval reason'), {
@@ -264,7 +264,7 @@ describe('PinsWorkspace skills kind', () => {
     });
     expect(showToast).toHaveBeenCalledWith(
       'warning',
-      'Approving over unresolved advisory findings requires a reason',
+      'A reason is required: the current content has advisory findings. Approving over unresolved advisory findings requires a reason',
     );
     expect(showToast).not.toHaveBeenCalledWith('warning', 'Not ready yet; the panel is still loading');
     expect(approve).not.toHaveBeenCalled();
@@ -378,7 +378,7 @@ describe('PinsWorkspace skills kind', () => {
 
   it('keeps the server kind untouched by default', () => {
     renderWorkspace();
-    expect(screen.getByText(/1 server pinned/)).toBeInTheDocument();
+    expect(screen.getByText(/1 MCP server pinned/)).toBeInTheDocument();
     expect(lastLocation()).not.toContain('kind=');
   });
 });

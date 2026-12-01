@@ -96,7 +96,7 @@ beforeEach(() => {
 
 afterEach(() => {
   usePinsStore.setState({ pins: null, skillPins: null, hookPins: null, hookPinsError: null });
-  useUIStore.setState({ pinsPrefs: { attentionOnly: null, findingsOnly: false } });
+  useUIStore.setState({ pinsPrefs: { attentionOnly: null, findingsOnly: false, explainerDismissed: false } });
   vi.mocked(showToast).mockClear();
   vi.restoreAllMocks();
 });
@@ -105,7 +105,7 @@ describe('PinsWorkspace hooks kind', () => {
   it('shows a pressed Hooks toggle, lists drifted hooks first, and mounts the hook detail', async () => {
     renderWorkspace('/pins?kind=hook&attention=0');
 
-    expect(screen.getByRole('button', { name: 'Hooks' })).toHaveAttribute('aria-pressed', 'true');
+    expect(screen.getByRole('button', { name: 'Hooks, 1 drifted' })).toHaveAttribute('aria-pressed', 'true');
     const rail = screen.getByRole('complementary', { name: 'Pins rail' });
     const rows = within(rail).getAllByRole('button', { name: /^(audit-log|block-force-push)/ });
     expect(within(rows[0]).getByText('block-force-push')).toBeInTheDocument();
@@ -128,15 +128,15 @@ describe('PinsWorkspace hooks kind', () => {
 
   it('switches to the hook kind from the toggle', async () => {
     renderWorkspace('/pins');
-    fireEvent.click(screen.getByRole('button', { name: 'Hooks' }));
+    fireEvent.click(screen.getByRole('button', { name: 'Hooks, 1 drifted' }));
     await waitFor(() => expect(lastLocation()).toContain('kind=hook'));
     await waitFor(() => expect(lastLocation()).toContain('hook=block-force-push'));
   });
 
   it('treats an unknown kind as servers', () => {
     renderWorkspace('/pins?kind=bogus');
-    expect(screen.getByRole('button', { name: 'Servers' })).toHaveAttribute('aria-pressed', 'true');
-    expect(screen.getByRole('button', { name: 'Hooks' })).toHaveAttribute('aria-pressed', 'false');
+    expect(screen.getByRole('button', { name: 'MCP servers' })).toHaveAttribute('aria-pressed', 'true');
+    expect(screen.getByRole('button', { name: 'Hooks, 1 drifted' })).toHaveAttribute('aria-pressed', 'false');
   });
 
   it('filters to drift and findings under Attention and keeps a named clean hook visible', async () => {
@@ -159,9 +159,12 @@ describe('PinsWorkspace hooks kind', () => {
     expect(within(rail).queryByRole('button', { name: /^quiet/ })).not.toBeInTheDocument();
     expect(within(rail).getByRole('button', { name: /^clean/ })).toHaveAttribute(
       'title',
-      'Not in the attention filter',
+      'Not in the current filter',
     );
-    expect(screen.getByText('4 hooks pinned · 1 drifted · 1 with findings')).toBeInTheDocument();
+    const summary = screen.getByTestId('workspace-header-summary');
+    expect(summary).toHaveTextContent('4 hooks pinned · 1 drifted · 1 with findings');
+    expect(summary).toHaveTextContent('showing 3 of 4');
+    expect(summary).toHaveTextContent('Attention filter on');
   });
 
   it('shows the empty state for an empty map', () => {

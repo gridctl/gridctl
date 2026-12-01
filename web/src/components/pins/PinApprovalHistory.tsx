@@ -74,15 +74,17 @@ export function ApprovalFields({
   reasonRequired: boolean;
 }) {
   return (
-    <div className="flex flex-col gap-1.5 min-w-0">
-      <input
-        value={reason}
-        onChange={(e) => onReason(e.target.value)}
-        placeholder={reasonRequired ? 'Reason (required: advisory findings present)' : 'Reason (optional)'}
-        aria-label="Approval reason"
-        className="h-6 w-64 px-2 text-2xs rounded border border-border/40 bg-background/60 text-text-primary placeholder:text-text-muted"
-      />
-      <label className="flex flex-col gap-1 text-3xs text-text-muted">
+    <div className="flex flex-wrap gap-3 min-w-0">
+      <label className="flex w-64 max-w-full flex-col gap-1 text-3xs text-text-muted">
+        {reasonRequired ? 'Reason (required)' : 'Reason (optional)'}
+        <input
+          value={reason}
+          onChange={(e) => onReason(e.target.value)}
+          aria-label="Approval reason"
+          className="h-6 w-full px-2 text-2xs rounded border border-border/40 bg-background/60 text-text-primary"
+        />
+      </label>
+      <label className="flex w-64 max-w-full flex-col gap-1 text-3xs text-text-muted">
         Evidence references, one per line
         <textarea
           value={evidence}
@@ -90,7 +92,7 @@ export function ApprovalFields({
           placeholder="https://example.test/pull/1"
           aria-label="Evidence references, one per line"
           rows={2}
-          className="w-64 px-2 py-1 text-2xs rounded border border-border/40 bg-background/60 text-text-primary placeholder:text-text-muted"
+          className="w-full px-2 py-1 text-2xs rounded border border-border/40 bg-background/60 text-text-primary placeholder:text-text-muted"
         />
       </label>
     </div>

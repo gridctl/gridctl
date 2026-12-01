@@ -32,6 +32,27 @@ export function escapeNonPrintable(s: string): string {
   });
 }
 
+/**
+ * Splits on raw newlines, then escapes each segment. A preceding CR stays
+ * with its LF, so a CRLF pair becomes the visible marker \r\n at the end of
+ * that segment. Lone CR, U+2028, and U+2029 are escaped and are not split
+ * points. An empty trailing segment (the string ended in a newline) is
+ * dropped. Splitting the escaped string would also break a literal
+ * backslash-n, which escapes to \\n.
+ * Invariant: escapedLines(s).join('') === escapeNonPrintable(s).
+ */
+export function escapedLines(s: string): string[] {
+  const lines: string[] = [];
+  let start = 0;
+  for (let i = 0; i < s.length; i++) {
+    if (s[i] !== '\n') continue;
+    lines.push(escapeNonPrintable(s.slice(start, i + 1)));
+    start = i + 1;
+  }
+  if (start < s.length) lines.push(escapeNonPrintable(s.slice(start)));
+  return lines;
+}
+
 /** Abbreviates a pin hash for display, keeping any scheme prefix (h2:). */
 export function shortPinHash(hash: string): string {
   const idx = hash.indexOf(':');
