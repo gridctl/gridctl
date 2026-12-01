@@ -31,6 +31,7 @@ import { applyEdgeThemeColors } from '../../lib/graph/edges';
 import { getNodeDimensions } from '../../lib/graph/utils';
 import { isRectVisible, revealViewport, unionRect, type FlowRect } from '../../lib/graph/viewport';
 import { LAYOUT, NODE_TYPES } from '../../lib/constants';
+import { useUiScale, uiScaleFactor } from '../../lib/uiScale';
 import { motionDuration } from '../../lib/motion';
 import { buildStackRows, isFilterActive, matchesFilter, type StackFilter } from '../../lib/stackRows';
 import { CanvasBase } from '../canvas/CanvasBase';
@@ -73,9 +74,10 @@ const CLICK_TOLERANCE_SQ = 1;
 // Flow-space bounds of a node. A node added this frame is not measured yet,
 // so fall back to its layout size.
 function nodeRect(node: Node): FlowRect {
+  const factor = uiScaleFactor();
   const fallback =
     node.type === NODE_TYPES.TOOL || node.type === NODE_TYPES.TOOL_OVERFLOW
-      ? { width: LAYOUT.TOOL_WIDTH, height: LAYOUT.TOOL_HEIGHT }
+      ? { width: LAYOUT.TOOL_WIDTH * factor, height: LAYOUT.TOOL_HEIGHT * factor }
       : getNodeDimensions(node, useUIStore.getState().compactCards);
   return {
     x: node.position.x,
@@ -271,6 +273,18 @@ export function Canvas({ filter }: CanvasProps = {}) {
       resetLayout();
     }
   }, [compactCards, resetLayout]);
+
+  // Same pattern for the interface scale: the first value is the scale the
+  // store already laid out at, and a later change discards dragged positions
+  // the way the compact-cards toggle does.
+  const { percent: uiScalePercent } = useUiScale();
+  const prevScaleRef = useRef(uiScalePercent);
+  useEffect(() => {
+    if (prevScaleRef.current !== uiScalePercent) {
+      prevScaleRef.current = uiScalePercent;
+      resetLayout();
+    }
+  }, [uiScalePercent, resetLayout]);
 
   // Path highlighting for selected agents. In Access Lens, the draft scope
   // override re-lights the canvas live against unsaved edits.

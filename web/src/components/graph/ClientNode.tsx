@@ -4,6 +4,7 @@ import { cn } from '../../lib/cn';
 import { StatusDot } from '../ui/StatusDot';
 import { useUIStore } from '../../stores/useUIStore';
 import { LAYOUT } from '../../lib/constants';
+import { pxToRem } from '../../lib/zoomSize';
 import { getClientIcon } from '../../lib/clientIcons';
 import type { ClientNodeData } from '../../types';
 
@@ -28,7 +29,7 @@ const ClientNode = memo(({ data, selected }: ClientNodeProps) => {
           selected && 'border-text-secondary ring-2 ring-text-primary/15',
           !selected && 'border-border hover:shadow-node-hover hover:border-text-secondary/40'
         )}
-        style={{ height: LAYOUT.CLIENT_HEIGHT_COMPACT }}
+        style={{ height: pxToRem(LAYOUT.CLIENT_HEIGHT_COMPACT) }}
       >
         {/* Top accent */}
         <div className="absolute top-0 left-0 right-0 h-px bg-gradient-to-r from-transparent via-text-primary/20 to-transparent" />
@@ -65,7 +66,7 @@ const ClientNode = memo(({ data, selected }: ClientNodeProps) => {
         selected && 'border-text-secondary ring-2 ring-text-primary/15',
         !selected && 'border-border hover:shadow-node-hover hover:border-text-secondary/40'
       )}
-      style={{ height: LAYOUT.CLIENT_HEIGHT }}
+      style={{ height: pxToRem(LAYOUT.CLIENT_HEIGHT) }}
     >
       {/* Top accent */}
       <div className="absolute top-0 left-0 right-0 h-px bg-gradient-to-r from-transparent via-text-primary/20 to-transparent" />

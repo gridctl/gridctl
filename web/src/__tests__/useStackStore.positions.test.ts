@@ -5,6 +5,7 @@ import { usePinsStore } from '../stores/usePinsStore';
 import { useUIStore } from '../stores/useUIStore';
 import { STACK_LAYOUT_VERSION, stackPositionsPrefName } from '../lib/stackPositions';
 import { prefKey } from '../lib/preferences';
+import { UI_SCALE } from '../lib/uiScale';
 import type { GatewayStatus } from '../types';
 
 function status(stackName: string | undefined, servers = ['github', 'jira']): GatewayStatus {
@@ -91,7 +92,9 @@ describe('useStackStore persisted positions', () => {
     useStackStore.getState().setGatewayStatus(status('a'));
     expect(useStackStore.getState().draggedPositions).toBe(map);
     expect(useStackStore.getState().nodes).toBe(nodes);
-    expect(getItem).not.toHaveBeenCalled();
+    // Layout reads the interface scale. It must not touch saved positions.
+    const scaleKey = prefKey(UI_SCALE.name);
+    expect(getItem.mock.calls.every(([storedKey]) => storedKey === scaleKey)).toBe(true);
     expect(setItem).not.toHaveBeenCalled();
     expect(removeItem).not.toHaveBeenCalled();
   });

@@ -3,6 +3,7 @@ import { Handle, Position } from '@xyflow/react';
 import { Check, Info, Wrench } from 'lucide-react';
 import { cn } from '../../lib/cn';
 import { LAYOUT } from '../../lib/constants';
+import { pxToRem } from '../../lib/zoomSize';
 import { useDismiss } from '../../hooks/useDismiss';
 import { useAccessLensTool } from '../../hooks/useAccessLensTool';
 import ToolDetailPopover from './ToolDetailPopover';
@@ -40,7 +41,7 @@ const ToolNode = memo(({ data }: ToolNodeProps) => {
     <div
       ref={wrapperRef}
       className="nodrag animate-slide-in-right relative"
-      style={{ width: LAYOUT.TOOL_WIDTH }}
+      style={{ width: pxToRem(LAYOUT.TOOL_WIDTH) }}
     >
       {editMode ? (
         <div
@@ -52,7 +53,7 @@ const ToolNode = memo(({ data }: ToolNodeProps) => {
               ? 'border-primary/70 ring-1 ring-primary/25'
               : 'border-dashed border-border/50 saturate-[0.4] opacity-70',
           )}
-          style={{ height: LAYOUT.TOOL_HEIGHT }}
+          style={{ height: pxToRem(LAYOUT.TOOL_HEIGHT) }}
         >
           <button
             type="button"
@@ -110,7 +111,7 @@ const ToolNode = memo(({ data }: ToolNodeProps) => {
             'shadow-bevel',
             'transition-colors duration-200 hover:shadow-node-hover hover:border-text-secondary/40',
           )}
-          style={{ height: LAYOUT.TOOL_HEIGHT }}
+          style={{ height: pxToRem(LAYOUT.TOOL_HEIGHT) }}
         >
           {/* Top accent line, matching the client nodes. */}
           <div className="absolute top-0 left-0 right-0 h-px bg-gradient-to-r from-transparent via-text-primary/20 to-transparent" />

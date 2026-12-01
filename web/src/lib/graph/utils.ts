@@ -4,6 +4,7 @@
 
 import type { Node } from '@xyflow/react';
 import { LAYOUT } from '../constants';
+import { uiScaleFactor } from '../uiScale';
 
 // Full-card row heights in px, from the CustomNode class arithmetic and
 // checked in the browser by web/stack-layout.browser.mjs.
@@ -107,7 +108,7 @@ export function estimateFullCardHeight(node: Node): number {
  * Get node dimensions based on node type and compact state
  * Used by layout engines to calculate proper spacing
  */
-export function getNodeDimensions(node: Node, compact = false): { width: number; height: number } {
+function rawNodeDimensions(node: Node, compact: boolean): { width: number; height: number } {
   switch (node.type) {
     case 'gateway':
       return { width: LAYOUT.GATEWAY_WIDTH, height: LAYOUT.GATEWAY_HEIGHT };
@@ -125,4 +126,14 @@ export function getNodeDimensions(node: Node, compact = false): { width: number;
     default:
       return { width: LAYOUT.NODE_WIDTH, height: LAYOUT.NODE_HEIGHT };
   }
+}
+
+// Layout coordinates are pixels. Multiply by the interface factor so a card
+// rendered in rem occupies the same flow-space box the engine reserved.
+// Read per call: a cache would go stale across the storage event.
+export function getNodeDimensions(node: Node, compact = false): { width: number; height: number } {
+  const raw = rawNodeDimensions(node, compact);
+  const factor = uiScaleFactor();
+  if (factor === 1) return raw;
+  return { width: raw.width * factor, height: raw.height * factor };
 }
