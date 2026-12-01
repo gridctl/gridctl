@@ -1,4 +1,4 @@
-import { useCallback, useDeferredValue, useEffect, useLayoutEffect, useMemo, useRef, useState } from 'react';
+import { useCallback, useDeferredValue, useEffect, useId, useLayoutEffect, useMemo, useRef, useState } from 'react';
 import {
   AlertCircle,
   Bold,
@@ -18,6 +18,10 @@ import {
 } from 'lucide-react';
 import { cn } from '../../lib/cn';
 import { Button } from '../ui/Button';
+import { Field, FieldError } from '../ui/Field';
+import { Input } from '../ui/Input';
+import { Select } from '../ui/Select';
+import { Textarea } from '../ui/Textarea';
 import { Tooltip } from '../ui/Tooltip';
 import { Modal } from '../ui/Modal';
 import { FailureBanner } from '../ui/EmptyState';
@@ -648,15 +652,16 @@ export function EditorView({
                 <EditorToolbarButton icon={Code2} label="Code block" onClick={() => applyMarkdown('code')} />
               </div>
             </div>
-            <textarea
+            <Textarea
               ref={bodyRef}
+              variant="bare"
               value={content}
               onChange={(e) => setDraft(e.target.value)}
               onKeyDown={handleKeyDown}
               onScroll={handleEditorScroll}
               aria-label="Canonical global context"
               placeholder={'# Global Agent Context\n\nDurable cross-project preferences only...\n\n## Coding Style\n\n- Prefer clarity over cleverness.'}
-              className="flex-1 w-full bg-background/40 px-5 py-4 text-sm font-mono text-text-primary placeholder:text-text-muted resize-none leading-relaxed"
+              className="flex-1 bg-background/40 px-5 py-4 text-sm font-mono resize-none leading-relaxed"
               spellCheck={false}
             />
           </div>
@@ -1067,6 +1072,7 @@ function CompiledCaptureActions({
   onClose: () => void;
 }) {
   const NEW_FRAGMENT = '__new__';
+  const errorId = useId();
   const [choice, setChoice] = useState(fragmentNames[0] ?? NEW_FRAGMENT);
   const [newName, setNewName] = useState('');
   // The fragment list can arrive after mount (deep link opens the dialog
@@ -1081,6 +1087,7 @@ function CompiledCaptureActions({
   const isNew = choice === NEW_FRAGMENT;
   const target = isNew ? newName : choice;
   const valid = FRAGMENT_NAME_RE.test(target);
+  const showError = isNew && newName !== '' && !valid;
 
   return (
     <div className="flex flex-col gap-2">
@@ -1088,11 +1095,13 @@ function CompiledCaptureActions({
         <label htmlFor="capture-fragment" className="text-2xs text-text-muted">
           Capture into
         </label>
-        <select
+        <Select
           id="capture-fragment"
+          size="sm"
+          mono
+          className="w-auto"
           value={choice}
           onChange={(e) => setChoice(e.target.value)}
-          className="bg-background/60 border border-border/40 rounded-lg px-2 py-1.5 text-2xs font-mono text-text-primary"
         >
           {fragmentNames.map((n) => (
             <option key={n} value={n}>
@@ -1100,22 +1109,25 @@ function CompiledCaptureActions({
             </option>
           ))}
           <option value={NEW_FRAGMENT}>New fragment…</option>
-        </select>
+        </Select>
         {isNew && (
-          <input
+          <Input
+            size="sm"
+            mono
+            className="flex-1 min-w-32"
             value={newName}
             onChange={(e) => setNewName(e.target.value)}
             placeholder="captured-from-client"
             aria-label="New capture fragment name"
-            className="flex-1 min-w-32 bg-background/60 border border-border/40 rounded-lg px-2 py-1.5 text-2xs font-mono text-text-primary placeholder:text-text-muted"
+            invalid={showError}
+            aria-describedby={showError ? errorId : undefined}
           />
         )}
       </div>
-      {isNew && newName && !valid && (
-        <p className="text-2xs text-status-error">
-          Lowercase letters, digits, and hyphens only.
-        </p>
-      )}
+      <FieldError
+        id={errorId}
+        error={showError ? 'Lowercase letters, digits, and hyphens only.' : undefined}
+      />
       <div className="flex items-center justify-end gap-2">
         <Button type="button" size="sm" variant="ghost" onClick={onClose} disabled={busy}>
           Cancel
@@ -1248,19 +1260,21 @@ function SplitIntoFragmentsDialog({ dirty, onClose }: { dirty: boolean; onClose:
           timestamped backup precedes the move), and this creates one new fragment alongside it.
           {dirty && ' Your unsaved editor changes will be discarded.'}
         </p>
-        <input
-          value={name}
-          onChange={(e) => setName(e.target.value)}
-          onKeyDown={(e) => e.key === 'Enter' && void handleCreate()}
-          placeholder="10-style"
-          aria-label="New fragment name"
-          className="bg-background/60 border border-border/40 rounded-lg px-3 py-2 text-xs font-mono text-text-primary placeholder:text-text-muted"
-        />
-        {name && !valid && (
-          <p className="text-2xs text-status-error">
-            Lowercase letters, digits, and hyphens only.
-          </p>
-        )}
+        <Field
+          label="New fragment name"
+          error={name !== '' && !valid ? 'Lowercase letters, digits, and hyphens only.' : undefined}
+        >
+          {(field) => (
+            <Input
+              field={field}
+              mono
+              value={name}
+              onChange={(e) => setName(e.target.value)}
+              onKeyDown={(e) => e.key === 'Enter' && void handleCreate()}
+              placeholder="10-style"
+            />
+          )}
+        </Field>
         <div className="flex items-center justify-end gap-2">
           <button
             onClick={onClose}
@@ -1840,15 +1854,16 @@ export function FragmentsView({
                       <EditorToolbarButton icon={Code2} label="Code block" onClick={() => applyMarkdown('code')} />
                     </div>
                   </div>
-                  <textarea
+                  <Textarea
                     ref={bodyRef}
+                    variant="bare"
                     value={content}
                     onChange={(e) => editDraft(e.target.value)}
                     onKeyDown={handleKeyDown}
                     onScroll={handleEditorScroll}
                     aria-label={`Fragment ${current.name}`}
                     placeholder={'---\ndescription: what this rule covers\npaths:\n  - "**/*.go"\n---\n\n# Rules\n'}
-                    className="flex-1 w-full bg-background/40 px-5 py-4 text-sm font-mono text-text-primary placeholder:text-text-muted resize-none leading-relaxed"
+                    className="flex-1 bg-background/40 px-5 py-4 text-sm font-mono resize-none leading-relaxed"
                     spellCheck={false}
                   />
                 </div>
@@ -2041,7 +2056,10 @@ function FragmentRail({
       </div>
       {showNew && canAdd && (
         <div className="px-3 py-2 flex items-center gap-1.5 border-b border-border/20 flex-shrink-0">
-          <input
+          <Input
+            size="xs"
+            mono
+            className="flex-1 min-w-0"
             value={newName}
             onChange={(e) => setNewName(e.target.value)}
             onKeyDown={(e) => {
@@ -2049,7 +2067,6 @@ function FragmentRail({
             }}
             placeholder="10-style"
             aria-label="New fragment name"
-            className="flex-1 min-w-0 bg-background/60 border border-border/40 rounded px-2 py-1 text-3xs font-mono text-text-primary placeholder:text-text-muted"
           />
           <button
             onClick={() => void submitNew()}

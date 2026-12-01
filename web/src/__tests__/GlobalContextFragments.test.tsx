@@ -727,6 +727,28 @@ describe('ContextWorkspace fragments mode', () => {
       expect(saveContextFragment).toHaveBeenCalledWith('10-style', '');
     });
   });
+
+  it('labels the split dialog name and links an invalid name to the message', async () => {
+    vi.mocked(fetchGlobalContext).mockResolvedValue(singleFileDoc);
+    renderFragments();
+    await screen.findByLabelText('Canonical global context');
+
+    fireEvent.click(screen.getByText('Fragments'));
+    await screen.findByText('Split into fragments');
+    const input = screen.getByLabelText('New fragment name');
+    const label = screen.getByText('New fragment name', { selector: 'label' });
+    expect(label).toHaveAttribute('for', input.id);
+    expect(input).not.toHaveAttribute('aria-label');
+    expect(input).not.toHaveAttribute('aria-invalid');
+
+    fireEvent.change(input, { target: { value: 'Bad Name' } });
+    expect(input).toHaveAttribute('aria-invalid', 'true');
+    const describedBy = input.getAttribute('aria-describedby');
+    expect(describedBy).toBeTruthy();
+    expect(document.getElementById(describedBy!)).toHaveTextContent(
+      'Lowercase letters, digits, and hyphens only',
+    );
+  });
 });
 
 // One client per doc keeps Review buttons unambiguous per test.
@@ -888,6 +910,26 @@ describe('fragment-level drift review', () => {
     expect(screen.getByText(/Lowercase letters, digits, and hyphens only/)).toBeInTheDocument();
     expect(screen.getByText('Capture')).toBeDisabled();
     expect(adoptGlobalContext).not.toHaveBeenCalled();
+  });
+
+  it('links an invalid capture name to the input', async () => {
+    vi.mocked(fetchGlobalContext).mockResolvedValue(clientDoc(compiledClient));
+    renderFragments();
+    await screen.findByText('Review');
+
+    fireEvent.click(screen.getByText('Review'));
+    const picker = await screen.findByLabelText('Capture into');
+    fireEvent.change(picker, { target: { value: '__new__' } });
+    const input = screen.getByLabelText('New capture fragment name');
+    expect(input).not.toHaveAttribute('aria-invalid');
+
+    fireEvent.change(input, { target: { value: 'Bad Name' } });
+    expect(input).toHaveAttribute('aria-invalid', 'true');
+    const describedBy = input.getAttribute('aria-describedby');
+    expect(describedBy).toBeTruthy();
+    expect(document.getElementById(describedBy!)).toHaveTextContent(
+      'Lowercase letters, digits, and hyphens only',
+    );
   });
 
   it('deep-links straight into the review when exactly one fragment is drifted and removes client param', async () => {
