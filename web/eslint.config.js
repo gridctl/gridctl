@@ -4,6 +4,13 @@ import reactHooks from 'eslint-plugin-react-hooks'
 import reactRefresh from 'eslint-plugin-react-refresh'
 import tseslint from 'typescript-eslint'
 import { defineConfig, globalIgnores } from 'eslint/config'
+import noRawFormControl from './eslint-rules/no-raw-form-control.js'
+
+const gridctlPlugin = {
+  rules: {
+    'no-raw-form-control': noRawFormControl,
+  },
+}
 
 // Raw Tailwind palette classes do not re-key per theme, so anything written this
 // way is styled for whichever theme the author happened to be looking at. That
@@ -74,6 +81,23 @@ export default defineConfig([
           destructuredArrayIgnorePattern: '^_',
         },
       ],
+    },
+  },
+  // A directory is added to the error list when its migration lands.
+  {
+    files: ['src/**/*.tsx'],
+    ignores: ['src/components/ui/**', 'src/**/*.test.{ts,tsx}', 'src/__tests__/**', 'src/test/**'],
+    plugins: {
+      gridctl: gridctlPlugin,
+    },
+    rules: {
+      'gridctl/no-raw-form-control': 'warn',
+    },
+  },
+  {
+    files: ['src/components/context/**/*.tsx'],
+    rules: {
+      'gridctl/no-raw-form-control': 'error',
     },
   },
 ])
