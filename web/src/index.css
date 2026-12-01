@@ -936,7 +936,13 @@ body::before {
   stroke-dasharray: none !important;
 }
 
-/* Reduced motion preference */
+/* Reduced motion preference. Spinners are exempt because they carry state:
+   a frozen icon looks idle, so they pulse in opacity instead of rotating. */
+@keyframes progress-pulse {
+  0%, 100% { opacity: 1; }
+  50% { opacity: 0.35; }
+}
+
 @media (prefers-reduced-motion: reduce) {
   *,
   *::before,
@@ -944,6 +950,10 @@ body::before {
     animation-duration: 0.01ms !important;
     animation-iteration-count: 1 !important;
     transition-duration: 0.01ms !important;
+  }
+
+  .animate-spin {
+    animation: progress-pulse 1.5s ease-in-out infinite !important;
   }
 }
 

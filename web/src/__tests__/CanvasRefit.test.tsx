@@ -765,8 +765,10 @@ describe('Canvas auto-refit on tool fan-out', () => {
 
       act(() => useStackStore.getState().toggleServerExpanded('mcp-github'));
       expect(fitView.mock.calls.at(-1)?.[0]).toMatchObject({ duration: 0 });
+      // Shell shortcuts and the palette pass these option objects. These
+      // wrappers are the reduced-motion gate for both.
       act(() => useCanvasActionsStore.getState().fitView({ padding: 0.2, duration: 300 }));
-      expect(fitView.mock.calls.at(-1)?.[0]).toMatchObject({ duration: 0 });
+      expect(fitView.mock.calls.at(-1)?.[0]).toMatchObject({ padding: 0.2, duration: 0 });
       act(() => useCanvasActionsStore.getState().zoomIn({ duration: 200 }));
       expect(zoomIn).toHaveBeenLastCalledWith({ duration: 0 });
       act(() => useCanvasActionsStore.getState().zoomOut({ duration: 200 }));
@@ -783,9 +785,11 @@ describe('Canvas auto-refit on tool fan-out', () => {
       act(() => useStackStore.getState().toggleServerExpanded('mcp-github'));
       expect(fitView.mock.calls.at(-1)?.[0]).toMatchObject({ duration: 400 });
       act(() => useCanvasActionsStore.getState().fitView({ padding: 0.2, duration: 300 }));
-      expect(fitView.mock.calls.at(-1)?.[0]).toMatchObject({ duration: 300 });
+      expect(fitView.mock.calls.at(-1)?.[0]).toMatchObject({ padding: 0.2, duration: 300 });
       act(() => useCanvasActionsStore.getState().zoomIn({ duration: 200 }));
       expect(zoomIn).toHaveBeenLastCalledWith({ duration: 200 });
+      act(() => useCanvasActionsStore.getState().zoomOut({ duration: 200 }));
+      expect(zoomOut).toHaveBeenLastCalledWith({ duration: 200 });
     });
   });
 });

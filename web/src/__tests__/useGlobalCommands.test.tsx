@@ -1,4 +1,4 @@
-import { describe, it, expect, beforeEach, afterEach } from 'vitest';
+import { describe, it, expect, beforeEach, afterEach, vi } from 'vitest';
 import '@testing-library/jest-dom';
 import { act, fireEvent, render, renderHook, screen, waitFor } from '@testing-library/react';
 import { MemoryRouter, useLocation } from 'react-router';
@@ -6,6 +6,7 @@ import { ReactFlowProvider } from '@xyflow/react';
 import type { ReactNode } from 'react';
 import { CommandRegistryProvider, useCommandRegistry } from '../hooks/useCommandRegistry';
 import { useGlobalCommands } from '../hooks/useGlobalCommands';
+import { useCanvasActionsStore } from '../stores/useCanvasActionsStore';
 import { useStackStore } from '../stores/useStackStore';
 import { useUIStore } from '../stores/useUIStore';
 import { useAuthStore } from '../stores/useAuthStore';
@@ -258,5 +259,34 @@ describe('useGlobalCommands navigation guard', () => {
     select('navigate:workspace-library');
     expect(screen.getByTestId('location')).toHaveTextContent('/stack?spec=1');
     expect(screen.getByText('Discard unsaved changes')).toBeInTheDocument();
+  });
+});
+
+// Fit and zoom durations are gated in the Canvas wrappers these commands call.
+// This locks the option objects those wrappers receive.
+describe('useGlobalCommands canvas durations', () => {
+  afterEach(() => {
+    useCanvasActionsStore.getState().clear();
+  });
+
+  it('passes fit and zoom durations to the canvas action store', async () => {
+    const fitView = vi.fn();
+    const zoomIn = vi.fn();
+    const zoomOut = vi.fn();
+    useCanvasActionsStore.getState().register({ fitView, zoomIn, zoomOut });
+    const { result } = renderHook(() => useProbe(), { wrapper });
+    await waitFor(() => {
+      expect(result.current.commands.some((command) => command.id === 'canvas:zoom-fit')).toBe(true);
+    });
+
+    act(() => {
+      result.current.commands.find((command) => command.id === 'canvas:zoom-fit')?.onSelect();
+      result.current.commands.find((command) => command.id === 'canvas:zoom-in')?.onSelect();
+      result.current.commands.find((command) => command.id === 'canvas:zoom-out')?.onSelect();
+    });
+
+    expect(fitView).toHaveBeenCalledWith({ padding: 0.2, duration: 300 });
+    expect(zoomIn).toHaveBeenCalledWith({ duration: 200 });
+    expect(zoomOut).toHaveBeenCalledWith({ duration: 200 });
   });
 });
