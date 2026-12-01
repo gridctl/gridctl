@@ -41,7 +41,7 @@ Creation wizard entry points use "Create new". The header's primary button (its 
 │   └── <ConnectionsWorkspace> /connections
 ├── <StatusBar>        connection · alerts · servers · sessions · tokens
 ├── <CommandPalette>   workspace-scoped via the command registry
-├── <PreferencesDialog> theme, compact mode, and text size
+├── <PreferencesDialog> theme, compact mode, interface size, and pane text size
 ├── <ForgetCredentialDialog> confirms Forget credential
 ├── <ShortcutsPanel>   keyboard shortcuts (`?`)
 └── <ToastContainer>
@@ -299,7 +299,7 @@ workspaces. Reach for them before duplicating UI:
 | `Switch` | `components/ui/` | The only `role="switch"` control. `BoolToggle` and the Connections link toggle render it. `label` is the accessible name. Optional `describedBy` sets `aria-describedby`. Optional `disabledReason` keeps a disabled switch focusable and explains why |
 | `Badge` | `components/ui/` | Status badges keep the dot. `tone` (`neutral`, `primary`, `success`, `warning`) is a dot-free pill. Connections client badges use `tone` |
 | `PopoutButton` | `components/ui/` | Opens a detached window. `detached` switches the icon and reads "Detached. Click to focus". Call sites leave it enabled and focus that window |
-| `PreferencesDialog` | `components/shell/` | Header and palette. Theme, compact mode for the seven workspaces that read it, and text size |
+| `PreferencesDialog` | `components/shell/` | Header and palette. Theme, compact mode for the seven workspaces that read it, interface size, pane text size, and Reset all |
 | `ShortcutsPanel` | `components/shell/` | Opens on `?`, from the palette, and from Preferences. One static binding table, grouped by scope |
 
 Every detached page (`pages/Detached*Page.tsx`) renders outside `AppShell`, so `DetachedWindowFrame` mounts its `ToastContainer`. No page mounts one itself. Do not add one to a page, `AuthBoundary`, or `routes.tsx`: a second container in the same document shows every toast twice.
@@ -381,7 +381,8 @@ workspace-specific props.
 - Use the type scale for UI text: `text-3xs` (10 px at the default
   root), `text-2xs` (11 px), `text-xs` (12 px), and `text-sm` (14 px).
   Bracketed pixel sizes are not used in new code. `.log-text`,
-  `.text-zoom`, and `.skill-md` keep their user-adjustable pixel sizes.
+  `.text-zoom`, and `.skill-md` take user-adjustable sizes in rem, and
+  pixel font sizes are not used, so all text follows the interface size.
 - Text inputs, selects, and textareas outside `components/ui` render
   `Input`, `Select`, and `Textarea`. Lint warns on a raw one and errors
   in migrated directories (`components/context` today). Checkbox, radio,
@@ -479,8 +480,9 @@ workspace-specific props.
   `text-primary` at full opacity, and `hover:text-primary-light` for hover
   feedback on a `text-primary` link. The one exemption is a decorative icon
   with `aria-hidden` on the same element; lint enforces this.
-- Don't size UI text with a bracketed pixel class. Use `text-3xs`,
-  `text-2xs`, `text-xs`, or `text-sm`.
+- Don't size UI text with a bracketed pixel class or a pixel font size.
+  Use `text-3xs`, `text-2xs`, `text-xs`, or `text-sm`. Adjustable pane
+  sizes are rem, so they follow the interface size.
 - Don't pass a raw error to `showToast`, and don't use `String(err)`.
   `messageOf` and `asError` cover a string or an `Error`.
 
