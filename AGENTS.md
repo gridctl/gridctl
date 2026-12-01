@@ -342,6 +342,9 @@ scripts/            Build/test helpers and release tooling: release.py owns gate
                     run-verified-tests.sh captures go test JSON and runs cmd/scenarioverify for designated Gatekeeper lanes.
                     npm-audit-gate.py gates the Gatekeeper frontend audit at high severity over `npm audit --json`, with
                     dated per-advisory exceptions in web/audit-exceptions.json (expired or unused entries fail).
+                    web-bundle-report.py reports the built web UI's initial and per-route JavaScript sizes and,
+                    with `--check`, fails when a route in web/bundle-budgets.json exceeds its raw-kB budget or
+                    its static closure contains a forbidden chunk prefix. Gatekeeper's frontend job runs it after Build.
 docs/               User-facing documentation (cli-reference, config-schema, api-reference, concepts, skills, hooks, packs, tools-workspace,
                     global-context, scaling, usage-observability, installation, release-verification,
                     project-status, troubleshooting, proposals, execution, mcp-runtime-python, security/threat-model, security-evidence,

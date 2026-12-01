@@ -15,6 +15,7 @@ import type { ClientStatus } from '../types';
 import { WORKSPACE_LABELS } from '../types/workspace';
 import { showToast } from '../components/ui/Toast';
 import { copyTextToClipboard } from '../lib/clipboard';
+import connectionsSource from '../components/workspaces/ConnectionsWorkspace.tsx?raw';
 
 vi.mock('../components/ui/Toast', () => ({ showToast: vi.fn() }));
 vi.mock('../lib/clipboard', () => ({
@@ -125,6 +126,17 @@ function deferred<T>() {
 }
 
 describe('ConnectionsWorkspace', () => {
+  it('does not mount a Global Context dialog on arrival', async () => {
+    // Global Context is a Library route. A static dialog or markdown import
+    // would load that stack before anyone opens it.
+    expect(connectionsSource).not.toMatch(/GlobalContextDialog|MarkdownPreview/);
+    expect(connectionsSource).not.toMatch(/from ['"]marked['"]|from ['"]dompurify['"]|from ['"]prismjs['"]/);
+    renderWorkspace();
+    expect(screen.queryByRole('dialog')).not.toBeInTheDocument();
+    expect(await screen.findByRole('heading', { level: 1, name: WORKSPACE_LABELS.connections })).toBeInTheDocument();
+    expect(screen.queryByRole('dialog')).not.toBeInTheDocument();
+  });
+
   it('renders one Connections heading while loaded, loading, empty, and failed', async () => {
     renderWorkspace();
     expectOneConnectionsHeading();
