@@ -7,13 +7,28 @@ const REPLACEMENT = {
   textarea: 'Textarea',
 }
 
+// type="radio", type={"radio"}, and type={`radio`} are statically known.
+// An identifier, a conditional, or a template with an expression is not.
+function staticString(value) {
+  if (!value) return undefined
+  if (value.type === 'Literal' && typeof value.value === 'string') return value.value
+  if (value.type === 'JSXExpressionContainer') return staticString(value.expression)
+  if (
+    value.type === 'TemplateLiteral' &&
+    value.expressions.length === 0 &&
+    value.quasis.length === 1 &&
+    typeof value.quasis[0].value.cooked === 'string'
+  ) {
+    return value.quasis[0].value.cooked
+  }
+  return undefined
+}
+
 function literalType(node) {
   for (const attribute of node.attributes) {
     if (attribute.type !== 'JSXAttribute') continue
     if (attribute.name.type !== 'JSXIdentifier' || attribute.name.name !== 'type') continue
-    const value = attribute.value
-    if (value && value.type === 'Literal' && typeof value.value === 'string') return value.value
-    return undefined
+    return staticString(attribute.value)
   }
   return undefined
 }

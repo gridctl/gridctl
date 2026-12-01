@@ -19,6 +19,9 @@ export function Fixture() {
       <input type="hidden" />
       <input type="range" />
       <input type="color" />
+      <input type={"checkbox"} />
+      <input type={'radio'} />
+      <input type={\`file\`} />
       <select><option>A</option></select>
       <textarea />
     </div>
@@ -27,8 +30,14 @@ export function Fixture() {
 `;
 
 const EXPRESSION = `
-export function Fixture({ show }: { show: boolean }) {
-  return <input type={show ? 'text' : 'password'} />;
+export function Fixture({ show, kind }: { show: boolean; kind: string }) {
+  return (
+    <div>
+      <input type={show ? 'text' : 'password'} />
+      <input type={kind} />
+      <input type={\`hidden\${''}\`} />
+    </div>
+  );
 }
 `;
 
@@ -63,9 +72,15 @@ describe('raw form control lint rule', () => {
   it('ignores the primitives, tests, and non-text input types', async () => {
     expect(await reports(FIXTURE, 'src/components/ui/Fixture.tsx')).toEqual([]);
     expect(await reports(FIXTURE, 'src/__tests__/Fixture.test.tsx')).toEqual([]);
+    expect(await reports(FIXTURE, 'src/components/context/Fixture.test.tsx')).toEqual([]);
+    expect(await reports(FIXTURE, 'src/components/context/__tests__/Fixture.test.tsx')).toEqual([]);
     const expression = await reports(EXPRESSION, 'src/components/vault/Expression.tsx');
-    expect(expression).toHaveLength(1);
-    expect(expression[0]?.message).toContain('Raw <input>');
+    expect(expression).toHaveLength(3);
+    expect(expression.every((message) => message.severity === 1)).toBe(true);
+    expect(expression.every((message) => message.message.includes('Raw <input>'))).toBe(true);
+    const contextExpression = await reports(EXPRESSION, 'src/components/context/Expression.tsx');
+    expect(contextExpression).toHaveLength(3);
+    expect(contextExpression.every((message) => message.severity === 2)).toBe(true);
   }, 30_000);
 
   it('leaves only the radio input raw under components/context', () => {

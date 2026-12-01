@@ -12,6 +12,15 @@ const gridctlPlugin = {
   },
 }
 
+// The error block repeats this list. A file the warn block skips does not
+// inherit it, so a test under a migrated directory would otherwise be linted.
+const RAW_FORM_CONTROL_IGNORES = [
+  'src/components/ui/**',
+  'src/**/*.test.{ts,tsx}',
+  'src/__tests__/**',
+  'src/test/**',
+]
+
 // Raw Tailwind palette classes do not re-key per theme, so anything written this
 // way is styled for whichever theme the author happened to be looking at. That
 // is how the light theme ended up rendering amber text at 1.2:1. Semantic tokens
@@ -86,7 +95,7 @@ export default defineConfig([
   // A directory is added to the error list when its migration lands.
   {
     files: ['src/**/*.tsx'],
-    ignores: ['src/components/ui/**', 'src/**/*.test.{ts,tsx}', 'src/__tests__/**', 'src/test/**'],
+    ignores: RAW_FORM_CONTROL_IGNORES,
     plugins: {
       gridctl: gridctlPlugin,
     },
@@ -94,8 +103,15 @@ export default defineConfig([
       'gridctl/no-raw-form-control': 'warn',
     },
   },
+  // Same plugin object and ignores as the warn block. Flat config does not
+  // inherit either onto a file the warn block skips, and a missing plugin
+  // aborts the run.
   {
     files: ['src/components/context/**/*.tsx'],
+    ignores: RAW_FORM_CONTROL_IGNORES,
+    plugins: {
+      gridctl: gridctlPlugin,
+    },
     rules: {
       'gridctl/no-raw-form-control': 'error',
     },
