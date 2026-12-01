@@ -373,17 +373,24 @@ function isChildlessElement(source: string): boolean {
 }
 
 /**
- * A childless element is an icon when it is an intrinsic tag, a member
- * (`item.icon`), carries a size prop, or is named as an icon. A component
- * such as FindingsSummaryBadge renders its own text and is not an icon.
+ * Childless components that render text, not an icon. A button whose only
+ * child is one of these stays out of the scan. Every other childless element
+ * is an icon, including a Lucide icon sized only by class.
  */
+const TEXT_COMPONENTS: Record<string, string> = {
+  FindingsSummaryBadge: 'Renders a count and the word finding, not an icon.',
+};
+
+function componentLeaf(name: string): string {
+  const dot = name.lastIndexOf('.');
+  return dot === -1 ? name : name.slice(dot + 1);
+}
+
 function isIconElement(source: string): boolean {
   if (!isChildlessElement(source)) return false;
   const name = elementName(source);
   if (!name) return false;
-  if (name.includes('.') || name[0] === name[0].toLowerCase()) return true;
-  if (/size\s*=/.test(source)) return true;
-  return name.endsWith('Icon');
+  return !(componentLeaf(name) in TEXT_COMPONENTS);
 }
 
 const NOTHING = /^(?:null|false|undefined|void 0)$/;
@@ -771,12 +778,28 @@ describe('icon button target size', () => {
     expect(hit?.width).toBe(16);
   });
 
-  it('does not treat a text badge component as an icon', () => {
+  it('does not treat a named text component as an icon', () => {
+    for (const [name, reason] of Object.entries(TEXT_COMPONENTS)) {
+      expect(name.endsWith('Icon'), name).toBe(false);
+      expect(reason.length, name).toBeGreaterThan(10);
+    }
     const snippet = `<button className="flex-shrink-0"><FindingsSummaryBadge findings={rec.findings} /></button>`;
     expect(analyzeSource(snippet)[0]?.iconOnly).toBe(false);
     const icon = `<button className="inline-flex"><SeverityIcon severity={severity} /></button>`;
     expect(analyzeSource(icon)[0]?.iconOnly).toBe(true);
     expect(analyzeSource(icon)[0]?.pass).toBe(false);
+  });
+
+  it('fails a class-sized icon with no literal size and no fixed box', () => {
+    const snippet = `<button className="p-0.5"><X className="w-3 h-3" /></button>`;
+    const [hit] = analyzeSource(snippet);
+    expect(hit?.iconOnly).toBe(true);
+    expect(hit?.width).toBeNull();
+    expect(hit?.height).toBeNull();
+    expect(hit?.pass).toBe(false);
+
+    const qualified = `<button className="control-button"><Plus className="w-4 h-4" /></button>`;
+    expect(analyzeSource(qualified)[0]).toMatchObject({ iconOnly: true, pass: true });
   });
 
   it('skips a button with no children', () => {
