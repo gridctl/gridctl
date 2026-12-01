@@ -65,7 +65,7 @@ export function NumberValueInput({
           if (e.key === 'Escape') onCancel?.();
         }}
         className={cn(
-          'w-full bg-surface border rounded-lg px-3 py-2 pr-14 text-xs font-mono text-text-primary',
+          'w-full bg-surface border rounded-lg px-3 py-2 pr-16 text-xs font-mono text-text-primary',
           'placeholder:text-text-muted transition-colors',
           invalid ? 'border-status-error/50' : 'border-border',
           compact && 'py-1.5',
@@ -78,7 +78,7 @@ export function NumberValueInput({
           tabIndex={-1}
           aria-label="Decrement"
           onClick={() => step(-1)}
-          className="p-1 rounded text-text-muted hover:text-text-primary hover:bg-surface-highlight transition-colors"
+          className="icon-target rounded text-text-muted hover:text-text-primary hover:bg-surface-highlight transition-colors"
         >
           <Minus size={12} />
         </button>
@@ -87,7 +87,7 @@ export function NumberValueInput({
           tabIndex={-1}
           aria-label="Increment"
           onClick={() => step(1)}
-          className="p-1 rounded text-text-muted hover:text-text-primary hover:bg-surface-highlight transition-colors"
+          className="icon-target rounded text-text-muted hover:text-text-primary hover:bg-surface-highlight transition-colors"
         >
           <Plus size={12} />
         </button>

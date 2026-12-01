@@ -310,7 +310,7 @@ function CommandArrayBuilder({
               type="button"
               onClick={() => removeItem(i)}
               aria-label={`Remove ${i === 0 ? 'command' : `argument ${i}`}`}
-              className="p-1 text-text-muted hover:text-status-error transition-colors flex-shrink-0"
+              className="icon-target text-text-muted hover:text-status-error transition-colors flex-shrink-0"
             >
               <X size={12} />
             </button>
@@ -2065,7 +2065,7 @@ function SourceAuthField({
                 <button
                   type="button"
                   onClick={() => onChange(undefined)}
-                  className="text-text-muted hover:text-status-error transition-colors"
+                  className="hit-target text-text-muted hover:text-status-error transition-colors"
                   aria-label="Clear variable selection"
                 >
                   <X size={11} />

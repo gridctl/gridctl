@@ -174,7 +174,7 @@ export const ToolListRow = memo(function ToolListRow({
             onToggle(opt.name);
           }}
           className={cn(
-            'mt-0.5 w-3.5 h-3.5 rounded border flex items-center justify-center flex-shrink-0 transition-colors',
+            'hit-target mt-0.5 w-3.5 h-3.5 rounded border flex items-center justify-center flex-shrink-0 transition-colors',
             isEnabled
               ? 'bg-primary/20 border-primary/60'
               : 'border-border/60 bg-background/50 hover:border-primary/40',

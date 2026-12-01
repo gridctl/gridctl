@@ -106,7 +106,7 @@ export function BrowseStep({ previews, selected, onSelectionChange }: BrowseStep
                     if (isValid) toggleSkill(preview.name);
                   }}
                   disabled={!isValid}
-                  className="flex-shrink-0"
+                  className="hit-target flex-shrink-0"
                 >
                   {isSelected ? (
                     <CheckSquare size={14} className="text-primary" />

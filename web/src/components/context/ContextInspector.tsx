@@ -341,7 +341,7 @@ function ClientRow({
             onClick={() => setExpanded((e) => !e)}
             aria-expanded={expanded}
             aria-label={`${expanded ? 'Collapse' : 'Expand'} ${c.name} fragments`}
-            className="p-0.5 -ml-1 rounded text-text-muted hover:text-text-primary transition-colors flex-shrink-0"
+            className="hit-target p-0.5 -ml-1 rounded text-text-muted hover:text-text-primary transition-colors flex-shrink-0"
           >
             {expanded ? <ChevronDown size={12} /> : <ChevronRight size={12} />}
           </button>

@@ -126,7 +126,7 @@ export const SkillCard = memo(({
               onClick={(e) => { e.stopPropagation(); onToggleSelect(skill); }}
               onKeyDown={(e) => { if (e.key === 'Enter' || e.key === ' ') e.stopPropagation(); }}
               className={cn(
-                'relative z-10 flex-shrink-0 mt-0.5 w-4 h-4 rounded border flex items-center justify-center transition-all duration-150',
+                'hit-target relative z-10 flex-shrink-0 mt-0.5 w-4 h-4 rounded border flex items-center justify-center transition-all duration-150',
                 selected
                   ? 'bg-primary/20 border-primary/50 text-primary opacity-100'
                   : 'border-border/50 text-transparent opacity-0 group-hover:opacity-100 group-focus-within:opacity-100 hover-none:opacity-100',

@@ -120,7 +120,7 @@ export function VaultEncryptForm({
           onClick={() => setShowPassphrase((shown) => !shown)}
           aria-label={showPassphrase ? 'Hide passphrase' : 'Show passphrase'}
           aria-pressed={showPassphrase}
-          className="absolute right-2.5 top-1/2 -translate-y-1/2 p-1 rounded text-text-muted hover:text-text-primary transition-colors"
+          className="icon-target absolute right-2.5 top-1/2 -translate-y-1/2 rounded text-text-muted hover:text-text-primary transition-colors"
         >
           {showPassphrase ? <EyeOff size={14} /> : <Eye size={14} />}
         </button>

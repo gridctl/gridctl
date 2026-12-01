@@ -84,7 +84,7 @@ function StringArrayEditor({
               type="button"
               onClick={() => removeItem(i)}
               aria-label={`Remove ${label} ${i + 1}`}
-              className="p-1 text-text-muted hover:text-status-error transition-colors flex-shrink-0"
+              className="icon-target text-text-muted hover:text-status-error transition-colors flex-shrink-0"
             >
               <X size={12} />
             </button>

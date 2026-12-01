@@ -110,7 +110,7 @@ function StringArrayEditor({
               type="button"
               onClick={() => removeItem(i)}
               aria-label={`Remove ${label} ${i + 1}`}
-              className="p-1 text-text-muted hover:text-status-error transition-colors flex-shrink-0"
+              className="icon-target text-text-muted hover:text-status-error transition-colors flex-shrink-0"
             >
               <X size={12} />
             </button>
@@ -159,7 +159,7 @@ function ItemHeader({
       <button
         type="button"
         onClick={onRemove}
-        className="p-1 text-text-muted hover:text-status-error transition-colors opacity-0 group-hover:opacity-100 group-focus-within:opacity-100 hover-none:opacity-100 flex-shrink-0"
+        className="icon-target text-text-muted hover:text-status-error transition-colors opacity-0 group-hover:opacity-100 group-focus-within:opacity-100 hover-none:opacity-100 flex-shrink-0"
         title="Remove"
         aria-label={`Remove ${name || label}`}
       >

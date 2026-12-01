@@ -141,11 +141,12 @@ export function PinsServerDetail({
         {!hasDrift && (
           <button
             id={REVERIFY_BUTTON_ID}
+            type="button"
             onClick={handleRefresh}
             disabled={isRefreshing}
             title="Refresh pin state from the gateway"
             aria-label="Re-verify"
-            className="p-1 rounded text-text-muted hover:text-primary hover:bg-surface-highlight transition-colors disabled:opacity-50"
+            className="icon-target rounded text-text-muted hover:text-primary hover:bg-surface-highlight transition-colors disabled:opacity-50"
           >
             <RefreshCw size={11} className={cn(isRefreshing && 'animate-spin')} />
           </button>

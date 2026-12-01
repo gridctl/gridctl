@@ -632,7 +632,7 @@ export function CreationWizard({ onOpenVault, onOpenGlobalContext, onOpenConnect
                           type="button"
                           onClick={dismissSecretsRedacted}
                           aria-label="Dismiss notice"
-                          className="p-0.5 text-text-muted hover:text-text-secondary transition-colors"
+                          className="icon-target text-text-muted hover:text-text-secondary transition-colors"
                         >
                           <X size={12} />
                         </button>

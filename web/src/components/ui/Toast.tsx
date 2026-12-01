@@ -371,7 +371,7 @@ export function ToastContainer() {
                   type="button"
                   aria-label="Dismiss"
                   onClick={() => dismissToast(toast.id)}
-                  className="ml-1 p-0.5 rounded opacity-70 hover:opacity-100 transition-opacity"
+                  className="icon-target ml-1 rounded opacity-70 hover:opacity-100 transition-opacity"
                 >
                   <X size={12} />
                 </button>

@@ -100,7 +100,7 @@ export function LibraryTable({
                 aria-label={allSelected ? 'Clear selection' : 'Select all skills'}
                 onClick={() => (allSelected ? onClearSelection() : onSelectAll())}
                 className={cn(
-                  'w-4 h-4 rounded border flex items-center justify-center transition-colors',
+                  'hit-target w-4 h-4 rounded border flex items-center justify-center transition-colors',
                   allSelected || someSelected
                     ? 'bg-primary/20 border-primary/50 text-primary'
                     : 'border-border/50 text-transparent hover:border-border',
@@ -176,7 +176,7 @@ export function LibraryTable({
                     aria-label={isSel ? `Deselect ${skill.name}` : `Select ${skill.name}`}
                     onClick={() => onToggleSelect(skill)}
                     className={cn(
-                      'w-4 h-4 rounded border flex items-center justify-center transition-colors',
+                      'hit-target w-4 h-4 rounded border flex items-center justify-center transition-colors',
                       isSel
                         ? 'bg-primary/20 border-primary/50 text-primary'
                         : 'border-border/50 text-transparent hover:border-border',

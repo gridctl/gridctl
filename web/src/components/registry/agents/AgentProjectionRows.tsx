@@ -199,10 +199,11 @@ function ProjectionRow({
           {agentClientName(s.client)}
         </span>
         <button
+          type="button"
           onClick={() => navigate(`/connections?client=${encodeURIComponent(s.client)}`)}
           title={`Open ${agentClientName(s.client)} in Connections`}
           aria-label={`Open ${agentClientName(s.client)} in Connections`}
-          className="p-0.5 rounded text-text-muted hover:text-primary transition-colors flex-shrink-0"
+          className="hit-target p-0.5 rounded text-text-muted hover:text-primary transition-colors flex-shrink-0"
         >
           <Cable size={12} />
         </button>

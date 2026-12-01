@@ -91,7 +91,7 @@ export function KeyValueEditor({
                 type="button"
                 onClick={() => removeEntry(row.id)}
                 aria-label={`Remove ${row.key || 'entry'}`}
-                className="p-1 text-text-muted hover:text-status-error transition-colors flex-shrink-0"
+                className="icon-target text-text-muted hover:text-status-error transition-colors flex-shrink-0"
               >
                 <X size={12} />
               </button>

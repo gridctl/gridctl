@@ -52,9 +52,10 @@ export function MetricsInspector({ scope, row, onClose, tokenPoints, range, inte
           )}
         </div>
         <button
+          type="button"
           onClick={onClose}
           aria-label="Close inspector"
-          className="ml-auto p-1 rounded hover:bg-surface-highlight transition-colors"
+          className="icon-target ml-auto rounded hover:bg-surface-highlight transition-colors"
         >
           <X size={14} className="text-text-muted" />
         </button>

@@ -48,7 +48,7 @@ function PinApprovalEntry({ entry }: { entry: PinApproval }) {
           <span className="font-mono break-all">{escapeNonPrintable(ref)}</span>
           <button
             type="button"
-            className="p-0.5 rounded text-text-muted hover:text-primary"
+            className="hit-target p-0.5 rounded text-text-muted hover:text-primary"
             aria-label={`Copy reference ${escapeNonPrintable(ref)}`}
             onClick={() => void copyWithToast(ref, 'Reference')}
           >

@@ -221,7 +221,7 @@ export function RunsFilterBar({ servers }: RunsFilterBarProps) {
                 aria-label={`Remove ${label} filter`}
                 onMouseDown={keepFocus}
                 onClick={() => setFilters({ [key]: '' })}
-                className="flex-shrink-0 rounded p-0.5 hover:bg-primary/15"
+                className="hit-target flex-shrink-0 rounded p-0.5 hover:bg-primary/15"
               >
                 <X size={9} aria-hidden="true" />
               </button>

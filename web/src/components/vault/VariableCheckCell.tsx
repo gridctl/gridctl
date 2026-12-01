@@ -37,7 +37,7 @@ export const VariableCheckCell = memo(function VariableCheckCell({
         disabled={disabled}
         onClick={(event) => onToggle(variableKey, event.shiftKey)}
         className={cn(
-          'w-4 h-4 rounded border flex items-center justify-center transition-colors disabled:opacity-40',
+          'hit-target w-4 h-4 rounded border flex items-center justify-center transition-colors disabled:opacity-40',
           checked
             ? 'bg-primary/20 border-primary/50 text-primary'
             : 'border-border/50 text-transparent hover:border-border',

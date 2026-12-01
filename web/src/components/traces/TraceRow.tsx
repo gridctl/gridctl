@@ -138,12 +138,13 @@ export const TraceRow = memo(function TraceRow({
       {!compact && (
         <td className="px-1 py-1.5">
           <button
+            type="button"
             onClick={(e) => {
               e.stopPropagation();
               copyWithToast(trace.traceId, 'Trace ID');
             }}
             title={`Copy trace ID ${trace.traceId.slice(0, 8)}…`}
-            className="opacity-0 group-hover:opacity-100 group-focus-within:opacity-100 hover-none:opacity-100 focus:opacity-100 p-1 rounded text-text-muted hover:text-primary hover:bg-surface-highlight transition-all"
+            className="hit-target opacity-0 group-hover:opacity-100 group-focus-within:opacity-100 hover-none:opacity-100 focus:opacity-100 p-1 rounded text-text-muted hover:text-primary hover:bg-surface-highlight transition-all"
           >
             <Copy size={11} />
           </button>

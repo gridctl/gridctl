@@ -23,7 +23,7 @@ export function PinDriftLink({ serverName, compact = false }: { serverName: stri
         title={title}
         aria-label="Schema drift detected, review in Pins"
         data-glyph="drift"
-        className="nodrag flex-shrink-0 flex items-center justify-center w-5 h-5 rounded-md text-status-pending hover:bg-status-pending/10 transition-colors cursor-pointer"
+        className="hit-target nodrag flex-shrink-0 flex items-center justify-center w-5 h-5 rounded-md text-status-pending hover:bg-status-pending/10 transition-colors cursor-pointer"
       >
         <LockOpen size={12} aria-hidden="true" />
       </button>

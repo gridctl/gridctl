@@ -225,7 +225,7 @@ function IdValue({ label, value, onSelect }: { label: string; value: string; onS
         onClick={() => void copyWithToast(value, `${label} ID`)}
         title={`Copy ${label.toLowerCase()} ID`}
         aria-label={`Copy ${label.toLowerCase()} ID`}
-        className="size-5 inline-flex items-center justify-center rounded text-text-muted hover:text-primary hover:bg-surface-highlight transition-colors flex-shrink-0"
+        className="hit-target size-5 inline-flex items-center justify-center rounded text-text-muted hover:text-primary hover:bg-surface-highlight transition-colors flex-shrink-0"
       >
         <Copy size={10} aria-hidden="true" />
       </button>

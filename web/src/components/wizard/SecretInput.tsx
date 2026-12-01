@@ -127,7 +127,7 @@ export function SecretInput({
             onClick={() => setRevealed((v) => !v)}
             aria-pressed={revealed}
             aria-label={revealed ? 'Hide value' : 'Show value'}
-            className="absolute right-1.5 top-1/2 -translate-y-1/2 p-1 text-text-muted hover:text-text-secondary transition-colors"
+            className="icon-target absolute right-1.5 top-1/2 -translate-y-1/2 text-text-muted hover:text-text-secondary transition-colors"
           >
             {revealed ? <EyeOff size={11} /> : <Eye size={11} />}
           </button>

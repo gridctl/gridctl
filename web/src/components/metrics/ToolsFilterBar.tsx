@@ -42,14 +42,14 @@ export function ToolsFilterBar({
             onChange={(e) => onQuery(e.target.value)}
             placeholder="Filter tools ( / )"
             aria-label="Filter tools by name or server"
-            className="w-full rounded-md border border-border/40 bg-background/60 pl-7 pr-6 py-1 text-2xs text-text-primary placeholder:text-text-muted"
+            className="w-full rounded-md border border-border/40 bg-background/60 pl-7 pr-9 py-1 text-2xs text-text-primary placeholder:text-text-muted"
           />
           {query && (
             <button
               type="button"
               onClick={() => onQuery('')}
               aria-label="Clear search"
-              className="absolute right-1.5 top-1/2 -translate-y-1/2 p-0.5 rounded hover:bg-surface-highlight text-text-muted"
+              className="icon-target absolute right-1.5 top-1/2 -translate-y-1/2 rounded hover:bg-surface-highlight text-text-muted"
             >
               <X size={10} />
             </button>
