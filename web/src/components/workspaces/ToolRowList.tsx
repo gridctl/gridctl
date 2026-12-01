@@ -4,6 +4,7 @@ import { defaultRangeExtractor, useVirtualizer, type Range } from '@tanstack/rea
 import { cn } from '../../lib/cn';
 import { TOOL_NAME_DELIMITER } from '../../lib/constants';
 import { policyChip, policyDetailText } from '../../lib/groups';
+import { scrollBehavior } from '../../lib/motion';
 import { formatLastUsed, type AuditState } from '../../lib/toolAudit';
 import type { PolicyToolStatus } from '../../lib/api';
 import type { ToolRow } from '../../hooks/useToolsEditor';
@@ -156,7 +157,7 @@ export function ToolRowList({
     const row = rowRefs.current.get(selectedTool);
     if (!row) return;
     // Optional-chain: scrollIntoView is absent in jsdom and older embeds.
-    row.scrollIntoView?.({ block: 'nearest', behavior: 'smooth' });
+    row.scrollIntoView?.({ block: 'nearest', behavior: scrollBehavior() });
     revealedRef.current = selectedTool;
   }, [selectedTool, virtualize, listElement]);
 

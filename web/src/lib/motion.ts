@@ -14,3 +14,8 @@ export function prefersReducedMotion(): boolean {
 export function motionDuration(ms: number): number {
   return prefersReducedMotion() ? 0 : ms;
 }
+
+// Programmatic scroll: instant under reduced motion, otherwise smooth.
+export function scrollBehavior(): ScrollBehavior {
+  return prefersReducedMotion() ? 'auto' : 'smooth';
+}

@@ -1537,6 +1537,51 @@ describe('ToolsWorkspace — Disable unused with other draft edits', () => {
   });
 });
 
+describe('ToolsWorkspace reduced-motion scroll', () => {
+  const originalScroll = Element.prototype.scrollIntoView;
+
+  function stubReducedMotion(matches: boolean) {
+    window.matchMedia = ((query: string) => ({
+      matches: matches && query === '(prefers-reduced-motion: reduce)',
+      media: query,
+      addEventListener: () => {},
+      removeEventListener: () => {},
+    })) as unknown as typeof window.matchMedia;
+  }
+
+  function revealCalls(scroll: ReturnType<typeof vi.fn>) {
+    return scroll.mock.calls.filter(
+      ([arg]) => arg && typeof arg === 'object' && 'block' in (arg as object),
+    );
+  }
+
+  afterEach(() => {
+    Element.prototype.scrollIntoView = originalScroll;
+    delete (window as { matchMedia?: unknown }).matchMedia;
+  });
+
+  it('scrolls a selected tool smoothly without the preference', () => {
+    const scroll = vi.fn();
+    Element.prototype.scrollIntoView = scroll;
+    renderAt('/tools?server=github');
+    fireEvent.click(screen.getByRole('option', { name: /^list_repos, / }));
+    const reveals = revealCalls(scroll);
+    expect(reveals.length).toBeGreaterThan(0);
+    expect(reveals.at(-1)?.[0]).toEqual({ block: 'nearest', behavior: 'smooth' });
+  });
+
+  it('scrolls a selected tool instantly under reduced motion', () => {
+    stubReducedMotion(true);
+    const scroll = vi.fn();
+    Element.prototype.scrollIntoView = scroll;
+    renderAt('/tools?server=github');
+    fireEvent.click(screen.getByRole('option', { name: /^list_repos, / }));
+    const reveals = revealCalls(scroll);
+    expect(reveals.length).toBeGreaterThan(0);
+    expect(reveals.at(-1)?.[0]).toEqual({ block: 'nearest', behavior: 'auto' });
+  });
+});
+
 describe('ToolsWorkspace — long lists', () => {
   function seed(count: number) {
     const names = Array.from({ length: count }, (_, i) => `t${String(i).padStart(3, '0')}`);
