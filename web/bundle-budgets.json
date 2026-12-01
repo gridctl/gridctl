@@ -1,0 +1,7 @@
+{
+  "routes": {
+    "initial": { "max_kb": 700 },
+    "StackWorkspace": { "max_kb": 530, "forbid": ["vendor-charts"] },
+    "ConnectionsWorkspace": { "max_kb": 180, "forbid": ["vendor-charts"] }
+  }
+}

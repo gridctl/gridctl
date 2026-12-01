@@ -445,6 +445,10 @@ jobs:
         run: npm run build
         working-directory: web
 
+      - name: Bundle size report
+        run: python3 ../scripts/web-bundle-report.py dist --check bundle-budgets.json
+        working-directory: web
+
   required:
     if: ${{ always() }}
     needs: [test, integration, conformance, podman-integration, frontend]
