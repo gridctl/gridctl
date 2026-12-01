@@ -383,7 +383,11 @@ workspace-specific props.
   `.text-zoom`, and `.skill-md` keep their user-adjustable pixel sizes.
 - Code-split each workspace, detached page, and the header dialogs with
   `React.lazy()` + `<Suspense>`. `routes.tsx` and `Header.tsx` already
-  wire this up.
+  wire this up. A heavy component that appears only after an interaction
+  (a chart, a markdown view, an editor) loads the same way, and is mounted
+  only while it is shown. Brand marks import the mono component from
+  `@lobehub/icons/es/<Name>/components/Mono.js`. A named import from the
+  barrel keeps the color, text, and avatar variants.
 - Toast a caught failure with `describeError` from `web/src/lib/describeError.ts`.
   Pass `described.text` to `showToast`, and `described.fullDetail` as
   `detail` when it is set. A `detail` that differs from the message sits
