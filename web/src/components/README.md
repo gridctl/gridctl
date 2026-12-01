@@ -394,6 +394,13 @@ workspace-specific props.
   only copy of information. Use `Tooltip` for that copy. An unavailable
   control whose reason matters uses `aria-disabled` with a guarded handler
   so the reason stays reachable.
+- Icon-only buttons are at least 24 by 24 CSS px. Use `IconButton`
+  `size="xs"` when its props fit. On a raw button, `icon-target` grows the
+  box to 24 px where the layout has room (toolbars, panel headers, form
+  rows, and buttons inside inputs). `hit-target` keeps the box and extends
+  the clickable area (log lines, graph nodes, chips, inline rows, and
+  checkboxes). Do not use `hit-target` on an absolutely positioned button,
+  inside `overflow-hidden`, or beside a neighbor the expanded area would cover.
 
 **Don't**
 
