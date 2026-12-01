@@ -67,6 +67,7 @@ afterEach(() => {
 
 describe('TokenUsageSection', () => {
   it('loads the sparkline lazily from SparkChart, not the chart index', () => {
+    // Import path only. Resolution is the test below, not this source match.
     expect(source).toMatch(/import\('\.\.\/chart\/SparkChart'\)/);
     expect(source).not.toMatch(/from ['"]\.\.\/chart(\/index)?['"]/);
     expect(source).not.toMatch(/from ['"]\.\.\/chart\/SparkChart['"]/);
@@ -78,20 +79,23 @@ describe('TokenUsageSection', () => {
       rejections.push(event.reason);
     };
     window.addEventListener('unhandledrejection', onRejection);
-    vi.mocked(fetchTokenMetrics).mockResolvedValue(series('github'));
-    useStackStore.setState({ tokenUsage: usage('github') });
+    try {
+      vi.mocked(fetchTokenMetrics).mockResolvedValue(series('github'));
+      useStackStore.setState({ tokenUsage: usage('github') });
 
-    render(<TokenUsageSection serverName="github" />);
+      render(<TokenUsageSection serverName="github" />);
 
-    const chart = await screen.findByRole('img', {
-      name: 'Token usage trend for github over last 30 minutes',
-    });
-    expect(chart.querySelector('.h-8.w-full')).not.toBeNull();
-    await waitFor(() => {
-      expect(chart.querySelector('svg')).not.toBeNull();
-    });
-    expect(rejections).toEqual([]);
-    window.removeEventListener('unhandledrejection', onRejection);
+      const chart = await screen.findByRole('img', {
+        name: 'Token usage trend for github over last 30 minutes',
+      });
+      expect(chart.querySelector('.h-8.w-full')).not.toBeNull();
+      await waitFor(() => {
+        expect(chart.querySelector('svg')).not.toBeNull();
+      });
+      expect(rejections).toEqual([]);
+    } finally {
+      window.removeEventListener('unhandledrejection', onRejection);
+    }
   });
 
   it('renders nothing when the server has no token usage', () => {
