@@ -10,6 +10,9 @@ const PAYLOAD_VERSION = 1;
 export const STACK_LAYOUT_VERSION = 1;
 export const MAX_SAVED_POSITIONS = 500;
 const MAX_NODE_ID_LENGTH = 512;
+// Positions saved before the scale was recorded were laid out at 100%.
+// A missing field means that, and is rejected at any other scale.
+const LEGACY_POSITION_SCALE = 100;
 
 export function stackPositionsPrefName(stackName: string): string {
   return `stack-positions:${stackName}`;
@@ -21,9 +24,17 @@ function isPlainObject(value: unknown): value is Record<string, unknown> {
   return proto === Object.prototype || proto === null;
 }
 
+function savedPositionScale(payload: Record<string, unknown>): number | undefined {
+  if (!Object.prototype.hasOwnProperty.call(payload, 'scale')) return LEGACY_POSITION_SCALE;
+  const scale = payload.scale;
+  if (typeof scale !== 'number' || !Number.isFinite(scale)) return undefined;
+  return scale;
+}
+
 export function loadStackPositions(
   stackName: string,
   compact: boolean,
+  scale: number,
 ): Map<string, SavedPosition> {
   const positions = new Map<string, SavedPosition>();
   const raw = readPref(stackPositionsPrefName(stackName));
@@ -43,6 +54,8 @@ export function loadStackPositions(
   ) {
     return positions;
   }
+  const savedScale = savedPositionScale(payload);
+  if (savedScale === undefined || savedScale !== scale) return positions;
   const entries = Object.entries(payload.positions);
   // The newest entries are written last, so an oversized payload keeps its tail.
   for (const [id, value] of entries.slice(Math.max(0, entries.length - MAX_SAVED_POSITIONS))) {
@@ -59,6 +72,7 @@ export function loadStackPositions(
 export function saveStackPositions(
   stackName: string,
   compact: boolean,
+  scale: number,
   positions: Map<string, SavedPosition>,
 ): void {
   if (positions.size === 0) {
@@ -73,7 +87,7 @@ export function saveStackPositions(
   try {
     writePref(
       stackPositionsPrefName(stackName),
-      JSON.stringify({ v: PAYLOAD_VERSION, layout: STACK_LAYOUT_VERSION, compact, positions: out }),
+      JSON.stringify({ v: PAYLOAD_VERSION, layout: STACK_LAYOUT_VERSION, compact, scale, positions: out }),
     );
   } catch {
     // writePref already falls back to a session copy; a listener throwing is not ours to surface.

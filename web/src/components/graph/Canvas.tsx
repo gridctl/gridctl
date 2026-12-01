@@ -274,16 +274,18 @@ export function Canvas({ filter }: CanvasProps = {}) {
     }
   }, [compactCards, resetLayout]);
 
-  // Same pattern for the interface scale: the first value is the scale the
-  // store already laid out at, and a later change discards dragged positions
-  // the way the compact-cards toggle does.
+  // The store subscription relayouts when the scale changes, including while
+  // this canvas is unmounted. If it already laid the graph out at this scale
+  // and dropped dragged positions, skip the second reset so the view is not
+  // fit twice. A change the store did not apply still resets here.
   const { percent: uiScalePercent } = useUiScale();
   const prevScaleRef = useRef(uiScalePercent);
   useEffect(() => {
-    if (prevScaleRef.current !== uiScalePercent) {
-      prevScaleRef.current = uiScalePercent;
-      resetLayout();
-    }
+    if (prevScaleRef.current === uiScalePercent) return;
+    prevScaleRef.current = uiScalePercent;
+    const { positionsScale, draggedPositions } = useStackStore.getState();
+    if (positionsScale === uiScalePercent && draggedPositions.size === 0) return;
+    resetLayout();
   }, [uiScalePercent, resetLayout]);
 
   // Path highlighting for selected agents. In Access Lens, the draft scope

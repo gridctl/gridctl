@@ -24,6 +24,8 @@ import { useUIStore } from './useUIStore';
 import { usePinsStore } from './usePinsStore';
 import { requestInspectorLeave } from './useInspectorToolsGuardStore';
 import { useShellNavStore } from './useShellNavStore';
+import { subscribePref } from '../lib/preferences';
+import { readUiScale, UI_SCALE } from '../lib/uiScale';
 import {
   clearStackPositions,
   loadStackPositions,
@@ -98,6 +100,8 @@ interface StackState {
   positionsHydratedFor: string | null;
   // Card mode draggedPositions belongs to; null before the first hydration.
   positionsCompact: boolean | null;
+  // Interface scale those positions belong to; null before the first hydration.
+  positionsScale: number | null;
 
   // === Autoscale observability (client-derived from polling) ===
   autoscaleHistory: Record<string, AutoscaleSample[]>;
@@ -196,6 +200,7 @@ export const useStackStore = create<StackState>()(
     draggedPositions: new Map(),
     positionsHydratedFor: null,
     positionsCompact: null,
+    positionsScale: null,
     autoscaleHistory: {},
     autoscaleDecisions: {},
     autoscaleLastSeen: {},
@@ -249,12 +254,14 @@ export const useStackStore = create<StackState>()(
       // Load saved positions once per stack, before the first layout uses them.
       const stackName = status.stack_name || '';
       const hydrateCompact = useUIStore.getState().compactCards;
+      const hydrateScale = readUiScale();
       const hydrate =
         get().positionsHydratedFor !== stackName
           ? {
-              draggedPositions: loadStackPositions(stackName, hydrateCompact),
+              draggedPositions: loadStackPositions(stackName, hydrateCompact, hydrateScale),
               positionsHydratedFor: stackName,
               positionsCompact: hydrateCompact,
+              positionsScale: hydrateScale,
             }
           : {};
       set({
@@ -362,10 +369,19 @@ export const useStackStore = create<StackState>()(
     },
 
     refreshNodesAndEdges: () => {
-      const { gatewayInfo, draggedPositions } = get();
+      const { gatewayInfo } = get();
       if (!gatewayInfo) return;
 
       const isCompact = useUIStore.getState().compactCards;
+      const scale = readUiScale();
+      // A scale change the store did not see (no subscriber notification)
+      // must not keep coordinates from the previous factor.
+      let draggedPositions = get().draggedPositions;
+      if (get().positionsScale !== null && get().positionsScale !== scale) {
+        draggedPositions = new Map();
+        clearStackPositions(get().stackName);
+        set({ draggedPositions, positionsScale: scale });
+      }
 
       // Only preserve positions for nodes the user has explicitly dragged
       const { nodes, edges } = layoutStackGraph(
@@ -440,6 +456,7 @@ export const useStackStore = create<StackState>()(
         edges: fanned.edges,
         draggedPositions: new Map(),
         positionsCompact: isCompact,
+        positionsScale: readUiScale(),
         layoutEpoch: get().layoutEpoch + 1,
       });
       clearStackPositions(get().stackName);
@@ -450,13 +467,16 @@ export const useStackStore = create<StackState>()(
     setEdges: (edges) => set({ edges }),
 
     recordDraggedPositions: (changes) => {
-      // The card toggle clears positions through Canvas, which is unmounted in
-      // the table view. Positions from the other mode are dropped here instead,
-      // so they are never saved under the new mode.
+      // The card toggle and the interface scale clear positions through the
+      // canvas, which is unmounted in the table view and on other workspaces.
+      // Positions from the other mode or scale are dropped here instead, so
+      // they are never saved under the new one.
       const compact = useUIStore.getState().compactCards;
-      const { positionsCompact } = get();
+      const scale = readUiScale();
+      const { positionsCompact, positionsScale } = get();
       const modeChanged = positionsCompact !== null && positionsCompact !== compact;
-      const draggedPositions = modeChanged ? new Map() : new Map(get().draggedPositions);
+      const scaleChanged = positionsScale !== null && positionsScale !== scale;
+      const draggedPositions = modeChanged || scaleChanged ? new Map() : new Map(get().draggedPositions);
       let changed = false;
       for (const change of changes) {
         if (change.type === 'position' && change.dragging === false && change.position) {
@@ -467,11 +487,28 @@ export const useStackStore = create<StackState>()(
         }
       }
       if (!changed) return;
-      set({ draggedPositions, positionsCompact: compact });
-      saveStackPositions(get().stackName, compact, draggedPositions);
+      set({ draggedPositions, positionsCompact: compact, positionsScale: scale });
+      saveStackPositions(get().stackName, compact, scale, draggedPositions);
     },
   }))
 );
+
+// Preferences opens from every workspace, and the canvas effect only runs
+// while the graph is mounted. A scale change has to discard dragged positions
+// and lay the graph out again here, or old coordinates survive into the new scale.
+subscribePref(UI_SCALE.name, () => {
+  const scale = readUiScale();
+  const state = useStackStore.getState();
+  if (!state.gatewayInfo) {
+    clearStackPositions(state.stackName);
+    useStackStore.setState({
+      draggedPositions: new Map(),
+      positionsScale: scale,
+    });
+    return;
+  }
+  state.resetLayout();
+});
 
 // openServerInspector selects a server, opens the inspector, and moves to
 // Stack, which is the only workspace that renders it. A stale toast can name

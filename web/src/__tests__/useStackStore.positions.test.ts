@@ -4,7 +4,7 @@ import { useStackStore } from '../stores/useStackStore';
 import { usePinsStore } from '../stores/usePinsStore';
 import { useUIStore } from '../stores/useUIStore';
 import { STACK_LAYOUT_VERSION, stackPositionsPrefName } from '../lib/stackPositions';
-import { prefKey } from '../lib/preferences';
+import { prefKey, removePref, writePref } from '../lib/preferences';
 import { UI_SCALE } from '../lib/uiScale';
 import type { GatewayStatus } from '../types';
 
@@ -27,10 +27,21 @@ function key(stack: string): string {
   return prefKey(stackPositionsPrefName(stack));
 }
 
-function savePayload(stack: string, positions: Record<string, { x: number; y: number }>, compact = true) {
+function savePayload(
+  stack: string,
+  positions: Record<string, { x: number; y: number }>,
+  compact = true,
+  scale?: number,
+) {
   localStorage.setItem(
     key(stack),
-    JSON.stringify({ v: 1, layout: STACK_LAYOUT_VERSION, compact, positions }),
+    JSON.stringify({
+      v: 1,
+      layout: STACK_LAYOUT_VERSION,
+      compact,
+      ...(scale !== undefined ? { scale } : {}),
+      positions,
+    }),
   );
 }
 
@@ -53,6 +64,7 @@ describe('useStackStore persisted positions', () => {
       draggedPositions: new Map(),
       positionsHydratedFor: null,
       positionsCompact: null,
+      positionsScale: null,
       expandedServers: new Set(),
       clients: [],
       gatewayInfo: null,
@@ -135,6 +147,7 @@ describe('useStackStore persisted positions', () => {
       v: 1,
       layout: STACK_LAYOUT_VERSION,
       compact: false,
+      scale: 100,
       positions: { 'mcp-github': { x: 10, y: 20 } },
     });
   });
@@ -207,9 +220,72 @@ describe('useStackStore persisted positions', () => {
     const payload = JSON.parse(localStorage.getItem(key('a'))!);
     expect(payload.compact).toBe(false);
     expect(payload.positions).toEqual({ 'mcp-jira': { x: 7, y: 8 } });
-    useStackStore.setState({ positionsHydratedFor: null, positionsCompact: null, draggedPositions: new Map() });
+    useStackStore.setState({
+      positionsHydratedFor: null,
+      positionsCompact: null,
+      positionsScale: null,
+      draggedPositions: new Map(),
+    });
     useStackStore.getState().setGatewayStatus(status('a'));
     expect([...useStackStore.getState().draggedPositions.keys()]).toEqual(['mcp-jira']);
+  });
+
+  it('clears dragged positions and relayouts when the scale changes with no canvas', () => {
+    useStackStore.getState().setGatewayStatus(status('a'));
+    const auto = positionOf('mcp-github');
+    useStackStore.getState().recordDraggedPositions([dragEnd('mcp-github', 4321, 1)]);
+    const epoch = useStackStore.getState().layoutEpoch;
+    writePref(UI_SCALE.name, '150');
+    expect(useStackStore.getState().draggedPositions.size).toBe(0);
+    expect(localStorage.getItem(key('a'))).toBeNull();
+    expect(useStackStore.getState().layoutEpoch).toBe(epoch + 1);
+    const next = positionOf('mcp-github');
+    expect(next).not.toEqual({ x: 4321, y: 1 });
+    expect(next?.x).toBeCloseTo((auto?.x ?? 0) * 1.5, 6);
+    expect(next?.y).toBeCloseTo((auto?.y ?? 0) * 1.5, 6);
+    removePref(UI_SCALE.name);
+  });
+
+  it('ignores positions saved at another interface scale', () => {
+    // setItem, not writePref: the store must not see the change and clear the payload first.
+    savePayload('a', { 'mcp-github': { x: 1234, y: 567 } }, true, 100);
+    localStorage.setItem(prefKey(UI_SCALE.name), '150');
+    useStackStore.getState().setGatewayStatus(status('a'));
+    expect(useStackStore.getState().draggedPositions.size).toBe(0);
+    expect(positionOf('mcp-github')).not.toEqual({ x: 1234, y: 567 });
+  });
+
+  it('ignores a legacy payload with no scale when the interface scale is not 100%', () => {
+    savePayload('a', { 'mcp-github': { x: 1234, y: 567 } });
+    localStorage.setItem(prefKey(UI_SCALE.name), '150');
+    useStackStore.getState().setGatewayStatus(status('a'));
+    expect(useStackStore.getState().draggedPositions.size).toBe(0);
+    expect(positionOf('mcp-github')).not.toEqual({ x: 1234, y: 567 });
+  });
+
+  it('drops positions from another scale on refresh when the store was not notified', () => {
+    useStackStore.getState().setGatewayStatus(status('a'));
+    const auto = positionOf('mcp-github');
+    useStackStore.getState().recordDraggedPositions([dragEnd('mcp-github', 4321, 1)]);
+    localStorage.setItem(prefKey(UI_SCALE.name), '150');
+    useStackStore.getState().refreshNodesAndEdges();
+    expect(useStackStore.getState().draggedPositions.size).toBe(0);
+    expect(localStorage.getItem(key('a'))).toBeNull();
+    const next = positionOf('mcp-github');
+    expect(next).not.toEqual({ x: 4321, y: 1 });
+    expect(next?.x).toBeCloseTo((auto?.x ?? 0) * 1.5, 6);
+    expect(next?.y).toBeCloseTo((auto?.y ?? 0) * 1.5, 6);
+  });
+
+  it('does not save positions from another scale when a drag is recorded', () => {
+    useStackStore.getState().setGatewayStatus(status('a'));
+    useStackStore.getState().recordDraggedPositions([dragEnd('mcp-github', 4321, 1)]);
+    localStorage.setItem(prefKey(UI_SCALE.name), '150');
+    useStackStore.getState().recordDraggedPositions([dragEnd('mcp-jira', 7, 8)]);
+    const payload = JSON.parse(localStorage.getItem(key('a'))!);
+    expect(payload.scale).toBe(150);
+    expect(payload.compact).toBe(true);
+    expect(payload.positions).toEqual({ 'mcp-jira': { x: 7, y: 8 } });
   });
 
   it('saves and restores tool fan-out positions with the rest', () => {
