@@ -1,7 +1,7 @@
 import { memo, type Ref } from 'react';
 import { Link } from 'react-router';
 import { ArrowRight, KeyRound, Library, Lightbulb, X } from 'lucide-react';
-import { MCP } from '@lobehub/icons';
+import MCP from '@lobehub/icons/es/MCP/components/Mono.js';
 import { OptimizeSection } from '../sidebar/OptimizeSection';
 import { PolicySummary } from '../sidebar/PolicySummary';
 import { SecurityEvidence } from '../sidebar/SecurityEvidence';

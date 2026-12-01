@@ -7,7 +7,7 @@ export default defineConfig({
   base: '/',
   build: {
     // Default warning limit is 500 kB. JsonValueEditor (CodeMirror) is the
-    // largest remaining chunk at about 427 kB, so the default holds.
+    // largest remaining chunk at about 428 kB, so the default holds.
     rolldownOptions: {
       output: {
         codeSplitting: {
@@ -25,8 +25,10 @@ export default defineConfig({
               includeDependenciesRecursively: false,
             },
             {
+              // recharts and victory-vendor only. Do not add d3-* to vendor-graph:
+              // vendor-charts would import it, and Metrics and Tools would load both.
               name: 'vendor-charts',
-              test: /node_modules[\\/](recharts|victory-vendor|d3-[^/\\]+)[\\/]/,
+              test: /node_modules[\\/](recharts|victory-vendor)[\\/]/,
               priority: 20,
               includeDependenciesRecursively: false,
             },

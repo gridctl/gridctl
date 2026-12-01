@@ -1,13 +1,17 @@
-import { useState, useCallback, useMemo } from 'react';
+import { Suspense, lazy, useState, useCallback, useMemo } from 'react';
 import { ArrowDown } from 'lucide-react';
 import { useStackStore } from '../../stores/useStackStore';
 import { useUIStore } from '../../stores/useUIStore';
 import { fetchTokenMetrics } from '../../lib/api';
 import { formatCompactNumber } from '../../lib/format';
-import { SparkChart } from '../chart/SparkChart';
 import { POLLING } from '../../lib/constants';
 import { useInterval } from '../../hooks/useInterval';
 import type { TokenDataPoint } from '../../types';
+
+// Named export, and not the chart index: that re-exports AreaChart.
+const SparkChart = lazy(() =>
+  import('../chart/SparkChart').then((m) => ({ default: m.SparkChart })),
+);
 
 interface TokenUsageSectionProps {
   serverName: string;
@@ -81,13 +85,15 @@ export function TokenUsageSection({ serverName }: TokenUsageSectionProps) {
         <div className="pt-1">
           <span className="text-3xs text-text-muted uppercase tracking-wider block mb-1">Last 30 min</span>
           <div className="rounded-md bg-background/50 p-1.5" role="img" aria-label={`Token usage trend for ${serverName} over last 30 minutes`}>
-            <SparkChart
-              data={chartData}
-              index="time"
-              categories={["Input", "Output"]}
-              colors={["teal", "amber"]}
-              type="stacked"
-            />
+            <Suspense fallback={<div className="h-8 w-full" />}>
+              <SparkChart
+                data={chartData}
+                index="time"
+                categories={["Input", "Output"]}
+                colors={["teal", "amber"]}
+                type="stacked"
+              />
+            </Suspense>
           </div>
         </div>
       )}

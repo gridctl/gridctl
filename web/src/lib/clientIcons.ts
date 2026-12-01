@@ -1,21 +1,19 @@
 import type { ComponentType } from 'react';
 import { Monitor } from 'lucide-react';
-// Named imports only: @lobehub/icons sets `sideEffects: false`, so Vite
-// tree-shakes these down to the individual icon modules we reference.
-import {
-  Claude,
-  Cursor,
-  Windsurf,
-  Gemini,
-  Antigravity,
-  OpenCode,
-  Grok,
-  Cline,
-  RooCode,
-  Goose,
-  Codex,
-  LmStudio,
-} from '@lobehub/icons';
+// Deep mono path. Each icon's index attaches Color, Text, Combine, and
+// Avatar, so a named barrel import does not tree-shake to the mono mark.
+import Claude from '@lobehub/icons/es/Claude/components/Mono.js';
+import Cursor from '@lobehub/icons/es/Cursor/components/Mono.js';
+import Windsurf from '@lobehub/icons/es/Windsurf/components/Mono.js';
+import Gemini from '@lobehub/icons/es/Gemini/components/Mono.js';
+import Antigravity from '@lobehub/icons/es/Antigravity/components/Mono.js';
+import OpenCode from '@lobehub/icons/es/OpenCode/components/Mono.js';
+import Grok from '@lobehub/icons/es/Grok/components/Mono.js';
+import Cline from '@lobehub/icons/es/Cline/components/Mono.js';
+import RooCode from '@lobehub/icons/es/RooCode/components/Mono.js';
+import Goose from '@lobehub/icons/es/Goose/components/Mono.js';
+import Codex from '@lobehub/icons/es/Codex/components/Mono.js';
+import LmStudio from '@lobehub/icons/es/LmStudio/components/Mono.js';
 
 /**
  * Common surface shared by the lobehub mono icons and the lucide fallback.

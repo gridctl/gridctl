@@ -1,9 +1,9 @@
 import { memo } from 'react';
 import { Handle, Position } from '@xyflow/react';
 import { Server, Database, Wrench, Radio, Monitor, Code } from 'lucide-react';
-// Named import only — @lobehub/icons sets `sideEffects: false`, so Vite
-// tree-shakes this down to the MCP icon module (see lib/clientIcons.tsx).
-import { MCP } from '@lobehub/icons';
+// Deep mono path. A named barrel import keeps the other MCP variants
+// (see lib/clientIcons.ts).
+import MCP from '@lobehub/icons/es/MCP/components/Mono.js';
 import { cn } from '../../lib/cn';
 import { StatusDot } from '../ui/StatusDot';
 import { SkillsRow } from './SkillsRow';
