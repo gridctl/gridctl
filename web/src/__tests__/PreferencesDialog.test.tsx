@@ -112,6 +112,14 @@ describe('PreferencesDialog', () => {
     expect(screen.getByRole('button', { name: 'Increase interface text size' })).toBeDisabled();
   });
 
+  it('keeps Reset all disabled when only a hidden compact flag is set', () => {
+    useUIStore.setState({
+      compactMode: { ...COMPACT_MODE_DEFAULTS, stack: true, connections: true },
+    });
+    render(<PreferencesDialog />);
+    expect(screen.getByRole('button', { name: 'Reset all' })).toBeDisabled();
+  });
+
   it('treats a stored default pane size as already reset', () => {
     writePref(LIBRARY_TEXT_ZOOM.name, String(LIBRARY_TEXT_ZOOM.defaultSize));
     render(<PreferencesDialog />);

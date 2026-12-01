@@ -147,10 +147,11 @@ function usePanesAtDefault(): boolean {
   );
 }
 
+// Only the switches this dialog shows. Stack and Connections have no row; a
+// shortcut can set those flags, and that must not enable Reset all while every
+// shown control is at its default. resetCompactMode still clears all nine.
 function compactAtDefault(compactMode: Record<Workspace, boolean>): boolean {
-  return (Object.keys(COMPACT_MODE_DEFAULTS) as Workspace[]).every(
-    (id) => compactMode[id] === COMPACT_MODE_DEFAULTS[id],
-  );
+  return COMPACT_MODE_WORKSPACES.every((id) => compactMode[id] === COMPACT_MODE_DEFAULTS[id]);
 }
 
 export function PreferencesDialog() {
