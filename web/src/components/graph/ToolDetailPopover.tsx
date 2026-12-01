@@ -144,7 +144,7 @@ const ToolDetailPopover = memo(({ serverName, toolName, positionStyle, onClose }
             onClose();
           }}
           aria-label="Close tool details"
-          className="flex-shrink-0 p-0.5 rounded hover:bg-surface-highlight transition-colors"
+          className="icon-target flex-shrink-0 rounded hover:bg-surface-highlight transition-colors"
         >
           <X size={12} className="text-text-muted" />
         </button>

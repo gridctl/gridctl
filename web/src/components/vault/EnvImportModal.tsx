@@ -591,10 +591,11 @@ export function EnvImportModal({
                               </code>
                               {r.value.length > 0 && (
                                 <button
+                                  type="button"
                                   onClick={() =>
                                     updateRow(r.key, { revealed: !r.revealed })
                                   }
-                                  className="flex-shrink-0 p-0.5 rounded text-text-muted hover:text-text-primary transition-colors"
+                                  className="hit-target flex-shrink-0 p-0.5 rounded text-text-muted hover:text-text-primary transition-colors"
                                   title={r.revealed ? 'Hide value' : 'Reveal value'}
                                   aria-label={r.revealed ? 'Hide value' : 'Reveal value'}
                                 >

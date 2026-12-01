@@ -1143,9 +1143,10 @@ export function VaultWorkspace() {
                     />
                     {searchQuery && (
                       <button
+                        type="button"
                         onClick={() => setSearchQuery('')}
                         aria-label="Clear search"
-                        className="absolute right-2.5 top-1/2 -translate-y-1/2 p-0.5 rounded hover:bg-surface-highlight transition-colors"
+                        className="icon-target absolute right-1.5 top-1/2 -translate-y-1/2 rounded hover:bg-surface-highlight transition-colors"
                       >
                         <X size={13} className="text-text-muted" />
                       </button>
@@ -1822,8 +1823,9 @@ function SetPill({
       </button>
       {onDelete && (
         <button
+          type="button"
           onClick={onDelete}
-          className="flex-shrink-0 p-1 mr-1.5 rounded hover:bg-status-error/10 transition-colors opacity-0 group-hover:opacity-100 group-focus-within:opacity-100 hover-none:opacity-100 focus:opacity-100"
+          className="icon-target flex-shrink-0 mr-1.5 rounded hover:bg-status-error/10 transition-colors opacity-0 group-hover:opacity-100 group-focus-within:opacity-100 hover-none:opacity-100 focus:opacity-100"
           title={`Delete ${label}`}
           aria-label={`Delete set ${label}`}
         >
@@ -1996,7 +1998,7 @@ function VariableList({
             disabled={checksLocked}
             onClick={() => onToggleShown(shownKeys, allShownChecked)}
             className={cn(
-              'w-4 h-4 rounded border flex items-center justify-center transition-colors disabled:opacity-40',
+              'hit-target w-4 h-4 rounded border flex items-center justify-center transition-colors disabled:opacity-40',
               allShownChecked || someShownChecked
                 ? 'bg-primary/20 border-primary/50 text-primary'
                 : 'border-border/50 text-transparent hover:border-border',
@@ -2199,9 +2201,10 @@ function MissingVariablesBanner({
         <Plus size={10} /> Create
       </button>
       <button
+        type="button"
         onClick={onDismiss}
         aria-label="Dismiss missing variables warning"
-        className="p-0.5 rounded text-text-muted hover:text-text-primary hover:bg-surface-highlight transition-colors"
+        className="icon-target rounded text-text-muted hover:text-text-primary hover:bg-surface-highlight transition-colors"
       >
         <X size={11} />
       </button>
@@ -2234,9 +2237,10 @@ function UnencryptedSecretsBanner({
         <Lock size={10} /> Encrypt
       </button>
       <button
+        type="button"
         onClick={onDismiss}
         aria-label="Dismiss unencrypted secrets warning"
-        className="p-0.5 rounded text-text-muted hover:text-text-primary hover:bg-surface-highlight transition-colors"
+        className="icon-target rounded text-text-muted hover:text-text-primary hover:bg-surface-highlight transition-colors"
       >
         <X size={11} />
       </button>

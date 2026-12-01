@@ -4,6 +4,32 @@
    group-hover never fires on a touch-only device. hover-none is the fallback. */
 @custom-variant hover-none (@media (hover: none));
 
+/* Grow an icon-only button's box to the 24px WCAG target. Use where the layout
+   has room: toolbars, panel headers, form rows, and buttons inside inputs. */
+@utility icon-target {
+  min-width: 24px;
+  min-height: 24px;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+}
+
+/* Extend the clickable area to 24px without changing the box. Use on log lines,
+   graph nodes, chips, inline rows, and checkboxes. Not for positioned buttons,
+   overflow-hidden ancestors, or a neighbor that the expanded area would cover. */
+@utility hit-target {
+  position: relative;
+  &::after {
+    content: '';
+    position: absolute;
+    top: 50%;
+    left: 50%;
+    width: max(100%, 24px);
+    height: max(100%, 24px);
+    transform: translate(-50%, -50%);
+  }
+}
+
 @theme {
   /* ============================================
      OBSIDIAN OBSERVATORY - Design System

@@ -140,7 +140,7 @@ export function AuthPrompt() {
               aria-label={showToken ? 'Hide credential' : 'Show credential'}
               aria-pressed={showToken}
               onClick={() => setShowToken(!showToken)}
-              className="absolute right-2.5 top-1/2 -translate-y-1/2 p-1 rounded text-text-muted hover:text-text-primary transition-colors"
+              className="icon-target absolute right-2.5 top-1/2 -translate-y-1/2 rounded text-text-muted hover:text-text-primary transition-colors"
             >
               {showToken ? <EyeOff size={14} /> : <Eye size={14} />}
             </button>

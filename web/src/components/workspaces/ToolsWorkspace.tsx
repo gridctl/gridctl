@@ -740,7 +740,7 @@ export function ToolsWorkspace() {
                         type="button"
                         onClick={dismissBack}
                         aria-label="Dismiss"
-                        className="p-0.5 rounded text-text-muted hover:text-text-secondary hover:bg-surface-highlight transition-colors"
+                        className="icon-target rounded text-text-muted hover:text-text-secondary hover:bg-surface-highlight transition-colors"
                       >
                         <X size={11} aria-hidden="true" />
                       </button>
@@ -1084,9 +1084,10 @@ function ToolsHeader({
         />
         {searching && (
           <button
+            type="button"
             onClick={() => onQueryChange('')}
             aria-label="Clear search"
-            className="absolute right-2.5 top-1/2 -translate-y-1/2 p-0.5 rounded hover:bg-surface-highlight transition-colors"
+            className="icon-target absolute right-1.5 top-1/2 -translate-y-1/2 rounded hover:bg-surface-highlight transition-colors"
           >
             <X size={13} className="text-text-muted" />
           </button>

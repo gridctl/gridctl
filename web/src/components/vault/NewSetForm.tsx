@@ -50,7 +50,7 @@ export function NewSetForm({
         type="button"
         onClick={onSave}
         aria-label="Save set"
-        className="p-1 rounded hover:bg-surface-highlight transition-colors"
+        className="icon-target rounded hover:bg-surface-highlight transition-colors"
         disabled={!value.trim()}
       >
         <Check size={12} className="text-status-running" />
@@ -59,7 +59,7 @@ export function NewSetForm({
         type="button"
         onClick={onCancel}
         aria-label="Cancel"
-        className="p-1 rounded hover:bg-surface-highlight transition-colors"
+        className="icon-target rounded hover:bg-surface-highlight transition-colors"
       >
         <XCircle size={12} className="text-text-muted" />
       </button>

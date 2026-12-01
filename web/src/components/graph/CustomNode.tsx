@@ -239,7 +239,7 @@ const CustomNode = memo(({ data, selected }: CustomNodeProps) => {
               aria-label={isExpanded ? `Collapse ${data.name} tools` : `Expand ${data.name} tools`}
               title={isExpanded ? 'Collapse tools' : 'Expand tools'}
               className={cn(
-                'flex items-center justify-center w-5 h-5 rounded-md border transition-colors duration-200',
+                'hit-target flex items-center justify-center w-5 h-5 rounded-md border transition-colors duration-200',
                 isExpanded
                   ? 'border-tertiary/40 bg-tertiary/15 text-tertiary-light'
                   : 'border-border/50 text-text-muted hover:border-tertiary-light/50 hover:text-tertiary-light'

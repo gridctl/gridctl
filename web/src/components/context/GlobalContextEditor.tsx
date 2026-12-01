@@ -2117,7 +2117,7 @@ function FragmentRail({
                 onClick={() => onDelete(f.name)}
                 title={`Remove fragment ${f.name}`}
                 aria-label={`Remove fragment ${f.name}`}
-                className="opacity-0 group-hover:opacity-100 group-focus-within:opacity-100 hover-none:opacity-100 p-1 rounded text-text-muted hover:text-status-error hover:bg-status-error/10 focus:opacity-100 transition-all"
+                className="hit-target opacity-0 group-hover:opacity-100 group-focus-within:opacity-100 hover-none:opacity-100 p-1 rounded text-text-muted hover:text-status-error hover:bg-status-error/10 focus:opacity-100 transition-all"
               >
                 <Trash2 size={10} />
               </button>

@@ -130,7 +130,7 @@ export function AuthCard({ controller, ssh }: AuthCardProps) {
                       <button
                         type="button"
                         onClick={() => setVaultRef('')}
-                        className="text-text-muted hover:text-status-error transition-colors"
+                        className="hit-target text-text-muted hover:text-status-error transition-colors"
                         aria-label="Clear variable selection"
                       >
                         <X size={11} />
@@ -167,7 +167,7 @@ export function AuthCard({ controller, ssh }: AuthCardProps) {
                       onClick={() => setRevealed((v) => !v)}
                       aria-pressed={revealed}
                       aria-label={revealed ? 'Hide token' : 'Show token'}
-                      className="absolute right-1.5 top-1/2 -translate-y-1/2 p-1 text-text-muted hover:text-text-secondary transition-colors"
+                      className="icon-target absolute right-1.5 top-1/2 -translate-y-1/2 text-text-muted hover:text-text-secondary transition-colors"
                     >
                       {revealed ? <EyeOff size={11} /> : <Eye size={11} />}
                     </button>

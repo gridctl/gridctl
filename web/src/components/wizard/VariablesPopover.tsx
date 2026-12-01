@@ -379,7 +379,7 @@ export function VariablesPopover({ onSelect, className }: VariablesPopoverProps)
                 setReplaceArmed(false);
                 setError(null);
               }}
-              className="text-text-muted hover:text-text-secondary"
+              className="icon-target text-text-muted hover:text-text-secondary"
             >
               <X size={12} />
             </button>

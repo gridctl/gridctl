@@ -152,7 +152,7 @@ export function SecretGenerator({
         aria-controls={panelId}
         title="Generate a secure value"
         className={cn(
-          'inline-flex items-center justify-center p-1 rounded text-text-muted transition-colors',
+          'icon-target rounded text-text-muted transition-colors',
           'hover:text-primary',
           open && 'text-primary',
           className,
@@ -231,7 +231,7 @@ export function SecretGenerator({
                   onClick={handleCopy}
                   title="Copy to clipboard"
                   aria-label="Copy generated value to clipboard"
-                  className="p-1 rounded text-text-muted hover:text-text-primary transition-colors"
+                  className="icon-target rounded text-text-muted hover:text-text-primary transition-colors"
                 >
                   <Copy size={12} />
                 </button>

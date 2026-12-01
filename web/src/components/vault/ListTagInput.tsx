@@ -101,7 +101,7 @@ export function ListTagInput({
                 e.stopPropagation();
                 removeAt(idx);
               }}
-              className="p-0.5 rounded hover:bg-secondary/20 transition-colors"
+              className="hit-target p-0.5 rounded hover:bg-secondary/20 transition-colors"
             >
               <X size={10} />
             </button>

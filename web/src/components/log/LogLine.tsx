@@ -236,13 +236,14 @@ export const LogLine = memo(function LogLine({
         <span className="flex items-start justify-center gap-0.5 pt-0.5">
           {onTraceClick && log.traceId && (
             <button
+              type="button"
               onClick={(e) => {
                 e.stopPropagation();
                 onTraceClick(log.traceId!);
               }}
               title={`View trace ${log.traceId}`}
               aria-label={`View trace ${log.traceId}`}
-              className="p-0.5 rounded text-text-muted opacity-60 group-hover:opacity-100 focus-visible:opacity-100 hover:text-primary transition-all"
+              className="hit-target p-0.5 rounded text-text-muted opacity-60 group-hover:opacity-100 focus-visible:opacity-100 hover:text-primary transition-all"
             >
               <Activity size={11} />
             </button>

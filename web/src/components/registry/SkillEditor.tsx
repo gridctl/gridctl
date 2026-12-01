@@ -192,7 +192,7 @@ function MetadataEditor({
               type="button"
               onClick={() => onRemove(entry.id)}
               aria-label={`Remove metadata ${entry.key || 'entry'}`}
-              className="p-1 text-text-muted hover:text-status-error transition-colors"
+              className="icon-target text-text-muted hover:text-status-error transition-colors"
             >
               <X size={12} />
             </button>
@@ -251,7 +251,7 @@ function AcceptanceCriteriaEditor({
                 type="button"
                 onClick={() => onRemove(entry.id)}
                 aria-label={`Remove test case ${i + 1}`}
-                className="p-1 text-text-muted hover:text-status-error transition-colors mt-1 flex-shrink-0"
+                className="icon-target text-text-muted hover:text-status-error transition-colors mt-1 flex-shrink-0"
               >
                 <X size={12} />
               </button>
@@ -274,7 +274,7 @@ function AcceptanceCriteriaEditor({
                 type="button"
                 onClick={() => onRemove(entry.id)}
                 aria-label={`Remove test case ${i + 1}`}
-                className="p-1 text-text-muted hover:text-status-error transition-colors mt-1 flex-shrink-0"
+                className="icon-target text-text-muted hover:text-status-error transition-colors mt-1 flex-shrink-0"
               >
                 <X size={12} />
               </button>

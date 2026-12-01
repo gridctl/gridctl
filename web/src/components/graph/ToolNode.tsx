@@ -87,7 +87,7 @@ const ToolNode = memo(({ data }: ToolNodeProps) => {
             aria-expanded={open}
             aria-label={`Show details for ${data.serverName} tool ${data.name}`}
             title="Details"
-            className="flex-shrink-0 p-0.5 rounded text-text-muted hover:text-text-secondary transition-colors"
+            className="icon-target flex-shrink-0 rounded text-text-muted hover:text-text-secondary transition-colors"
           >
             <Info size={11} aria-hidden="true" />
           </button>

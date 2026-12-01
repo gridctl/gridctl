@@ -223,29 +223,32 @@ export function DriftSection({ serverName }: { serverName: string }) {
         <div className="ml-auto flex items-center gap-0.5">
           <button
             id={COPY_HASH_BUTTON_ID}
+            type="button"
             onClick={handleCopyLiveHash}
             title="Copy hash for approve --expect"
             aria-label="Copy live server hash"
-            className="p-1 rounded text-text-muted hover:text-primary hover:bg-surface-highlight transition-colors"
+            className="icon-target rounded text-text-muted hover:text-primary hover:bg-surface-highlight transition-colors"
           >
             <Copy size={11} />
           </button>
           <button
             id={EXPORT_BUTTON_ID}
+            type="button"
             onClick={handleExport}
             title="Export this diff as JSON"
             aria-label="Export diff"
-            className="p-1 rounded text-text-muted hover:text-primary hover:bg-surface-highlight transition-colors"
+            className="icon-target rounded text-text-muted hover:text-primary hover:bg-surface-highlight transition-colors"
           >
             <Download size={11} />
           </button>
           <button
             id={REVERIFY_BUTTON_ID}
+            type="button"
             onClick={handleReverify}
             disabled={isReverifying}
             title="Recompute the diff against live tools (read-only)"
             aria-label="Re-verify"
-            className="p-1 rounded text-text-muted hover:text-primary hover:bg-surface-highlight transition-colors disabled:opacity-50"
+            className="icon-target rounded text-text-muted hover:text-primary hover:bg-surface-highlight transition-colors disabled:opacity-50"
           >
             <RefreshCw size={11} className={cn(isReverifying && 'animate-spin')} />
           </button>
@@ -638,9 +641,10 @@ function SchemaDiffBlock({
         </button>
         <button
           onClick={() => setExpanded(true)}
+          type="button"
           title="Open the full-width schema diff"
           aria-label={`Expand ${label.toLowerCase()} for ${toolName}`}
-          className="flex-shrink-0 p-1 mr-1 rounded text-text-muted hover:text-primary hover:bg-surface-highlight transition-colors"
+          className="icon-target flex-shrink-0 mr-1 rounded text-text-muted hover:text-primary hover:bg-surface-highlight transition-colors"
         >
           <Maximize2 size={11} />
         </button>
@@ -754,9 +758,10 @@ function SchemaBlock({
         </button>
         <button
           onClick={() => setExpanded(true)}
+          type="button"
           title="Open the full-width schema view"
           aria-label={`Expand ${label.toLowerCase()} for ${toolName}`}
-          className="flex-shrink-0 p-1 mr-1 rounded text-text-muted hover:text-primary hover:bg-surface-highlight transition-colors"
+          className="icon-target flex-shrink-0 mr-1 rounded text-text-muted hover:text-primary hover:bg-surface-highlight transition-colors"
         >
           <Maximize2 size={11} />
         </button>

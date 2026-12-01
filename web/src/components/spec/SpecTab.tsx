@@ -453,7 +453,7 @@ export function SpecTab() {
                         <button
                           type="button"
                           aria-label={gutterLabel(lineNum, lineIssues)}
-                          className="inline-flex items-center justify-center cursor-help align-middle focus-visible:outline-2 focus-visible:outline-primary"
+                          className="hit-target inline-flex items-center justify-center cursor-help align-middle focus-visible:outline-2 focus-visible:outline-primary"
                         >
                           <SeverityIcon severity={severity} />
                         </button>

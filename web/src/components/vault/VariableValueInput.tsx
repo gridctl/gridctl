@@ -159,7 +159,7 @@ export function VariableValueInput({
               onClick={onToggleReveal}
               aria-label={revealed ? 'Hide value' : 'Reveal value'}
               aria-pressed={revealed}
-              className="absolute right-2 top-1/2 -translate-y-1/2 p-1 rounded text-text-muted hover:text-text-primary transition-colors"
+              className="icon-target absolute right-2 top-1/2 -translate-y-1/2 rounded text-text-muted hover:text-text-primary transition-colors"
             >
               {revealed ? <EyeOff size={12} /> : <Eye size={12} />}
             </button>
