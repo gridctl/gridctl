@@ -212,4 +212,11 @@ describe('Canvas empty-stack call to action', () => {
     expect(wizard.selectedType).toBe('resource');
     expect(wizard.currentStep).toBe('template');
   });
+
+  it('does not render the retired empty-canvas title', () => {
+    render(<Canvas />);
+    applyStatus(emptyStatus());
+
+    expect(screen.queryByText('New ' + 'Stack')).toBeNull();
+  });
 });

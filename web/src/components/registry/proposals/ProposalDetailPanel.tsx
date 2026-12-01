@@ -385,7 +385,16 @@ function ProposalActions({
         </Button>
       </div>
       {rejecting && (
-        <div role="group" aria-label="Reject proposal" className="rounded-lg border border-status-error/30 p-3 flex flex-col gap-2">
+        <div
+          role="group"
+          aria-label="Reject proposal"
+          className="rounded-lg border border-status-error/30 p-3 flex flex-col gap-2"
+          onKeyDown={(event) => {
+            if (event.key !== 'Escape') return;
+            event.preventDefault();
+            setRejecting(false);
+          }}
+        >
           <label htmlFor={rejectId} className="text-2xs text-text-muted">Rejection reason (required)</label>
           <input
             id={rejectId}
