@@ -1,5 +1,6 @@
 import { useMemo } from 'react';
 import { cn } from '../../lib/cn';
+import { zoomSizeToRem } from '../../lib/zoomSize';
 import { tokenize, type CodeLanguage } from './tokenize';
 
 interface CodeViewerProps {
@@ -22,7 +23,7 @@ export function CodeViewer({
   className,
 }: CodeViewerProps) {
   const lines = useMemo(() => tokenize(content, language), [content, language]);
-  const tableStyle = fontSize != null ? { fontSize: `${fontSize}px` } : undefined;
+  const tableStyle = fontSize != null ? { fontSize: zoomSizeToRem(fontSize) } : undefined;
 
   return (
     <div className={cn('flex flex-col min-h-0', className)}>

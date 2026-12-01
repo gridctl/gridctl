@@ -28,6 +28,7 @@ import { useSkillFiles } from '../../hooks/useSkillFiles';
 import { formatManagedDirs, missingManagedDirs } from '../../lib/skillPackage';
 import { useTextZoom } from '../../hooks/useTextZoom';
 import { LIBRARY_TEXT_ZOOM } from '../../lib/textZoomDefaults';
+import { zoomSizeToRem } from '../../lib/zoomSize';
 import type { AgentSkill, SkillSourceStatus, SkillUsageStat } from '../../types';
 import { describeError, isCancellation } from '../../lib/describeError';
 
@@ -112,7 +113,7 @@ export function SkillDetailPanel({
 
   // Content text-size control for the rendered Instructions markdown. Scoped to
   // this pane (own storageKey) like the Logs/Traces zoom; the .skill-md scope
-  // reads --text-zoom-size off the wrapper, so 13px stays the default.
+  // reads --text-zoom-size off the wrapper, so 0.8125rem stays the default.
   const instructionsRef = useRef<HTMLDivElement>(null);
   const {
     fontSize: instrFontSize,
@@ -324,7 +325,7 @@ export function SkillDetailPanel({
           hidden={activeTab !== 'instructions'}
           className="px-4 py-4 space-y-3"
           ref={instructionsRef}
-          style={{ '--text-zoom-size': `${instrFontSize}px` } as React.CSSProperties}
+          style={{ '--text-zoom-size': zoomSizeToRem(instrFontSize) } as React.CSSProperties}
         >
           {/* Mounted only while the tab is active, so the body fetch fires on
               tab open rather than on every selection. */}

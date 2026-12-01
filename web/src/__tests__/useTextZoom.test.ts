@@ -75,10 +75,10 @@ describe('useTextZoom', () => {
   it('exposes the current size as the --text-zoom-size custom property', () => {
     const { result } = renderHook(() => useTextZoom({ storageKey: KEY, defaultSize: 13 }));
     const style = result.current.containerProps.style as Record<string, string>;
-    expect(style['--text-zoom-size']).toBe('13px');
+    expect(style['--text-zoom-size']).toBe('0.8125rem');
     act(() => result.current.zoomIn());
     const next = result.current.containerProps.style as Record<string, string>;
-    expect(next['--text-zoom-size']).toBe('14px');
+    expect(next['--text-zoom-size']).toBe('0.875rem');
   });
 
   it('updates a mounted consumer when the preference is written elsewhere', () => {

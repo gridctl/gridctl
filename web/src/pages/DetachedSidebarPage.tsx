@@ -13,6 +13,7 @@ import {
   Layers,
 } from 'lucide-react';
 import { cn } from '../lib/cn';
+import { zoomSizeToRem } from '../lib/zoomSize';
 import { Badge } from '../components/ui/Badge';
 import { IconButton } from '../components/ui/IconButton';
 import { ZoomControls } from '../components/ui/ZoomControls';
@@ -197,7 +198,7 @@ function DetachedSidebarPageContent() {
       <main
         ref={contentRef}
         className="flex-1 overflow-y-auto scrollbar-dark"
-        style={{ '--log-font-size': `${fontSize}px` } as React.CSSProperties}
+        style={{ '--log-font-size': zoomSizeToRem(fontSize) } as React.CSSProperties}
       >
         {isLoading && (
           <div className="h-full flex items-center justify-center">

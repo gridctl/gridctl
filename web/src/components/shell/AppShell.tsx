@@ -206,7 +206,7 @@ export function AppShell() {
       className="h-screen w-screen overflow-hidden bg-background"
       style={{
         display: 'grid',
-        gridTemplateRows: `${HEADER_HEIGHT}px 1fr ${STATUSBAR_HEIGHT}px`,
+        gridTemplateRows: `${HEADER_HEIGHT / 16}rem 1fr ${STATUSBAR_HEIGHT / 16}rem`,
         gridTemplateColumns: 'minmax(0, 1fr)',
       }}
     >

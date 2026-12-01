@@ -3,6 +3,7 @@ import { useVirtualizer } from '@tanstack/react-virtual';
 import { ArrowDown, ScrollText, Terminal } from 'lucide-react';
 import { EmptyState, FailedState } from '../ui/EmptyState';
 import { refreshPhase } from '../../lib/refreshPhase';
+import { zoomSizeToRem } from '../../lib/zoomSize';
 import { listNavProps, useListNav } from '../../hooks/useListNav';
 import { LogLine } from './LogLine';
 import {
@@ -273,7 +274,7 @@ export function LogStream({
       ref={containerRef}
       onScroll={handleScroll}
       className="flex-1 overflow-auto bg-background/80 scrollbar-dark min-h-0"
-      style={{ '--log-font-size': `${fontSize}px` } as React.CSSProperties}
+      style={{ '--log-font-size': zoomSizeToRem(fontSize) } as React.CSSProperties}
     >
       {/* Loading state */}
       {phase === 'loading' && isLoading && logs.length === 0 && (

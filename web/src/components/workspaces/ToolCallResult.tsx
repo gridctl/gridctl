@@ -1,6 +1,7 @@
 import { useEffect, useMemo, useRef, useState, type MouseEvent, type ReactNode } from 'react';
 import { ArrowUpRight, Copy } from 'lucide-react';
 import { cn } from '../../lib/cn';
+import { zoomSizeToRem } from '../../lib/zoomSize';
 import { copyTextToClipboard } from '../../lib/clipboard';
 import type { ToolCallEnvelope } from '../../lib/api';
 import {
@@ -166,7 +167,7 @@ function ResultBlock({ section, fontSize }: { section: ResultSection; fontSize: 
       )}
       <pre
         className="rounded-md border border-border/30 bg-background/80 px-2 py-1.5 font-mono text-text-secondary whitespace-pre-wrap break-words"
-        style={{ fontSize }}
+        style={{ fontSize: zoomSizeToRem(fontSize) }}
       >
         {section.text}
       </pre>
