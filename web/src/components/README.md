@@ -293,6 +293,7 @@ workspaces. Reach for them before duplicating UI:
 | `Tooltip` | `components/ui/` | Opens on hover and on keyboard focus. `role="tooltip"`, non-interactive content. Unavailable controls use `aria-disabled` so the reason stays reachable |
 | `DetachedWindowFrame` | `components/detached/` | Every detached page renders through it. Owns the grain, header, footer, `document.title`, the window's single `ToastContainer`, the fullscreen toggle (warns when the browser refuses), and the disconnected banner. It fetches nothing: the page passes `connection` from its one `useSharedStatus` call and holds `lost` false while its own failure notice is showing. The editor popout omits the header, footer, and banner because the flush editor covers them |
 | `Field` | `components/ui/` | Label, control, error, then help. Owns the required marker and wires `htmlFor`, `aria-invalid`, and `aria-describedby`. Pass plain label text. A different sibling order keeps its wrapper and uses `useId` |
+| `Input`, `Select`, `Textarea` | `components/ui/` | Text controls. They own size (`xs`, `sm`, `md`), border, placeholder color, invalid state, and focus (the global outline, with no local focus classes). `field` from `Field` wires the id, `aria-invalid`, and `aria-describedby`. `variant="bare"` is the full-bleed editor: no size, padding, radius, or border, with the outline inset so a padded parent does not clip it |
 | `Button` | `components/ui/` | Default `type="button"`. Sizes are `xs`, `sm`, `md`, and `lg`. Variants include `soft-primary`. `flat` is for dialog footers (no gradient, shadow, or lift). Focus comes from the global `:focus-visible` rule |
 | `IconButton` | `components/ui/` | Requires `tooltip` or `ariaLabel`, and renders `type="button"`. `title` alone is not an accessible name. Sizes are fixed squares, border included: `xs` is 24 px, `sm` is 32 px, `md` is 36 px (the default), and `lg` is 44 px. `spinning` rotates the icon and sets `aria-busy`. It does not spin the button. `hasPopup` and `expanded` render `aria-haspopup` and `aria-expanded`, and are absent when omitted |
 | `Switch` | `components/ui/` | The only `role="switch"` control. `BoolToggle` and the Connections link toggle render it. `label` is the accessible name. Optional `describedBy` sets `aria-describedby`. Optional `disabledReason` keeps a disabled switch focusable and explains why |
@@ -381,6 +382,10 @@ workspace-specific props.
   root), `text-2xs` (11 px), `text-xs` (12 px), and `text-sm` (14 px).
   Bracketed pixel sizes are not used in new code. `.log-text`,
   `.text-zoom`, and `.skill-md` keep their user-adjustable pixel sizes.
+- Text inputs, selects, and textareas outside `components/ui` render
+  `Input`, `Select`, and `Textarea`. Lint warns on a raw one and errors
+  in migrated directories (`components/context` today). Checkbox, radio,
+  file, range, hidden, and color inputs stay raw.
 - Code-split each workspace, detached page, and the header dialogs with
   `React.lazy()` + `<Suspense>`. `routes.tsx` and `Header.tsx` already
   wire this up. A heavy component that appears only after an interaction

@@ -43,6 +43,8 @@ All notable changes to gridctl will be documented in this file.
 
 ### Maintenance
 
+- The web UI gains shared `Input`, `Select`, and `Textarea` controls, and Global Context is the first adopter. An invalid fragment name in the capture row and in Split into fragments is now announced with its field, and the field is marked invalid. The name field in Split into fragments has a visible label. Placeholders use the full muted color. `npm run lint` now warns on raw text controls elsewhere.
+
 - Unused web UI code was removed: the unmounted Library sidebar, the recipe picker, the canvas skill node types, the unloaded Tailwind config, and unreferenced CSS. The Stack inspector, Access Lens, wizard, and header labels now follow the UI terminology ("MCP servers", "variable sets", "Create new", sentence-case tooltips). The hook drift review and proposal reject blocks no longer announce as dialogs. Escape inside either block closes that block and leaves the inspector open.
 
 ### Bug Fixes
