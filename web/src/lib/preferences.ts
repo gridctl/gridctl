@@ -53,17 +53,18 @@ export function subscribePref(name: string, listener: () => void): () => void {
     listeners.set(name, set);
   }
   set.add(listener);
-  attachStorageListener();
   return () => {
     set.delete(listener);
     if (set.size === 0 && listeners.get(name) === set) listeners.delete(name);
-    if (listeners.size === 0) detachStorageListener();
   };
 }
 
 // The storage event fires only in other documents on the same origin, so a
 // write here notifies through writePref and a write from another window
 // (a popout, a second tab, Preferences in the main shell) arrives here.
+// Registered once at module scope so a session copy is dropped even when no
+// subscriber is mounted yet. readPref prefers the session copy; leaving it
+// would hide the other window's value.
 let storageAttached = false;
 
 function handleStorage(event: StorageEvent) {
@@ -73,10 +74,12 @@ function handleStorage(event: StorageEvent) {
     return;
   }
   if (event.key === null) {
+    sessionPrefs.clear();
     for (const name of [...listeners.keys()]) notifyPref(name);
     return;
   }
   if (!event.key.startsWith(PREF_PREFIX)) return;
+  sessionPrefs.delete(event.key);
   notifyPref(event.key.slice(PREF_PREFIX.length));
 }
 
@@ -86,11 +89,7 @@ function attachStorageListener() {
   storageAttached = true;
 }
 
-function detachStorageListener() {
-  if (!storageAttached) return;
-  window.removeEventListener('storage', handleStorage);
-  storageAttached = false;
-}
+attachStorageListener();
 
 function notifyPref(name: string) {
   const set = listeners.get(name);

@@ -132,23 +132,37 @@ describe('cross-window preference updates', () => {
     }
   });
 
-  it('removes the window listener after the last unsubscribe', () => {
-    const add = vi.spyOn(window, 'addEventListener');
-    const remove = vi.spyOn(window, 'removeEventListener');
+  it('does not notify a subscriber after it unsubscribes', () => {
     const zoom = vi.fn();
     const off = subscribePref('library-zoom', zoom);
-    const offSecond = subscribePref('library-zoom', vi.fn());
-    try {
-      expect(add.mock.calls.filter(([type]) => type === 'storage')).toHaveLength(1);
-      off();
-      expect(remove.mock.calls.filter(([type]) => type === 'storage')).toHaveLength(0);
-      offSecond();
-      expect(remove.mock.calls.filter(([type]) => type === 'storage')).toHaveLength(1);
-      storageEvent(prefKey('library-zoom'), '15');
-      expect(zoom).not.toHaveBeenCalled();
-    } finally {
-      add.mockRestore();
-      remove.mockRestore();
-    }
+    off();
+    storageEvent(prefKey('library-zoom'), '15');
+    expect(zoom).not.toHaveBeenCalled();
+  });
+
+  it('drops a session copy when another window writes the key', () => {
+    const setItem = vi.spyOn(Storage.prototype, 'setItem').mockImplementation(() => {
+      throw new Error('storage blocked');
+    });
+    writePref('library-zoom', '16');
+    setItem.mockRestore();
+    expect(readPref('library-zoom')).toBe('16');
+    localStorage.setItem(prefKey('library-zoom'), '18');
+    storageEvent(prefKey('library-zoom'), '18');
+    expect(readPref('library-zoom')).toBe('18');
+    localStorage.removeItem(prefKey('library-zoom'));
+  });
+
+  it('drops every session copy when storage is cleared', () => {
+    const setItem = vi.spyOn(Storage.prototype, 'setItem').mockImplementation(() => {
+      throw new Error('storage blocked');
+    });
+    writePref('library-zoom', '16');
+    writePref('tools-zoom', '14');
+    setItem.mockRestore();
+    localStorage.clear();
+    storageEvent(null);
+    expect(readPref('library-zoom')).toBeNull();
+    expect(readPref('tools-zoom')).toBeNull();
   });
 });

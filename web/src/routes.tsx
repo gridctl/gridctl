@@ -3,6 +3,7 @@ import { Navigate, Route, Routes } from 'react-router';
 import { AppShell } from './components/shell/AppShell';
 import { RootRedirect } from './components/shell/RootRedirect';
 import { WorkspaceLoadingShell } from './components/shell/WorkspaceLoadingShell';
+import { useUiScaleSync } from './lib/uiScale';
 import { useThemeSync } from './themes/useThemeSync';
 import { AuthBoundary } from './components/auth/AuthBoundary';
 
@@ -38,9 +39,10 @@ export const LEGACY_REDIRECTS: ReadonlyArray<{ from: string; to: string }> = [
 ];
 
 export function AppRoutes() {
-  // Single mount point for theme application + cross-window sync; covers the
+  // Single mount point for theme and interface-scale application. Covers the
   // main shell and every detached popout route below.
   useThemeSync();
+  useUiScaleSync();
 
   return (
     <AuthBoundary><Routes>

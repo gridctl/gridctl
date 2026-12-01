@@ -47,6 +47,29 @@
         );
       })();
     </script>
+    <!-- Anti-FOUC: apply the interface scale before the React bundle parses so
+         the first paint matches the persisted choice. Mirrors lib/uiScale.ts.
+         Allowed values must stay in sync with UI_SCALE_ALLOWED. A failure here
+         must not break the theme block above. -->
+    <script>
+      (function () {
+        try {
+          var raw = localStorage.getItem('gridctl-pref-ui-text-scale');
+          if (!raw) return;
+          var n = Number(raw);
+          var allowed = [87.5, 100, 112.5, 125, 137.5, 150];
+          var ok = false;
+          for (var i = 0; i < allowed.length; i++) {
+            if (allowed[i] === n) {
+              ok = true;
+              break;
+            }
+          }
+          if (!ok || n === 100) return;
+          document.documentElement.style.fontSize = n + '%';
+        } catch (e) {}
+      })();
+    </script>
   </head>
   <body>
     <div id="root"></div>
