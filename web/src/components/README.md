@@ -21,7 +21,7 @@ The declared stack is Stack. That label is already consistent.
 
 Pin drift toasts use "Pin drift". One toast covers every server, skill, and fragment newly drifted in a poll: "Pin drift detected on server github" for a single item, or "Pin drift detected on 1 server and 2 skills" for several. Findings toasts read "New findings on …" the same way. Per-pane section headers are unchanged.
 
-Creation wizard entry points use "Create new". The header's primary button (its accessible name and, from 1360 px, its visible label) and the palette command use the same words. "Reload Config" keeps its existing casing everywhere.
+Creation wizard entry points use "Create new". The header's primary button (its accessible name and, from 1360 px, its visible label) and the palette command use the same words. Header tooltips and menu labels use sentence case.
 
 ## Shell architecture
 
@@ -129,7 +129,7 @@ connected), Appearance, Preferences, the palette, Help, Create new, and More
 actions. Create new is the filled primary button, a 34 px square that gains
 its "Create new" label from 1360 px. Help (`components/shell/HeaderMenu.tsx`)
 is a menu with Keyboard shortcuts and Documentation. More actions holds
-Refresh, Reload Config, and, while a credential is held, Forget credential…
+Refresh, Reload config, and, while a credential is held, Forget credential…
 below a separator. While a refresh or reload runs, the More actions trigger
 shows a spinning loader, is `aria-busy`, and the running item is disabled.
 Both menus follow the WAI-ARIA menu button pattern: opening focuses the first
@@ -245,7 +245,7 @@ Several supporting stores (`useSpecStore`, `useAuthStore`, `useContextStore`, `u
 `useTelemetryStore`, `useTracesStore`, `useVaultStore`, `useWizardStore`,
 `useCanvasActionsStore`, `useShellActionsStore`, `useShellNavStore`) sit alongside the workspace stores. `useCanvasActionsStore`
 holds fit and zoom until `graph/Canvas.tsx` registers them, so the shell does
-not import React Flow. `useShellActionsStore` holds the header's Reload Config
+not import React Flow. `useShellActionsStore` holds the header's Reload config
 flow, which `Header` registers on mount, so the palette command runs the same
 path (including the spec diff modal) without the header using the registry. `useShellNavStore` holds `goToStack`, the
 guarded navigation to Stack that `AppShell` registers on mount, so store

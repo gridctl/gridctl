@@ -6,8 +6,6 @@ import { describe, expect, it } from 'vitest';
 
 const srcRoot = join(dirname(fileURLToPath(import.meta.url)), '..');
 
-const SKIP_FILE = 'components/registry/RegistrySidebar.tsx';
-
 /**
  * Not undersized icon buttons. Nothing here is under traces/, pins/, or vault/.
  * IconButton's size class is chosen in script; the smallest square is 24px.
@@ -655,7 +653,7 @@ function treeFailures(): string[] {
   let iconOnlyCount = 0;
   for (const path of walkTsx(srcRoot)) {
     const rel = relative(srcRoot, path);
-    if (rel === SKIP_FILE || rel in ALLOWLIST) continue;
+    if (rel in ALLOWLIST) continue;
     const hits = analyzeSource(readFileSync(path, 'utf8'));
     for (const hit of hits) {
       if (!hit.iconOnly) continue;

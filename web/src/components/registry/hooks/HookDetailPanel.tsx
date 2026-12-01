@@ -237,7 +237,16 @@ function HookProjectionRows({
         </div>
       ))}
       {drift && (
-        <div role="dialog" aria-label="Drift review" className="rounded-lg border border-status-error/30 p-3 flex flex-col gap-2">
+        <div
+          role="group"
+          aria-label="Drift review"
+          className="rounded-lg border border-status-error/30 p-3 flex flex-col gap-2"
+          onKeyDown={(event) => {
+            if (event.key !== 'Escape') return;
+            event.preventDefault();
+            setDrift(null);
+          }}
+        >
           <p className="text-xs">
             {hookClientName(drift.client)} was edited after gridctl wrote it. Force replaces the gridctl groups after a backup.
           </p>

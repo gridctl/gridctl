@@ -276,7 +276,7 @@ export function AccessLens({ servers }: AccessLensProps) {
               <>
                 <span>
                   Editing <span className="text-text-secondary font-mono">{selectedClient.name}</span>{' '}
-                  — click servers to grant or revoke
+                  — click MCP servers to grant or revoke
                 </span>
                 <button
                   type="button"
@@ -309,14 +309,14 @@ export function AccessLens({ servers }: AccessLensProps) {
         <div className="absolute bottom-6 left-1/2 -translate-x-1/2 z-header animate-fade-in-up">
           <div className="glass-panel-elevated shadow-bevel rounded-xl px-4 py-2.5 flex items-center gap-4">
             <span className="text-2xs text-text-secondary" role="status">
-              <span className="font-mono text-primary">{draft.length}</span> server
+              <span className="font-mono text-primary">{draft.length}</span> MCP server
               {draft.length === 1 ? '' : 's'} granted ·{' '}
               <span className="font-mono text-primary">{toolsVisible}</span> tool
               {toolsVisible === 1 ? '' : 's'} visible
             </span>
             {pendingInit && (
               <span className="text-3xs text-status-pending" role="status">
-                A granted server is still initializing — wait before narrowing tools.
+                A granted MCP server is still initializing — wait before narrowing tools.
               </span>
             )}
             <div className="h-4 w-px bg-border/50" aria-hidden="true" />

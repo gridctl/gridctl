@@ -192,7 +192,7 @@ export function SpecDiffModal({ onApply, onDismiss }: SpecDiffModalProps) {
       <div className="flex-shrink-0 flex items-center justify-between px-6 py-3 border-b border-border/50 bg-surface-elevated">
         <div className="flex items-center gap-4">
           <h2 id={titleId} className="text-sm font-semibold text-text-primary">
-            {isCompareMode ? 'Compare to running' : 'Reload Config'}
+            {isCompareMode ? 'Compare to running' : 'Reload config'}
           </h2>
           {hasItems && (
             <div className="flex items-center gap-3 text-xs">

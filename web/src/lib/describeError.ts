@@ -27,7 +27,7 @@ export interface ErrorDescription {
 }
 
 const DETAIL_LIMIT = 160;
-const RELOAD_FAILED_HINT = 'The file was saved. Use Reload Config or run gridctl reload.';
+const RELOAD_FAILED_HINT = 'The file was saved. Use Reload config or run gridctl reload.';
 
 /** Safe message extraction. Never "[object Object]". */
 export function messageOf(err: unknown): string {

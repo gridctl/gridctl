@@ -109,8 +109,8 @@ export function Sidebar() {
     );
   }
 
-  // Gateway and skill groups get the registry sidebar
-  if (selectedData.type === 'gateway' || selectedData.type === 'skill-group') {
+  // Gateway gets the registry sidebar
+  if (selectedData.type === 'gateway') {
     return <GatewaySidebar onClose={handleClose} headingRef={headingRef} />;
   }
 
@@ -387,11 +387,11 @@ export function Sidebar() {
                   <span className="text-sm text-text-muted">Reach</span>
                   {reach.scoped ? (
                     <span className="text-xs px-2 py-0.5 rounded-md font-mono font-medium bg-primary/10 text-primary">
-                      {reach.reachableCount} of {reach.totalCount} servers
+                      {reach.reachableCount} of {reach.totalCount} MCP servers
                     </span>
                   ) : (
                     <span className="text-xs px-2 py-0.5 rounded-md font-mono font-medium bg-secondary/10 text-secondary">
-                      Unscoped · all servers
+                      Unscoped · all MCP servers
                     </span>
                   )}
                 </div>

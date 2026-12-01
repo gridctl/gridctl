@@ -125,13 +125,13 @@ afterEach(() => {
 
 describe('isSelectableNodeId', () => {
   it('accepts the gateway and prefixed ids', () => {
-    for (const id of ['gateway', 'mcp-a', 'resource-db', 'client-x', 'skill-group-ops']) {
+    for (const id of ['gateway', 'mcp-a', 'resource-db', 'client-x']) {
       expect(isSelectableNodeId(id)).toBe(true);
     }
   });
 
   it('rejects tool ids, bare prefixes, other strings, and long values', () => {
-    for (const id of ['tool-mcp-a-x', 'tool-overflow-mcp-a', 'mcp-', 'client-', 'skill-group-', 'gatewayx', 'x', '']) {
+    for (const id of ['tool-mcp-a-x', 'tool-overflow-mcp-a', 'mcp-', 'client-', 'resource-', 'gatewayx', 'x', '']) {
       expect(isSelectableNodeId(id)).toBe(false);
     }
     expect(isSelectableNodeId(`mcp-${'a'.repeat(252)}`)).toBe(true);
@@ -191,7 +191,7 @@ describe('useNodeParamSync', () => {
     expect(spy).toHaveBeenCalledTimes(1);
   });
 
-  it('works for gateway, resource, and skill-group ids', () => {
+  it('works for gateway, resource, and client ids', () => {
     loadStatus();
     renderAt(['/stack?node=gateway']);
     expect(selected()).toBe('gateway');
@@ -204,11 +204,11 @@ describe('useNodeParamSync', () => {
     expect(selected()).toBe('resource-db');
     act(() => {
       useStackStore.setState({
-        nodes: [...useStackStore.getState().nodes, { id: 'skill-group-ops', position: { x: 0, y: 0 }, data: {} }],
+        nodes: [...useStackStore.getState().nodes, { id: 'client-ops', position: { x: 0, y: 0 }, data: {} }],
       });
     });
-    act(() => navigateRef('/stack?node=skill-group-ops'));
-    expect(selected()).toBe('skill-group-ops');
+    act(() => navigateRef('/stack?node=client-ops'));
+    expect(selected()).toBe('client-ops');
     expect(toast).not.toHaveBeenCalled();
   });
 

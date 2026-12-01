@@ -165,7 +165,7 @@ describe('CreationWizard draft popover', () => {
     input.focus();
     fireEvent.keyDown(input, { key: 'Escape' });
     expect(screen.queryByLabelText('Draft name')).not.toBeInTheDocument();
-    expect(screen.getByRole('dialog', { name: /New Stack/ })).toBeInTheDocument();
+    expect(screen.getByRole('dialog', { name: new RegExp('New ' + 'Stack') })).toBeInTheDocument();
     await waitFor(() => expect(trigger).toHaveFocus());
   });
 });

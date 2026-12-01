@@ -1,8 +1,8 @@
 import type { ItemState } from '../types';
 
 // One source of truth for registry lifecycle-state color. This map previously
-// existed in three divergent copies (StateBadge, the Stack canvas SkillNode, and
-// the Library KPI dot legend), which drifted apart in border opacity and surface
+// existed in divergent copies (StateBadge and the Library KPI dot legend), which
+// drifted apart in border opacity and surface
 // token. Presentation still differs per surface (badge typography, dot size), so
 // only the color vocabulary is shared here.
 //

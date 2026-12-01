@@ -161,14 +161,14 @@ export function useGlobalCommands({ onRefresh }: GlobalCommandsOptions = {}) {
       },
       {
         id: 'system:reload-config',
-        label: 'Reload Config',
+        label: 'Reload config',
         section: 'global',
         icon: <FileCog size={14} />,
         keywords: ['reload', 'config', 'stack', 'yaml', 'apply', 'spec'],
         onSelect: () => {
           const reload = useShellActionsStore.getState().reloadConfig;
           if (reload) reload();
-          else showToast('warning', 'Reload Config is not available right now');
+          else showToast('warning', 'Reload config is not available right now');
         },
       },
       {

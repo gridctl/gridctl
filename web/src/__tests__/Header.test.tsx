@@ -72,7 +72,7 @@ function openMore() {
 
 function clickReload() {
   if (!screen.queryByRole('menu', { name: 'More actions' })) openMore();
-  fireEvent.click(screen.getByRole('menuitem', { name: 'Reload Config' }));
+  fireEvent.click(screen.getByRole('menuitem', { name: 'Reload config' }));
 }
 
 // The reload flow is idle once the More trigger stops reporting busy.
@@ -146,18 +146,18 @@ describe('Header', () => {
   it('keeps header actions mounted and lets the workspace strip scroll', () => {
     renderHeader();
     const create = screen.getByRole('button', { name: 'Create new' });
-    expect(screen.getByRole('button', { name: 'Command Palette (Ctrl+K)' })).toBeInTheDocument();
+    expect(screen.getByRole('button', { name: 'Command palette (Ctrl+K)' })).toBeInTheDocument();
     expect(screen.getByRole('button', { name: 'Help' })).toBeInTheDocument();
     expect(moreTrigger()).toBeInTheDocument();
     expect(create.parentElement).toHaveClass('shrink-0');
     expect(screen.getByRole('navigation', { name: 'Workspaces' })).toHaveClass('overflow-x-auto');
   });
 
-  it('moves Refresh, Reload Config, and Forget credential into the More actions menu', () => {
+  it('moves Refresh, Reload config, and Forget credential into the More actions menu', () => {
     useAuthStore.setState({ credential: { mode: 'bearer', header: 'Authorization', token: 'held' } });
     renderHeader();
     expect(screen.queryByRole('button', { name: /^Refresh/ })).not.toBeInTheDocument();
-    expect(screen.queryByRole('button', { name: 'Reload Config' })).not.toBeInTheDocument();
+    expect(screen.queryByRole('button', { name: 'Reload config' })).not.toBeInTheDocument();
     expect(screen.queryByRole('button', { name: /^Forget credential/ })).not.toBeInTheDocument();
     const trigger = moreTrigger();
     expect(trigger).toHaveAttribute('aria-haspopup', 'menu');
@@ -168,7 +168,7 @@ describe('Header', () => {
     const items = within(menu).getAllByRole('menuitem');
     expect(items.map((item) => item.textContent?.replace(/Ctrl|Shift|R$/g, '').trim())).toEqual([
       'Refresh',
-      'Reload Config',
+      'Reload config',
       'Forget credential…',
     ]);
     expect(within(menu).getByRole('separator')).toBeInTheDocument();
@@ -186,7 +186,7 @@ describe('Header', () => {
       .map((b) => b.getAttribute('aria-label') ?? b.getAttribute('title'));
     expect(names.slice(-5)).toEqual([
       'Preferences',
-      'Command Palette (Ctrl+K)',
+      'Command palette (Ctrl+K)',
       'Help',
       'Create new',
       'More actions',
@@ -207,7 +207,7 @@ describe('Header', () => {
     const spy = vi.spyOn(window.navigator, 'platform', 'get').mockReturnValue('MacIntel');
     try {
       renderHeader();
-      expect(screen.getByRole('button', { name: 'Command Palette (⌘K)' })).toBeInTheDocument();
+      expect(screen.getByRole('button', { name: 'Command palette (⌘K)' })).toBeInTheDocument();
       const menu = openMore();
       const refresh = within(menu).getByRole('menuitem', { name: 'Refresh' });
       expect(refresh).toHaveTextContent('⌘⇧R');
@@ -279,7 +279,7 @@ describe('Header', () => {
     expect(refresh).toBeDisabled();
     expect(refresh.querySelector('svg')).toHaveClass('animate-spin');
     // Focus skips the disabled Refresh item.
-    expect(screen.getByRole('menuitem', { name: 'Reload Config' })).toHaveFocus();
+    expect(screen.getByRole('menuitem', { name: 'Reload config' })).toHaveFocus();
   });
 
   it('calls onRefresh from the Refresh item and closes the menu', () => {
@@ -314,7 +314,7 @@ describe('Header', () => {
     useUIStore.setState({ shortcutsOpen: false });
   });
 
-  it('passes spinning to Refresh and Reload Config and does not spin the button element', () => {
+  it('passes spinning to Refresh and Reload config and does not spin the button element', () => {
     expect(headerSource).not.toMatch(/animate-spin/);
     expect(headerSource).toMatch(/spinning: isRefreshing/);
     expect(headerSource).toMatch(/spinning: isReloading/);
@@ -339,7 +339,7 @@ describe('Header', () => {
     vi.mocked(fetchStackPlan).mockResolvedValue(CHANGE_PLAN);
     renderHeader();
     clickReload();
-    const dialog = await screen.findByRole('dialog', { name: 'Reload Config' });
+    const dialog = await screen.findByRole('dialog', { name: 'Reload config' });
     expect(dialog).toHaveTextContent('github');
     expect(dialog).toHaveTextContent('image: a → b');
     expect(triggerReload).not.toHaveBeenCalled();
@@ -381,7 +381,7 @@ describe('Header', () => {
     clickReload();
     expect(moreTrigger()).toHaveAttribute('aria-busy', 'true');
     openMore();
-    const item = screen.getByRole('menuitem', { name: 'Reload Config' });
+    const item = screen.getByRole('menuitem', { name: 'Reload config' });
     expect(item).toBeDisabled();
     fireEvent.click(item);
     expect(fetchStackPlan).toHaveBeenCalledTimes(1);
@@ -404,7 +404,7 @@ describe('Header', () => {
     vi.mocked(fetchStackPlan).mockResolvedValue(CHANGE_PLAN);
     renderHeader();
     clickReload();
-    await screen.findByRole('dialog', { name: 'Reload Config' });
+    await screen.findByRole('dialog', { name: 'Reload config' });
     clickReload();
     expect(fetchStackPlan).toHaveBeenCalledTimes(1);
     fireEvent.click(screen.getByRole('button', { name: 'Cancel' }));
@@ -437,7 +437,7 @@ describe('Header', () => {
     vi.mocked(fetchStackPlan).mockResolvedValue(CHANGE_PLAN);
     renderHeader();
     clickReload();
-    await screen.findByRole('dialog', { name: 'Reload Config' });
+    await screen.findByRole('dialog', { name: 'Reload config' });
     fireEvent.click(screen.getByRole('button', { name: 'Cancel' }));
     await act(async () => { resolveHealth(HEALTH); });
     expect(useSpecStore.getState().health).toBeNull();

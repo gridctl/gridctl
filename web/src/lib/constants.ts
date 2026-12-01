@@ -106,8 +106,6 @@ export const NODE_TYPES = {
   MCP_SERVER: 'mcpServer',
   RESOURCE: 'resource',
   CLIENT: 'client',
-  SKILL: 'skill',
-  SKILL_GROUP: 'skillGroup',
   TOOL: 'tool',
   TOOL_OVERFLOW: 'toolOverflow',
 } as const;

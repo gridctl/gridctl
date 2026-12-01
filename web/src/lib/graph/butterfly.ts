@@ -1,14 +1,13 @@
 /**
- * Butterfly layout engine - Hub-and-Spoke with 5 zones
+ * Butterfly layout engine - Hub-and-Spoke with 4 zones
  *
  * Implements a clean, logic-driven layout where the Gateway acts as
  * the central hub with zones arranged left-to-right:
  *
- * Zone 0 (Left):           Clients - linked LLM clients
- * Zone 1 (Center):         Gateway - central hub/router
- * Zone 2 (Right):          MCP Servers - providers/tools
- * Zone 3 (Far Right):      Resources - infrastructure/databases
- * Zone 5 (Far Far Right):  Skills - registered active skills
+ * Zone 0 (Left):      Clients - linked LLM clients
+ * Zone 1 (Center):    Gateway - central hub/router
+ * Zone 2 (Right):     MCP Servers - providers/tools
+ * Zone 3 (Far Right): Resources - infrastructure/databases
  */
 
 import type { Node } from '@xyflow/react';
@@ -29,16 +28,11 @@ import { getNodeDimensions } from './utils';
  * Zones: 0=CLIENTS, 1=GATEWAY, 2=SERVERS, 3=RESOURCES
  */
 const DEFAULT_ZONE_CONFIGS: Record<ButterflyZone, ZoneConfig> = {
-  [4]: { zone: 4, baseX: -400, nodeSpacing: 80 },       // CLIENTS (far left)
-  [0]: { zone: 0, baseX: 0, nodeSpacing: 80 },          // AGENTS (left, reserved)
+  [0]: { zone: 0, baseX: 0, nodeSpacing: 80 },          // CLIENTS
   [1]: { zone: 1, baseX: 400, nodeSpacing: 0 },         // GATEWAY (center)
   [2]: { zone: 2, baseX: 800, nodeSpacing: LAYOUT.SERVER_ROW_GAP, compactNodeSpacing: LAYOUT.SERVER_ROW_GAP }, // SERVERS (right)
   [3]: { zone: 3, baseX: 1200, nodeSpacing: LAYOUT.SERVER_ROW_GAP, compactNodeSpacing: LAYOUT.SERVER_ROW_GAP }, // RESOURCES (far right)
-  [5]: { zone: 5, baseX: 1600, nodeSpacing: 80 }, // SKILLS (far far right)
 };
-
-// getNodeZone places linked clients in zone 0.
-const CLIENTS_ZONE: ButterflyZone = 0;
 
 /** Vertical gap between cards of a zone; compact halves it unless set. */
 function zoneSpacing(config: ZoneConfig, compact: boolean): number {
@@ -81,10 +75,10 @@ export function chooseServerColumns(
   const maxColumns = Math.min(LAYOUT.SERVER_MAX_COLUMNS, serverCount);
   if (maxColumns <= 1) return 1;
 
-  const clients = zoneConfigs[CLIENTS_ZONE];
-  const gateway = zoneConfigs[1];
-  const servers = zoneConfigs[2];
-  const resources = zoneConfigs[3];
+  const clients = zoneConfigs[ButterflyZone.CLIENTS];
+  const gateway = zoneConfigs[ButterflyZone.GATEWAY];
+  const servers = zoneConfigs[ButterflyZone.SERVERS];
+  const resources = zoneConfigs[ButterflyZone.RESOURCES];
   const nominal = nominalCardHeight(compact);
   const pitch = LAYOUT.NODE_WIDTH + LAYOUT.SERVER_COLUMN_GAP;
 
@@ -130,23 +124,19 @@ function getNodeZone(node: Node): ButterflyZone {
 
   switch (nodeType) {
     case 'client':
-      return 0; // CLIENTS zone (far left)
+      return ButterflyZone.CLIENTS;
 
     case 'gateway':
-      return 1; // GATEWAY zone
+      return ButterflyZone.GATEWAY;
 
     case 'mcp-server':
-      return 2; // SERVERS zone
+      return ButterflyZone.SERVERS;
 
     case 'resource':
-      return 3; // RESOURCES zone
-
-    case 'skill':
-    case 'skill-group':
-      return ButterflyZone.SKILLS; // SKILLS zone
+      return ButterflyZone.RESOURCES;
 
     default:
-      return 2; // Default to SERVERS zone
+      return ButterflyZone.SERVERS;
   }
 }
 
@@ -195,12 +185,12 @@ export class ButterflyLayoutEngine implements LayoutEngine {
       nodesByZone.set(zone, existing);
     }
 
-    const serverCount = nodesByZone.get(2)?.length ?? 0;
+    const serverCount = nodesByZone.get(ButterflyZone.SERVERS)?.length ?? 0;
     const columns = chooseServerColumns(
       {
         serverCount,
-        clientCount: nodesByZone.get(CLIENTS_ZONE)?.length ?? 0,
-        resourceCount: nodesByZone.get(3)?.length ?? 0,
+        clientCount: nodesByZone.get(ButterflyZone.CLIENTS)?.length ?? 0,
+        resourceCount: nodesByZone.get(ButterflyZone.RESOURCES)?.length ?? 0,
         compact,
       },
       this.zoneConfigs,
@@ -213,11 +203,11 @@ export class ButterflyLayoutEngine implements LayoutEngine {
 
     for (const [zone, zoneNodes] of nodesByZone) {
       const config = this.zoneConfigs[zone];
-      const positioned = zone === 2
+      const positioned = zone === ButterflyZone.SERVERS
         ? this.layoutServerGrid(zoneNodes, config, columns, preservedPositions, compact)
         : this.layoutZone(
             zoneNodes,
-            zone === 3 ? { ...config, baseX: config.baseX + resourceShift } : config,
+            zone === ButterflyZone.RESOURCES ? { ...config, baseX: config.baseX + resourceShift } : config,
             preservedPositions,
             compact,
           );

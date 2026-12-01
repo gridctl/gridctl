@@ -19,7 +19,7 @@ export const NODE_PARAM_GRACE_MS = 5000;
 
 const NODE_PARAM = 'node';
 const MAX_NODE_ID_LENGTH = 256;
-const SELECTABLE_PREFIXES = ['mcp-', 'resource-', 'client-', 'skill-group-'];
+const SELECTABLE_PREFIXES = ['mcp-', 'resource-', 'client-'];
 
 export function isSelectableNodeId(value: string): boolean {
   if (value.length > MAX_NODE_ID_LENGTH) return false;

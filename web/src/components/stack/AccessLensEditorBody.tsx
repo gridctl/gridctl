@@ -85,7 +85,7 @@ export function AccessLensEditorBody({ servers }: AccessLensEditorBodyProps) {
       </div>
       <p className="text-2xs text-text-muted leading-relaxed">
         Toggle which MCP servers <span className="text-text-secondary">{clientName}</span> can reach,
-        and narrow a granted server to specific tools. Edits stage in a draft — the canvas re-lights
+        and narrow a granted MCP server to specific tools. Edits stage in a draft — the canvas re-lights
         live, but nothing is written until you save.
       </p>
 
@@ -102,7 +102,7 @@ export function AccessLensEditorBody({ servers }: AccessLensEditorBodyProps) {
       <div className="flex items-center gap-2 text-2xs text-text-muted">
         <span>
           <span className="text-text-secondary font-medium">{draft.length}</span> of{' '}
-          <span className="text-text-secondary font-medium">{serverNames.length}</span> servers
+          <span className="text-text-secondary font-medium">{serverNames.length}</span> MCP servers
         </span>
         <div className="ml-auto flex items-center gap-2">
           <button
@@ -184,7 +184,7 @@ export function AccessLensEditorBody({ servers }: AccessLensEditorBodyProps) {
 
       {noneSelected && (
         <p className="text-3xs text-status-pending" role="status">
-          Select at least one server to save. An empty list means &ldquo;all servers&rdquo;, not
+          Select at least one MCP server to save. An empty list means &ldquo;all MCP servers&rdquo;, not
           &ldquo;deny&rdquo;.
         </p>
       )}

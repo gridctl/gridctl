@@ -421,10 +421,10 @@ describe('palette shell commands', () => {
     expect(onRefresh).toHaveBeenCalledOnce();
   });
 
-  it('runs the registered Reload Config action, or warns when none is registered', async () => {
+  it('runs the registered Reload config action, or warns when none is registered', async () => {
     await renderAt();
     select('system:reload-config');
-    expect(showToast).toHaveBeenCalledWith('warning', expect.stringContaining('Reload Config'));
+    expect(showToast).toHaveBeenCalledWith('warning', expect.stringContaining('Reload config'));
     const reload = vi.fn();
     useShellActionsStore.getState().register({ reloadConfig: reload });
     select('system:reload-config');

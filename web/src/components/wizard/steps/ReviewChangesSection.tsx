@@ -173,7 +173,7 @@ export function DeployChangesSection({ yaml, resourceType, ready, appendedName =
             <p className="flex items-start gap-2 text-status-pending">
               <AlertTriangle size={14} className="flex-shrink-0 mt-0.5" aria-hidden="true" />
               <span>
-                The gateway is not watching this file. Nothing starts until you use Reload Config or run <code className="font-mono">gridctl reload</code>. A reload applies every unapplied edit in the file.
+                The gateway is not watching this file. Nothing starts until you use Reload config or run <code className="font-mono">gridctl reload</code>. A reload applies every unapplied edit in the file.
               </span>
             </p>
           )}

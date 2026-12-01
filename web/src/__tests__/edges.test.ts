@@ -3,14 +3,13 @@ import { COLORS } from '../lib/constants';
 import {
   applyEdgeThemeColors,
   createAllEdges,
-  createGatewayToSkillGroupEdges,
   type EnhancedEdge,
 } from '../lib/graph/edges';
 import type { ThemeColors } from '../themes/readThemeColors';
-import type { AgentSkill, ClientStatus, MCPServerStatus, ResourceStatus } from '../types';
+import type { ClientStatus, MCPServerStatus, ResourceStatus } from '../types';
 
 describe('edge animation defaults', () => {
-  it('does not animate edges from the live producers or the skill-group producer', () => {
+  it('does not animate edges from the live producers', () => {
     const servers: MCPServerStatus[] = [{
       name: 'github',
       transport: 'http',
@@ -26,15 +25,7 @@ describe('edge animation defaults', () => {
       linked: true,
       transport: 'http',
     }];
-    const skills: AgentSkill[] = [{
-      name: 'branch',
-      description: 'branch',
-      state: 'active',
-      fileCount: 1,
-      dir: 'git/branch',
-    }];
-
-    for (const edge of [...createAllEdges(servers, resources, clients), ...createGatewayToSkillGroupEdges(skills)]) {
+    for (const edge of createAllEdges(servers, resources, clients)) {
       expect(edge.animated).not.toBe(true);
     }
   });
@@ -64,13 +55,6 @@ describe('applyEdgeThemeColors', () => {
       markerEnd: { ...marker },
       data: { relationType: 'gateway-to-resource', isHighlightable: false },
     };
-    const skillGroup: EnhancedEdge = {
-      id: 'skills',
-      source: 'gateway',
-      target: 'group',
-      markerEnd: { ...marker },
-      data: { relationType: 'gateway-to-skill-group', isHighlightable: false },
-    };
     const other: EnhancedEdge = {
       id: 'tool',
       source: 'mcp',
@@ -85,14 +69,13 @@ describe('applyEdgeThemeColors', () => {
       data: { relationType: 'client-to-gateway', isHighlightable: true },
     };
 
-    const [nextServer, nextResource, nextSkill, nextOther, nextPlain] = applyEdgeThemeColors(
-      [server, resource, skillGroup, other, plain],
+    const [nextServer, nextResource, nextOther, nextPlain] = applyEdgeThemeColors(
+      [server, resource, other, plain],
       colors,
     );
 
     expect(nextServer.markerEnd).toMatchObject({ color: 'ext-color' });
     expect(nextResource.markerEnd).toMatchObject({ color: 'sec-color' });
-    expect(nextSkill.markerEnd).toMatchObject({ color: 'ter-color' });
     expect(nextOther.markerEnd).toMatchObject({ color: 'edge-color' });
     expect(nextPlain).toBe(plain);
   });

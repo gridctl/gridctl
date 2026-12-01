@@ -3,6 +3,7 @@ import '@testing-library/jest-dom';
 import { render, screen, cleanup, fireEvent, act } from '@testing-library/react';
 import { MemoryRouter } from 'react-router';
 import { AccessLens } from '../components/stack/AccessLens';
+import { AccessLensEditorBody } from '../components/stack/AccessLensEditorBody';
 import { Modal } from '../components/ui/Modal';
 import { useStackStore } from '../stores/useStackStore';
 import { useAccessLensStore } from '../stores/useAccessLensStore';
@@ -37,6 +38,23 @@ beforeEach(() => {
   useStackStore.setState({ clients: [CURSOR], selectedNodeId: null });
 });
 
+describe('AccessLensEditorBody', () => {
+  it('names MCP servers in the hint, count, and empty-list warning', () => {
+    useAccessLensStore.setState({
+      clientName: 'Cursor',
+      clientSlug: 'cursor',
+      draft: [],
+    });
+    render(<AccessLensEditorBody servers={SERVERS} />);
+    expect(screen.getByText(/narrow a granted MCP server to specific tools/)).toBeInTheDocument();
+    expect(document.body.textContent).toMatch(/0\s+of\s+2\s+MCP servers/);
+    const warning = screen.getByText(/Select at least one MCP server to save/);
+    expect(warning.textContent).toContain('all MCP servers');
+    expect(warning.textContent).toContain('deny');
+    expect(warning.textContent).not.toContain('all servers');
+  });
+});
+
 describe('AccessLens', () => {
   it('exposes the header toggle with aria-pressed reflecting mode', () => {
     renderLens();
@@ -61,6 +79,7 @@ describe('AccessLens', () => {
       useStackStore.setState({ selectedNodeId: 'client-cursor' });
     });
     expect(screen.getByText('Cursor')).toBeInTheDocument();
+    expect(screen.getByText(/click MCP servers to grant or revoke/)).toBeInTheDocument();
     // Clean draft → no action bar yet.
     expect(screen.queryByRole('button', { name: 'Save access scope' })).not.toBeInTheDocument();
 
@@ -70,7 +89,42 @@ describe('AccessLens', () => {
     });
     expect(screen.getByRole('button', { name: 'Save access scope' })).toBeInTheDocument();
     // Live impact text spans multiple nodes; assert on the combined content.
-    expect(document.body.textContent).toMatch(/2\s*servers granted/);
+    expect(document.body.textContent).toMatch(/2\s*MCP servers granted/);
+    expect(document.body.textContent).not.toMatch(/2\s*servers granted/);
+  });
+
+  it('names an initializing granted MCP server', () => {
+    render(
+      <MemoryRouter>
+        <AccessLens servers={[{ ...SERVERS[0], initialized: false }, SERVERS[1]]} />
+      </MemoryRouter>,
+    );
+    fireEvent.click(screen.getByRole('button', { name: 'Toggle Access Lens' }));
+    act(() => {
+      useStackStore.setState({ selectedNodeId: 'client-cursor' });
+    });
+    act(() => {
+      useAccessLensStore.getState().setServerToolMode('github', 'custom');
+      useAccessLensStore.getState().toggleTool('github', 'search');
+    });
+    expect(screen.getByText(/A granted MCP server is still initializing/)).toBeInTheDocument();
+  });
+
+  it('uses the singular MCP server label for one grant', () => {
+    useStackStore.setState({
+      clients: [{
+        ...CURSOR,
+        effectiveScope: { configured: true, unscoped: false, servers: ['github', 'gitlab'], tools: [] },
+      }],
+      selectedNodeId: 'client-cursor',
+    });
+    useAccessLensStore.setState({ enabled: true });
+    renderLens();
+    act(() => {
+      useAccessLensStore.getState().toggleServer('gitlab');
+    });
+    expect(document.body.textContent).toMatch(/1\s*MCP server granted/);
+    expect(document.body.textContent).not.toMatch(/1\s*MCP servers granted/);
   });
 
   it('reverts the draft when Discard is clicked', () => {
