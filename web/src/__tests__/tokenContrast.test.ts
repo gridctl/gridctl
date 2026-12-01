@@ -138,6 +138,22 @@ describe('token contrast', () => {
   );
 });
 
+describe('switch knob contrast', () => {
+  it.each(THEMES)('%s off knob clears 3:1 against the highlight track', (theme) => {
+    expectRatio(
+      contrast(token(theme, 'text-muted'), token(theme, 'surface-highlight')),
+      3,
+      `${theme} muted knob on highlight track`,
+    );
+  });
+
+  it.each(THEMES)('%s on knob clears 3:1 against a primary/30 track', (theme) => {
+    const primary = token(theme, 'primary');
+    const track = tint(primary, token(theme, 'surface-elevated'), 0.3);
+    expectRatio(contrast(primary, track), 3, `${theme} primary knob on primary/30 track`);
+  });
+});
+
 function walkSources(dir: string, out: string[] = []): string[] {
   for (const name of readdirSync(dir)) {
     const path = join(dir, name);

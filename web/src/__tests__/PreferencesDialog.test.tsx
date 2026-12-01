@@ -4,7 +4,9 @@ import { render, screen, fireEvent, act, within } from '@testing-library/react';
 import { PreferencesDialog } from '../components/shell/PreferencesDialog';
 import { ShortcutsPanel } from '../components/shell/ShortcutsPanel';
 import { useTextZoom } from '../hooks/useTextZoom';
-import { LIBRARY_TEXT_ZOOM } from '../lib/textZoomDefaults';
+import { prefKey, removePref, writePref } from '../lib/preferences';
+import { LIBRARY_TEXT_ZOOM, TEXT_ZOOM_ROWS } from '../lib/textZoomDefaults';
+import { UI_SCALE } from '../lib/uiScale';
 import { COMPACT_MODE_DEFAULTS, useUIStore } from '../stores/useUIStore';
 import { WORKSPACE_CONFIG } from '../types/workspace';
 import { useKeyboardShortcuts } from '../hooks/useKeyboardShortcuts';
@@ -36,6 +38,9 @@ function ShortcutHarness() {
 describe('PreferencesDialog', () => {
   beforeEach(() => {
     localStorage.clear();
+    document.documentElement.style.fontSize = '';
+    removePref(UI_SCALE.name);
+    for (const spec of TEXT_ZOOM_ROWS) removePref(spec.name);
     useUIStore.setState({
       preferencesOpen: true,
       shortcutsOpen: false,
@@ -48,10 +53,10 @@ describe('PreferencesDialog', () => {
     render(<PreferencesDialog />);
     const shown = ['Library', 'Variables', 'Tools', 'Metrics', 'Pins', 'Logs', 'Traces'];
     for (const label of shown) {
-      expect(screen.getByRole('switch', { name: label })).toBeInTheDocument();
+      expect(screen.getByRole('switch', { name: `${label} compact mode` })).toBeInTheDocument();
     }
-    expect(screen.queryByRole('switch', { name: 'Stack' })).not.toBeInTheDocument();
-    expect(screen.queryByRole('switch', { name: 'Connections' })).not.toBeInTheDocument();
+    expect(screen.queryByRole('switch', { name: 'Stack compact mode' })).not.toBeInTheDocument();
+    expect(screen.queryByRole('switch', { name: 'Connections compact mode' })).not.toBeInTheDocument();
     expect(screen.getAllByRole('switch')).toHaveLength(7);
   });
 
@@ -63,7 +68,7 @@ describe('PreferencesDialog', () => {
       </>,
     );
     expect(screen.getByTestId('library-zoom')).toHaveTextContent('13');
-    fireEvent.click(screen.getByRole('switch', { name: 'Library' }));
+    fireEvent.click(screen.getByRole('switch', { name: 'Library compact mode' }));
     expect(useUIStore.getState().compactMode.library).toBe(true);
     expect(useUIStore.getState().compactMode.tools).toBe(false);
 
@@ -72,14 +77,87 @@ describe('PreferencesDialog', () => {
     expect(screen.getByText('14px')).toBeInTheDocument();
   });
 
-  it('lists a text-size row for Library, Tools, Traces, Logs, and Inspector', () => {
+  it('lists Interface, Library, Logs, Tools, Traces, and Inspector in that order', () => {
     render(<PreferencesDialog />);
-    expect(screen.getByRole('button', { name: 'Increase Inspector text size' })).toBeInTheDocument();
-    expect(screen.getAllByText('Library').length).toBeGreaterThan(0);
-    expect(screen.getAllByText('Tools').length).toBeGreaterThan(0);
-    expect(screen.getAllByText('Traces').length).toBeGreaterThan(0);
-    expect(screen.getByText('Log font size')).toBeInTheDocument();
+    const section = screen.getByRole('heading', { name: 'Text size' }).closest('section');
+    expect(section).not.toBeNull();
+    const labels = within(section!).getAllByText(/^(Interface|Library|Logs|Tools|Traces|Inspector)$/);
+    expect(labels.map((el) => el.textContent)).toEqual([
+      'Interface',
+      'Library',
+      'Logs',
+      'Tools',
+      'Traces',
+      'Inspector',
+    ]);
+    expect(screen.queryByText('Log font size')).not.toBeInTheDocument();
+    expect(screen.getByText('Interface scales text and spacing everywhere. Pane sizes are measured at 100%.')).toBeInTheDocument();
     expect(screen.getByText(/^Ctrl\+\\ toggles compact mode/)).toBeInTheDocument();
+  });
+
+  it('steps the interface size and stores a percentage', () => {
+    render(<PreferencesDialog />);
+    expect(screen.getByText('100%')).toBeInTheDocument();
+    expect(screen.getByRole('button', { name: 'Reset interface text size' })).toBeDisabled();
+    expect(document.documentElement.style.fontSize).toBe('');
+
+    fireEvent.click(screen.getByRole('button', { name: 'Increase interface text size' }));
+    expect(screen.getByText('112.5%')).toBeInTheDocument();
+    expect(document.documentElement.style.fontSize).toBe('112.5%');
+    expect(localStorage.getItem(prefKey(UI_SCALE.name))).toBe('112.5');
+
+    act(() => writePref(UI_SCALE.name, '87.5'));
+    expect(screen.getByRole('button', { name: 'Decrease interface text size' })).toBeDisabled();
+    act(() => writePref(UI_SCALE.name, '150'));
+    expect(screen.getByRole('button', { name: 'Increase interface text size' })).toBeDisabled();
+  });
+
+  it('treats a stored default pane size as already reset', () => {
+    writePref(LIBRARY_TEXT_ZOOM.name, String(LIBRARY_TEXT_ZOOM.defaultSize));
+    render(<PreferencesDialog />);
+    expect(screen.getByRole('button', { name: 'Reset all' })).toBeDisabled();
+  });
+
+  it('resets theme, compact mode, interface size, and pane sizes without touching other state', () => {
+    useUIStore.setState({
+      themeMode: 'light',
+      compactMode: { ...COMPACT_MODE_DEFAULTS, library: true, stack: true },
+      compactCards: false,
+    });
+    writePref(UI_SCALE.name, '125');
+    writePref(LIBRARY_TEXT_ZOOM.name, '16');
+    writePref('last-workspace', 'tools');
+    writePref('palette-frecency', '{"a":1}');
+    document.documentElement.style.fontSize = '125%';
+    render(<PreferencesDialog />);
+
+    const resetAll = screen.getByRole('button', { name: 'Reset all' });
+    expect(resetAll).toBeEnabled();
+    fireEvent.click(resetAll);
+
+    expect(useUIStore.getState().themeMode).toBe('system');
+    expect(useUIStore.getState().compactMode).toEqual(COMPACT_MODE_DEFAULTS);
+    expect(useUIStore.getState().compactCards).toBe(false);
+    expect(useUIStore.getState().preferencesOpen).toBe(true);
+    expect(document.documentElement.style.fontSize).toBe('');
+    expect(localStorage.getItem(prefKey(UI_SCALE.name))).toBeNull();
+    for (const spec of TEXT_ZOOM_ROWS) {
+      expect(localStorage.getItem(prefKey(spec.name))).toBeNull();
+    }
+    expect(localStorage.getItem(prefKey('last-workspace'))).toBe('tools');
+    expect(localStorage.getItem(prefKey('palette-frecency'))).toBe('{"a":1}');
+    expect(resetAll).toBeDisabled();
+  });
+
+  it('enables Reset all when any pane row leaves its default', () => {
+    render(<PreferencesDialog />);
+    expect(screen.getByRole('button', { name: 'Reset all' })).toBeDisabled();
+    for (const spec of TEXT_ZOOM_ROWS) {
+      fireEvent.click(screen.getByRole('button', { name: `Increase ${spec.label} text size` }));
+      expect(screen.getByRole('button', { name: 'Reset all' })).toBeEnabled();
+      fireEvent.click(screen.getByRole('button', { name: 'Reset all' }));
+      expect(screen.getByRole('button', { name: 'Reset all' })).toBeDisabled();
+    }
   });
 
   it('moves theme focus and selection together on arrow keys', () => {

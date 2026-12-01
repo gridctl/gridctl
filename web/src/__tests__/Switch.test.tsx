@@ -14,6 +14,28 @@ describe('Switch', () => {
     expect(onChange).toHaveBeenCalledWith(true);
   });
 
+  it('uses a muted knob when off and a primary knob when on', () => {
+    const { rerender } = render(<Switch checked={false} onChange={vi.fn()} label="Library" />);
+    const off = screen.getByRole('switch', { name: 'Library' });
+    expect(off).toHaveAttribute('aria-checked', 'false');
+    expect(off.className).toContain('bg-surface-highlight');
+    expect(off.className).toContain('border-border');
+    const offKnob = off.querySelector('span');
+    expect(offKnob?.className).toContain('bg-text-muted');
+    expect(offKnob?.className).not.toContain('bg-primary');
+
+    rerender(<Switch checked onChange={vi.fn()} label="Library" size="sm" />);
+    const on = screen.getByRole('switch', { name: 'Library' });
+    expect(on).toHaveAttribute('aria-checked', 'true');
+    expect(on.className).toContain('bg-primary/30');
+    expect(on.className).toContain('border-primary/50');
+    expect(on.className).toContain('h-4');
+    const onKnob = on.querySelector('span');
+    expect(onKnob?.className).toContain('bg-primary');
+    expect(onKnob?.className).toContain('h-3');
+    expect(onKnob?.className).not.toContain('bg-text-muted');
+  });
+
   it('does not toggle while disabled', () => {
     const onChange = vi.fn();
     render(<Switch checked={false} onChange={onChange} label="Library" disabled />);
