@@ -555,78 +555,6 @@ body::before {
   background-color: var(--color-text-muted);
 }
 
-/* Truncate with ellipsis */
-.truncate-2 {
-  display: -webkit-box;
-  -webkit-line-clamp: 2;
-  -webkit-box-orient: vertical;
-  overflow: hidden;
-}
-
-/* ============================================
-   STATUS INDICATORS - Living dots
-   ============================================ */
-
-.status-indicator {
-  width: 8px;
-  height: 8px;
-  border-radius: 50%;
-  position: relative;
-}
-
-.status-indicator::after {
-  content: '';
-  position: absolute;
-  inset: 0;
-  border-radius: 50%;
-  animation: status-pulse 2s ease-in-out infinite;
-}
-
-.status-indicator-running {
-  background: var(--color-status-running);
-  box-shadow: 0 0 8px var(--color-status-running-glow);
-}
-
-.status-indicator-running::after {
-  background: var(--color-status-running);
-  animation-name: status-pulse-running;
-}
-
-@keyframes status-pulse-running {
-  0%, 100% { transform: scale(1); opacity: 1; }
-  50% { transform: scale(1.8); opacity: 0; }
-}
-
-.status-indicator-stopped {
-  background: var(--color-status-stopped);
-}
-
-.status-indicator-stopped::after {
-  display: none;
-}
-
-.status-indicator-error {
-  background: var(--color-status-error);
-  box-shadow: 0 0 8px var(--color-status-error-glow);
-  animation: error-blink 1s ease-in-out infinite;
-}
-
-@keyframes error-blink {
-  0%, 100% { opacity: 1; }
-  50% { opacity: 0.6; }
-}
-
-.status-indicator-pending {
-  background: var(--color-status-pending);
-  box-shadow: 0 0 8px var(--color-status-pending-glow);
-  animation: pending-pulse 1.5s ease-in-out infinite;
-}
-
-@keyframes pending-pulse {
-  0%, 100% { opacity: 0.6; }
-  50% { opacity: 1; }
-}
-
 /* ============================================
    ANIMATIONS - Staggered reveals
    ============================================ */
@@ -696,87 +624,6 @@ body::before {
 
 .animate-drawer-in-left {
   animation: slide-in-left 0.3s cubic-bezier(0.4, 0, 0.2, 1);
-}
-
-/* Stagger delays */
-.stagger-1 { animation-delay: 0.05s; }
-.stagger-2 { animation-delay: 0.1s; }
-.stagger-3 { animation-delay: 0.15s; }
-.stagger-4 { animation-delay: 0.2s; }
-.stagger-5 { animation-delay: 0.25s; }
-
-/* ============================================
-   BUTTON STYLES - Refined interactions
-   ============================================ */
-
-.btn-primary {
-  background: linear-gradient(135deg, var(--color-primary) 0%, var(--color-primary-dark) 100%);
-  color: var(--color-background);
-  font-weight: 600;
-  padding: 0.5rem 1rem;
-  border-radius: 8px;
-  border: none;
-  cursor: pointer;
-  transition: all 0.2s ease;
-  box-shadow: 0 2px 8px var(--color-primary-glow);
-}
-
-.btn-primary:hover {
-  transform: translateY(-1px);
-  box-shadow: 0 4px 16px var(--color-primary-glow), var(--shadow-glow-primary);
-}
-
-.btn-primary:active {
-  transform: translateY(0);
-}
-
-.btn-secondary {
-  background: var(--color-surface-elevated);
-  color: var(--color-text-primary);
-  font-weight: 500;
-  padding: 0.5rem 1rem;
-  border-radius: 8px;
-  border: 1px solid var(--color-border);
-  cursor: pointer;
-  transition: all 0.2s ease;
-}
-
-.btn-secondary:hover {
-  background: var(--color-surface-highlight);
-  border-color: var(--color-text-muted);
-}
-
-.btn-ghost {
-  background: transparent;
-  color: var(--color-text-secondary);
-  font-weight: 500;
-  padding: 0.5rem 1rem;
-  border-radius: 8px;
-  border: none;
-  cursor: pointer;
-  transition: all 0.2s ease;
-}
-
-.btn-ghost:hover {
-  background: var(--color-surface-highlight);
-  color: var(--color-text-primary);
-}
-
-.btn-danger {
-  background: linear-gradient(135deg, var(--color-status-error) 0%, #e11d48 100%);
-  color: white;
-  font-weight: 600;
-  padding: 0.5rem 1rem;
-  border-radius: 8px;
-  border: none;
-  cursor: pointer;
-  transition: all 0.2s ease;
-  box-shadow: 0 2px 8px var(--color-status-error-glow);
-}
-
-.btn-danger:hover {
-  transform: translateY(-1px);
-  box-shadow: 0 4px 16px var(--color-status-error-glow);
 }
 
 /* ============================================
@@ -984,20 +831,6 @@ body::before {
 
 .shadow-glow-error {
   box-shadow: 0 0 12px var(--color-status-error-glow);
-}
-
-/* Detached window indicator pulse */
-@keyframes detached-pulse {
-  0%, 100% {
-    opacity: 0.7;
-  }
-  50% {
-    opacity: 1;
-  }
-}
-
-.detached-indicator {
-  animation: detached-pulse 2s ease-in-out infinite;
 }
 
 /* Text zoom scaling classes */

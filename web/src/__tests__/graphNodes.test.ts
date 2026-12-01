@@ -4,10 +4,9 @@ import {
   createGatewayNode,
   createMCPServerNodes,
   createResourceNodes,
-  createSkillGroupNodes,
 } from '../lib/graph/nodes';
 import { createToolFanout } from '../lib/graph/toolFanout';
-import type { AgentSkill, ClientStatus, MCPServerStatus, ResourceStatus } from '../types';
+import type { ClientStatus, MCPServerStatus, ResourceStatus } from '../types';
 import type { Node } from '@xyflow/react';
 
 function server(overrides: Partial<MCPServerStatus> = {}): MCPServerStatus {
@@ -49,15 +48,6 @@ describe('graph node accessible names', () => {
 
     const gateway = createGatewayNode({ name: 'gw', version: '0.0.0' }, [], []);
     expect(gateway.ariaLabel).toBe('gw, gateway, active');
-  });
-
-  it('announces skill groups from the producer', () => {
-    const skills: AgentSkill[] = [
-      { name: 'branch', description: 'branch', state: 'active', fileCount: 1, dir: 'git/branch' },
-      { name: 'fork', description: 'fork', state: 'active', fileCount: 1, dir: 'git/fork' },
-    ];
-    const group = createSkillGroupNodes(skills)[0];
-    expect(group.ariaLabel).toBe('git, skill group, 2 of 2 active');
   });
 
   it('marks tool and overflow nodes as not focusable and names them', () => {

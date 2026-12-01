@@ -1903,22 +1903,6 @@ export async function fetchStackExport(): Promise<{ content: string; format: str
   return response.json();
 }
 
-/**
- * Get available stack recipes
- * GET /api/stack/recipes
- */
-export interface StackRecipe {
-  id: string;
-  name: string;
-  description: string;
-  category: string;
-  spec: string;
-}
-
-export async function fetchStackRecipes(): Promise<StackRecipe[]> {
-  return fetchJSON<StackRecipe[]>('/api/stack/recipes');
-}
-
 // === Limits API ===
 
 /** One rate limit's configuration snapshot. Mirrors pkg/limits RateStatus. */

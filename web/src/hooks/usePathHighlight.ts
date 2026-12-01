@@ -38,8 +38,8 @@ function emptyHighlight(): HighlightState {
  * Performs a breadth-first walk following only outgoing highlightable edges
  * (source -> target). Edge metadata's `isHighlightable` flag gates traversal,
  * so a client reaches the gateway and the servers behind it, but not the
- * resources or skill groups the gateway also manages (those edges are not
- * highlightable). When per-client scoping lands, the scoped-out gateway ->
+ * resources the gateway also manages (those edges are not highlightable).
+ * When per-client scoping lands, the scoped-out gateway ->
  * server edges drop out of this walk and the highlight narrows automatically.
  *
  * @param startId - Node to start the walk from

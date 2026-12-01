@@ -361,6 +361,39 @@ describe('Stack inspector status and evidence', () => {
     expect(fetchSecurityReport).not.toHaveBeenCalled();
   });
 
+  it('names MCP servers in the Access Scope pill', () => {
+    const servers = [
+      { name: 'github', transport: 'http', initialized: true, toolCount: 1, tools: ['search'] },
+      { name: 'gitlab', transport: 'http', initialized: true, toolCount: 1, tools: ['list'] },
+    ] as MCPServerStatus[];
+    useStackStore.setState({
+      clients: [{
+        name: 'Cursor',
+        slug: 'cursor',
+        detected: true,
+        linked: true,
+        transport: 'http',
+      }],
+    });
+    show('client-cursor', [clientNode], servers);
+    expect(screen.getByText('Unscoped · all MCP servers')).toBeInTheDocument();
+
+    act(() => {
+      useStackStore.setState({
+        clients: [{
+          name: 'Cursor',
+          slug: 'cursor',
+          detected: true,
+          linked: true,
+          transport: 'http',
+          effectiveScope: { configured: true, unscoped: false, servers: ['github'], tools: [] },
+        }],
+      });
+    });
+    expect(screen.getByText('1 of 2 MCP servers')).toBeInTheDocument();
+    expect(screen.queryByText('Unscoped · all MCP servers')).not.toBeInTheDocument();
+  });
+
   it('gives a client a copyable config path and no evidence sections', async () => {
     const writeText = vi.fn().mockResolvedValue(undefined);
     Object.assign(navigator, { clipboard: { writeText } });

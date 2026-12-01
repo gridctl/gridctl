@@ -15,9 +15,6 @@ vi.mock('../lib/api', () => ({
   fetchStackPlan: vi.fn().mockResolvedValue({ hasChanges: false, items: [], summary: '' }),
   validateStackSpec: vi.fn().mockResolvedValue({ valid: true, errorCount: 0, warningCount: 0, issues: [] }),
   triggerReload: vi.fn().mockResolvedValue({ success: true, message: 'ok' }),
-  fetchStackRecipes: vi.fn().mockResolvedValue([
-    { id: 'test', name: 'Test Recipe', description: 'A test recipe', category: 'test', spec: 'name: test' },
-  ]),
 }));
 
 import { SpecModeOverlay } from '../components/spec/SpecModeOverlay';

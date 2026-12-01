@@ -8,7 +8,7 @@
  */
 
 import type { Edge } from '@xyflow/react';
-import type { MCPServerStatus, ResourceStatus, ClientStatus, AgentSkill } from '../../types';
+import type { MCPServerStatus, ResourceStatus, ClientStatus } from '../../types';
 import type { ThemeColors } from '../../themes/readThemeColors';
 import type { EdgeMetadata } from './types';
 import { COLORS } from '../constants';
@@ -54,7 +54,6 @@ export function applyEdgeThemeColors<T extends Edge>(edges: T[], colors: ThemeCo
     const color =
       relation === 'gateway-to-server' ? colors.external
       : relation === 'gateway-to-resource' ? colors.secondary
-      : relation === 'gateway-to-skill-group' ? colors.tertiary
       : colors.edgeDefault;
     if (markerEnd.color === color) return edge;
     return { ...edge, markerEnd: { ...markerEnd, color } };
@@ -123,32 +122,12 @@ export function createClientToGatewayEdges(
 }
 
 /**
- * Create edges from gateway to skill group nodes (one per top-level directory)
- */
-export function createGatewayToSkillGroupEdges(skills: AgentSkill[]): EnhancedEdge[] {
-  const active = skills.filter((s) => s.state === 'active');
-  const groupNames = new Set(active.map((s) => (s.dir ? s.dir.split('/')[0] : s.name)));
-
-  return Array.from(groupNames).map((groupName) => ({
-    id: `edge-gateway-skill-group-${groupName}`,
-    source: GATEWAY_NODE_ID,
-    target: `skill-group-${groupName}`,
-    markerEnd: arrowMarker(COLORS.tertiary),
-    data: {
-      relationType: 'gateway-to-skill-group' as const,
-      isHighlightable: false,
-    },
-  }));
-}
-
-/**
  * Create all edges for the butterfly layout
  *
  * Combines all edge types:
  * - Client -> Gateway (linked LLM clients)
  * - Gateway -> MCP Servers
  * - Gateway -> Resources
- * - Gateway -> Skills
  */
 export function createAllEdges(
   mcpServers: MCPServerStatus[],

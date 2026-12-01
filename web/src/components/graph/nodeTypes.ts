@@ -2,8 +2,6 @@ import type { NodeTypes } from '@xyflow/react';
 import CustomNode from './CustomNode';
 import GatewayNode from './GatewayNode';
 import ClientNode from './ClientNode';
-import SkillNode from './SkillNode';
-import SkillGroupNode from './SkillGroupNode';
 import ToolNode from './ToolNode';
 import ToolOverflowNode from './ToolOverflowNode';
 
@@ -14,8 +12,6 @@ export const nodeTypes: NodeTypes = {
   resource: CustomNode,
   gateway: GatewayNode,
   client: ClientNode,
-  skill: SkillNode,
-  skillGroup: SkillGroupNode,
   tool: ToolNode,
   toolOverflow: ToolOverflowNode,
 };

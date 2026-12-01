@@ -932,27 +932,6 @@ export interface RegistryStatus {
   activeSkills: number;
 }
 
-// Skill canvas node data
-export type SkillTestStatus = 'passed' | 'failing' | 'untested';
-
-export interface SkillNodeData extends NodeDataBase {
-  type: 'skill';
-  name: string;
-  description: string;
-  state: ItemState;
-  testStatus: SkillTestStatus;
-  criteriaCount: number;
-}
-
-export interface SkillGroupNodeData extends NodeDataBase {
-  type: 'skill-group';
-  groupName: string;
-  totalSkills: number;
-  activeSkills: number;
-  failingSkills: number;
-  untestedSkills: number;
-}
-
 // Tool fan-out node data — one node per visible tool of an expanded server.
 export interface ToolNodeData extends NodeDataBase {
   type: 'tool';
@@ -972,7 +951,7 @@ export interface ToolOverflowNodeData extends NodeDataBase {
   hiddenTools: string[]; // The unprefixed names of the capped-out tools
 }
 
-export type NodeData = GatewayNodeData | MCPServerNodeData | ResourceNodeData | ClientNodeData | SkillNodeData | SkillGroupNodeData | ToolNodeData | ToolOverflowNodeData;
+export type NodeData = GatewayNodeData | MCPServerNodeData | ResourceNodeData | ClientNodeData | ToolNodeData | ToolOverflowNodeData;
 
 // Connection status for real-time updates
 export type ConnectionStatus = 'connected' | 'connecting' | 'disconnected' | 'error';

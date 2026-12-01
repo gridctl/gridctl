@@ -48,7 +48,7 @@ function TierBadge({ entry }: { entry: CatalogEntry }) {
 /**
  * Catalog picker — searches the server catalog (embedded curated set plus
  * the MCP Registry) and hands the chosen entry to the wizard, which
- * pre-fills the mcp-server form from it. Shell cloned from RecipePicker.
+ * pre-fills the mcp-server form from it.
  */
 export function CatalogPicker({ onSelect }: CatalogPickerProps) {
   const [query, setQuery] = useState('');

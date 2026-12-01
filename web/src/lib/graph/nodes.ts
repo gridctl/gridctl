@@ -5,7 +5,7 @@
  */
 
 import type { Node } from '@xyflow/react';
-import type { MCPServerStatus, ResourceStatus, ClientStatus, NodeStatus, RegistryStatus, AgentSkill } from '../../types';
+import type { MCPServerStatus, ResourceStatus, ClientStatus, NodeStatus, RegistryStatus } from '../../types';
 import type { ServerPins } from '../api';
 import { NODE_TYPES } from '../constants';
 import { GATEWAY_NODE_ID } from './edges';
@@ -229,44 +229,6 @@ export function createClientNodes(clients: ClientStatus[]): Node[] {
       },
       draggable: true,
     }));
-}
-
-/**
- * Create skill group nodes — one per top-level directory for active skills
- */
-export function createSkillGroupNodes(skills: AgentSkill[]): Node[] {
-  const active = skills.filter((s) => s.state === 'active');
-
-  const groups = new Map<string, AgentSkill[]>();
-  for (const skill of active) {
-    const topDir = skill.dir ? skill.dir.split('/')[0] : skill.name;
-    const existing = groups.get(topDir) ?? [];
-    existing.push(skill);
-    groups.set(topDir, existing);
-  }
-
-  const nodes: Node[] = [];
-  for (const [groupName, groupSkills] of groups) {
-    const criteriaCount = groupSkills.reduce((n, s) => n + (s.acceptanceCriteria?.length ?? 0), 0);
-    const activeSkills = groupSkills.length;
-    const totalSkills = groupSkills.length;
-    nodes.push({
-      id: `skill-group-${groupName}`,
-      type: NODE_TYPES.SKILL_GROUP,
-      position: { x: 0, y: 0 }, // Will be calculated by layout engine
-      ariaLabel: `${groupName}, skill group, ${activeSkills} of ${totalSkills} active`,
-      data: {
-        type: 'skill-group',
-        groupName,
-        totalSkills,
-        activeSkills,
-        failingSkills: 0,
-        untestedSkills: criteriaCount > 0 ? groupSkills.length : 0,
-      },
-      draggable: true,
-    });
-  }
-  return nodes;
 }
 
 /**

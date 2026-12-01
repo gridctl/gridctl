@@ -44,7 +44,7 @@ describe('buildStackRows', () => {
       node('client-claude', { type: 'client', name: 'Claude', transport: 'http', status: 'running' }),
       node('tool-mcp-github-a', { type: 'tool', name: 'a', serverNodeId: 'mcp-github' }),
       node('tool-overflow-mcp-github', { type: 'tool-overflow', serverNodeId: 'mcp-github' }),
-      node('skill-group-x', { type: 'skill-group', groupName: 'x' }),
+      node('note-x', { type: 'note', name: 'x' }),
     ]);
     expect(rows).toEqual([
       { id: 'mcp-github', kind: 'mcp-server', name: 'github', state: 'running', transport: 'stdio', toolCount: 4, replicas: null, pin: 'pinned' },

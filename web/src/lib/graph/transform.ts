@@ -6,7 +6,7 @@
  */
 
 import type { Node, Edge } from '@xyflow/react';
-import type { MCPServerStatus, ResourceStatus, ClientStatus, RegistryStatus, AgentSkill } from '../../types';
+import type { MCPServerStatus, ResourceStatus, ClientStatus, RegistryStatus } from '../../types';
 import type { LayoutEngine, LayoutOptions } from './types';
 import { createAllNodes } from './nodes';
 import type { ServerPinState } from './nodes';
@@ -25,7 +25,6 @@ export interface TransformInput {
   registryStatus?: RegistryStatus | null;
   codeMode?: string | null;
   toolDiscovery?: string | null;
-  skills?: AgentSkill[];
   /** Pin entries by server name; annotated onto server nodes before layout */
   pins?: Record<string, ServerPinState> | null;
 }

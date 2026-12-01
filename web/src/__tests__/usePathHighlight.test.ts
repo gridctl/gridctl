@@ -14,7 +14,7 @@ import {
  *             ├─> gateway ─> mcp-x   (highlightable)
  *   client-b ─┘           ─> mcp-y   (highlightable)
  *                         ─> resource-r   (not highlightable)
- *                         ─> skill-group-s (not highlightable)
+ *                         ─> resource-s   (not highlightable)
  */
 function makeGraph(): { nodes: Node[]; edges: Edge[] } {
   const nodes: Node[] = [
@@ -24,7 +24,7 @@ function makeGraph(): { nodes: Node[]; edges: Edge[] } {
     { id: 'mcp-x', position: { x: 0, y: 0 }, data: { type: 'mcp-server' } },
     { id: 'mcp-y', position: { x: 0, y: 0 }, data: { type: 'mcp-server' } },
     { id: 'resource-r', position: { x: 0, y: 0 }, data: { type: 'resource' } },
-    { id: 'skill-group-s', position: { x: 0, y: 0 }, data: { type: 'skill-group' } },
+    { id: 'resource-s', position: { x: 0, y: 0 }, data: { type: 'resource' } },
   ];
 
   const edges: Edge[] = [
@@ -59,10 +59,10 @@ function makeGraph(): { nodes: Node[]; edges: Edge[] } {
       data: { relationType: 'gateway-to-resource', isHighlightable: false },
     },
     {
-      id: 'edge-gateway-skill-group-s',
+      id: 'edge-gateway-resource-s',
       source: 'gateway',
-      target: 'skill-group-s',
-      data: { relationType: 'gateway-to-skill-group', isHighlightable: false },
+      target: 'resource-s',
+      data: { relationType: 'gateway-to-resource', isHighlightable: false },
     },
   ];
 
@@ -97,14 +97,14 @@ describe('computeHighlightState', () => {
     ]);
   });
 
-  it('does not highlight non-highlightable neighbors (resources, skill groups)', () => {
+  it('does not highlight non-highlightable neighbors (resources)', () => {
     const { nodes, edges } = makeGraph();
     const state = computeHighlightState(nodes, edges, 'client-a');
 
     expect(state.highlightedNodeIds.has('resource-r')).toBe(false);
-    expect(state.highlightedNodeIds.has('skill-group-s')).toBe(false);
+    expect(state.highlightedNodeIds.has('resource-s')).toBe(false);
     expect(state.highlightedEdgeIds.has('edge-gateway-resource-r')).toBe(false);
-    expect(state.highlightedEdgeIds.has('edge-gateway-skill-group-s')).toBe(false);
+    expect(state.highlightedEdgeIds.has('edge-gateway-resource-s')).toBe(false);
   });
 
   it('does not highlight a sibling client sharing the gateway', () => {
