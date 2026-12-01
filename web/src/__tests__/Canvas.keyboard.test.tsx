@@ -3,6 +3,8 @@ import { render, fireEvent, act } from '@testing-library/react';
 import '@testing-library/jest-dom';
 import type { KeyboardEvent, ReactNode } from 'react';
 import { Canvas } from '../components/graph/Canvas';
+import { removePref, writePref } from '../lib/preferences';
+import { UI_SCALE } from '../lib/uiScale';
 import { useStackStore } from '../stores/useStackStore';
 import { useUIStore } from '../stores/useUIStore';
 import { useAccessLensStore } from '../stores/useAccessLensStore';
@@ -123,6 +125,15 @@ describe('Canvas keyboard activation', () => {
   afterEach(() => {
     useAccessLensStore.setState({ enabled: false, clientSlug: null, draft: [] });
     useInspectorToolsGuardStore.setState({ dirtyServer: null, pendingLeave: null });
+  });
+
+  it('relays an interface scale change into resetLayout', () => {
+    render(<Canvas />);
+    const before = useStackStore.getState().layoutEpoch;
+    act(() => writePref(UI_SCALE.name, '150'));
+    expect(useStackStore.getState().layoutEpoch).toBe(before + 1);
+    act(() => removePref(UI_SCALE.name));
+    document.documentElement.style.fontSize = '';
   });
 
   it('holds node and pane clicks behind a dirty inspector tool draft', () => {

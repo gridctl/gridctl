@@ -16,6 +16,7 @@
 import type { Node, Edge } from '@xyflow/react';
 import type { ToolNodeData, ToolOverflowNodeData } from '../../types';
 import { LAYOUT, NODE_TYPES } from '../constants';
+import { uiScaleFactor } from '../uiScale';
 import { getNodeDimensions } from './utils';
 
 /** Maximum number of tool nodes mounted per expanded server. */
@@ -97,7 +98,8 @@ export function fanoutBandHeight(tools: string[]): number {
   const { visible, overflow } = computeToolFanout(tools);
   const count = visible.length + (overflow.length > 0 ? 1 : 0);
   if (count === 0) return 0;
-  return count * LAYOUT.TOOL_HEIGHT + (count - 1) * LAYOUT.TOOL_GAP;
+  const factor = uiScaleFactor();
+  return count * LAYOUT.TOOL_HEIGHT * factor + (count - 1) * LAYOUT.TOOL_GAP * factor;
 }
 
 /**
@@ -111,6 +113,7 @@ export function createToolFanout(
   options: FanoutOptions = {}
 ): { nodes: Node[]; edges: Edge[] } {
   const { compact = false, draggedPositions, columnX, startY } = options;
+  const factor = uiScaleFactor();
   const data = serverNode.data as { name?: string; tools?: string[] };
   const tools = data.tools ?? [];
   if (tools.length === 0) {
@@ -126,11 +129,11 @@ export function createToolFanout(
     compact
   );
   const colX =
-    columnX ?? serverNode.position.x + serverWidth + LAYOUT.TOOL_OFFSET_X;
+    columnX ?? serverNode.position.x + serverWidth + LAYOUT.TOOL_OFFSET_X * factor;
   const bandHeight = fanoutBandHeight(tools);
   const top = startY ?? serverNode.position.y + serverHeight / 2 - bandHeight / 2;
   const rowY = (index: number) =>
-    top + index * (LAYOUT.TOOL_HEIGHT + LAYOUT.TOOL_GAP);
+    top + index * (LAYOUT.TOOL_HEIGHT + LAYOUT.TOOL_GAP) * factor;
 
   const nodes: Node[] = [];
   const edges: Edge[] = [];
@@ -219,6 +222,7 @@ export function appendToolFanout(
   }
 
   const { compact = false, draggedPositions } = options;
+  const factor = uiScaleFactor();
 
   // Expanded servers that actually have tools, ordered by column then row so
   // their bands tile in the grid's visual order.
@@ -252,7 +256,7 @@ export function appendToolFanout(
       ...anchors.map(
         (s) => s.position.x + getNodeDimensions(s, compact).width
       )
-    ) + LAYOUT.TOOL_OFFSET_X;
+    ) + LAYOUT.TOOL_OFFSET_X * factor;
 
   // Total height of all bands plus the gaps between them, centered on the
   // vertical midpoint of the expanded servers.
@@ -261,7 +265,7 @@ export function appendToolFanout(
   );
   const totalHeight =
     bandHeights.reduce((sum, h) => sum + h, 0) +
-    (servers.length - 1) * LAYOUT.TOOL_BAND_GAP;
+    (servers.length - 1) * LAYOUT.TOOL_BAND_GAP * factor;
   const centerY =
     servers.reduce(
       (sum, s) => sum + s.position.y + getNodeDimensions(s, compact).height / 2,
@@ -276,7 +280,7 @@ export function appendToolFanout(
     const fanout = createToolFanout(server, { ...options, columnX, startY: cursorY });
     extraNodes.push(...fanout.nodes);
     extraEdges.push(...fanout.edges);
-    cursorY += bandHeights[i] + LAYOUT.TOOL_BAND_GAP;
+    cursorY += bandHeights[i] + LAYOUT.TOOL_BAND_GAP * factor;
   });
 
   return {

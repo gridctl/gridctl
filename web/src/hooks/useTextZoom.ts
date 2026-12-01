@@ -1,5 +1,7 @@
 import { useCallback, useEffect, useRef, type RefObject } from 'react';
 import { usePref, writePref } from '../lib/preferences';
+import { parseTextZoomSize } from '../lib/textZoomDefaults';
+import { zoomSizeToRem } from '../lib/zoomSize';
 
 interface TextZoomOptions {
   /** Preference name. The hook prefixes it; do not pass a raw storage key. */
@@ -27,14 +29,6 @@ interface TextZoomResult {
   };
 }
 
-function parseSize(stored: string | null, defaultSize: number, min: number, max: number): number {
-  if (stored) {
-    const parsed = Number(stored);
-    if (!isNaN(parsed) && parsed >= min && parsed <= max) return parsed;
-  }
-  return defaultSize;
-}
-
 export function useTextZoom(options: TextZoomOptions): TextZoomResult {
   const {
     storageKey,
@@ -47,7 +41,7 @@ export function useTextZoom(options: TextZoomOptions): TextZoomResult {
 
   const internalRef = useRef<HTMLDivElement>(null);
   const stored = usePref(storageKey);
-  const fontSize = parseSize(stored, defaultSize, minSize, maxSize);
+  const fontSize = parseTextZoomSize(stored, { defaultSize, minSize, maxSize });
 
   const clamp = useCallback(
     (size: number) => Math.min(maxSize, Math.max(minSize, size)),
@@ -96,7 +90,7 @@ export function useTextZoom(options: TextZoomOptions): TextZoomResult {
     isDefault: fontSize === defaultSize,
     containerProps: {
       ref: internalRef,
-      style: { '--text-zoom-size': `${fontSize}px` } as React.CSSProperties,
+      style: { '--text-zoom-size': zoomSizeToRem(fontSize) } as React.CSSProperties,
     },
   };
 }

@@ -3,6 +3,7 @@ import { Handle, Position } from '@xyflow/react';
 import { Check, MoreHorizontal, Wrench } from 'lucide-react';
 import { cn } from '../../lib/cn';
 import { LAYOUT } from '../../lib/constants';
+import { pxToRem } from '../../lib/zoomSize';
 import { overflowGridShape } from '../../lib/graph/toolFanout';
 import { useDismiss } from '../../hooks/useDismiss';
 import { useAccessLensTool } from '../../hooks/useAccessLensTool';
@@ -56,7 +57,7 @@ const ToolOverflowNode = memo(({ data }: ToolOverflowNodeProps) => {
   const { rows, cols } = overflowGridShape(data.hiddenTools.length);
 
   return (
-    <div ref={wrapperRef} className="relative nodrag" style={{ width: LAYOUT.TOOL_WIDTH }}>
+    <div ref={wrapperRef} className="relative nodrag" style={{ width: pxToRem(LAYOUT.TOOL_WIDTH) }}>
       <button
         type="button"
         onClick={toggle}
@@ -70,7 +71,7 @@ const ToolOverflowNode = memo(({ data }: ToolOverflowNodeProps) => {
           'text-left',
           'transition-colors duration-200 hover:border-text-secondary/70'
         )}
-        style={{ height: LAYOUT.TOOL_HEIGHT }}
+        style={{ height: pxToRem(LAYOUT.TOOL_HEIGHT) }}
       >
         <MoreHorizontal size={12} className="text-text-secondary flex-shrink-0" />
         <span className="font-mono text-2xs text-text-secondary tracking-tight">
@@ -89,7 +90,7 @@ const ToolOverflowNode = memo(({ data }: ToolOverflowNodeProps) => {
             // the list instead of zooming the canvas.
             'max-h-80 node-scroll nowheel scrollbar-dark animate-fade-in-scale'
           )}
-          style={{ width: cols * LAYOUT.TOOL_WIDTH }}
+          style={{ width: pxToRem(cols * LAYOUT.TOOL_WIDTH) }}
         >
           <div className="px-1.5 py-1 text-3xs uppercase tracking-widest text-text-muted">
             {data.serverName} · {data.overflowCount} more
@@ -168,7 +169,7 @@ const ToolOverflowNode = memo(({ data }: ToolOverflowNodeProps) => {
           // right edge, so the card never covers the list being browsed. Near
           // the canvas's right edge the popover pans the viewport to bring
           // itself into view.
-          positionStyle={{ left: cols * LAYOUT.TOOL_WIDTH + 8, top: '100%', marginTop: 6 }}
+          positionStyle={{ left: pxToRem(cols * LAYOUT.TOOL_WIDTH + 8), top: '100%', marginTop: 6 }}
           onClose={() => setSelectedTool(null)}
         />
       )}

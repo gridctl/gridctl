@@ -811,12 +811,12 @@ body::before {
 /* Log text uses a CSS custom property for font sizing.
    Set --log-font-size on the log container to control all log text. */
 .log-text {
-  font-size: var(--log-font-size, 11px);
+  font-size: var(--log-font-size, 0.6875rem);
   line-height: 1.5;
 }
 
 .log-text-detail {
-  font-size: calc(var(--log-font-size, 11px) - 1px);
+  font-size: calc(var(--log-font-size, 0.6875rem) - 0.0625rem);
   line-height: 1.4;
 }
 
@@ -835,7 +835,7 @@ body::before {
 
 /* Text zoom scaling classes */
 .text-zoom {
-  font-size: var(--text-zoom-size, 12px);
+  font-size: var(--text-zoom-size, 0.75rem);
   line-height: 1.5;
 }
 
@@ -847,9 +847,10 @@ body::before {
 .skill-md {
   color: var(--color-text-secondary);
   /* Scales with the reading-pane text-size control (useTextZoom sets
-     --text-zoom-size on the wrapping container). Children below use em so the
-     whole hierarchy scales from this single base; 13px stays the default. */
-  font-size: var(--text-zoom-size, 13px);
+     --text-zoom-size on the wrapping container, in rem). Children below use
+     em so the whole hierarchy scales from this single base; 0.8125rem (13 px
+     at a 16 px root) stays the default. */
+  font-size: var(--text-zoom-size, 0.8125rem);
   line-height: 1.6;
   word-break: break-word;
 }
@@ -1039,7 +1040,7 @@ body::before {
   align-items: center;
   gap: 0.4em;
   font-weight: 600;
-  font-size: 12px;
+  font-size: 0.923em;
   text-transform: uppercase;
   letter-spacing: 0.04em;
   margin-bottom: 0.3em;

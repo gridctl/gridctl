@@ -63,6 +63,7 @@ export interface CompactModeSlice {
   compactMode: CompactModeMap;
   setCompactMode: (workspace: Workspace, value: boolean) => void;
   toggleCompactMode: (workspace: Workspace) => void;
+  resetCompactMode: () => void;
 }
 
 export const createCompactModeSlice: StateCreator<
@@ -78,6 +79,7 @@ export const createCompactModeSlice: StateCreator<
     set((s) => ({
       compactMode: { ...s.compactMode, [workspace]: !s.compactMode[workspace] },
     })),
+  resetCompactMode: () => set({ compactMode: { ...COMPACT_MODE_DEFAULTS } }),
 });
 
 // Persisted shape may drift from the canonical workspace keys across versions

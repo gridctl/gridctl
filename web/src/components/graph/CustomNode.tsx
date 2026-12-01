@@ -20,6 +20,7 @@ import { useStackStore } from '../../stores/useStackStore';
 import { useAccessLensStore } from '../../stores/useAccessLensStore';
 import { useTokenHeat } from '../../hooks/useTokenHeat';
 import { LAYOUT } from '../../lib/constants';
+import { pxToRem } from '../../lib/zoomSize';
 import { TelemetryNodeDot } from '../telemetry/TelemetryNodeDot';
 import type { MCPServerNodeData, ResourceNodeData } from '../../types';
 
@@ -133,7 +134,7 @@ const CustomNode = memo(({ data, selected }: CustomNodeProps) => {
           'border-dashed border-border/50 saturate-[0.35]'
       )}
       style={{
-        height: isCompact ? LAYOUT.NODE_HEIGHT_COMPACT : undefined,
+        height: isCompact ? pxToRem(LAYOUT.NODE_HEIGHT_COMPACT) : undefined,
         ...(heatIntensity > 0 && !selected ? {
           borderColor: `color-mix(in srgb, var(--color-primary) ${Math.round((0.2 + heatIntensity * 0.5) * 100)}%, transparent)`,
           boxShadow: `0 0 ${8 + heatIntensity * 16}px color-mix(in srgb, var(--color-primary) ${Math.round(heatIntensity * 30)}%, transparent)`,

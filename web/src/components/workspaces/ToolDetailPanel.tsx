@@ -17,6 +17,7 @@ import type { PolicyToolStatus, ServerPins } from '../../lib/api';
 import { useTextZoom } from '../../hooks/useTextZoom';
 import { ToolTryIt } from './ToolTryIt';
 import { TOOLS_TEXT_ZOOM } from '../../lib/textZoomDefaults';
+import { zoomSizeToRem } from '../../lib/zoomSize';
 import type { ToolRow } from '../../hooks/useToolsEditor';
 import type { ToolUsageStat } from '../../types';
 
@@ -357,7 +358,7 @@ function DescriptionBlock({ text, fontSize }: { text: string; fontSize: number }
       <p
         id={id}
         className="text-text-secondary leading-relaxed whitespace-pre-wrap break-words"
-        style={{ fontSize }}
+        style={{ fontSize: zoomSizeToRem(fontSize) }}
       >
         {clamped && !expanded ? `${visible}…` : text}
       </p>
@@ -408,7 +409,7 @@ function ParametersTable({
           <table
             aria-label={`${toolName} parameters`}
             className="w-full border-collapse text-left"
-            style={{ fontSize }}
+            style={{ fontSize: zoomSizeToRem(fontSize) }}
           >
             <thead>
               <tr className="border-b border-border/30 text-3xs uppercase tracking-[0.12em] text-text-muted">

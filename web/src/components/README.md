@@ -41,7 +41,7 @@ Creation wizard entry points use "Create new". The header's primary button (its 
 │   └── <ConnectionsWorkspace> /connections
 ├── <StatusBar>        connection · alerts · servers · sessions · tokens
 ├── <CommandPalette>   workspace-scoped via the command registry
-├── <PreferencesDialog> theme, compact mode, and text size
+├── <PreferencesDialog> theme, compact mode, interface size, and pane text size
 ├── <ForgetCredentialDialog> confirms Forget credential
 ├── <ShortcutsPanel>   keyboard shortcuts (`?`)
 └── <ToastContainer>
@@ -152,8 +152,10 @@ dividers drop.
 
 AppShell's single column is `minmax(0, 1fr)`, not `1fr`: a bare `1fr` cannot
 shrink below the widest row's content, so a full status bar would lay the
-whole shell out wider than the window and clip the header actions. The
-status bar is one 32 px row with `min-w-0` and three parts. The connection
+whole shell out wider than the window and clip the header actions. Its grid
+rows are `3.5rem 1fr 2rem`, matching the `h-14` header and `h-8` status bar,
+so both tracks follow the interface size. The status bar is one `h-8` row
+(32 px at the default root) with `min-w-0` and three parts. The connection
 pill does not shrink. The alert badges (spec, pin drift, findings, pending
 authorization, and rate limits) come next; when space runs out their labels
 truncate with an ellipsis while the icon and status dot stay, and each
@@ -296,10 +298,10 @@ workspaces. Reach for them before duplicating UI:
 | `Input`, `Select`, `Textarea` | `components/ui/` | Text controls. They own placeholder color and focus (the global outline; no local ring, border, or background). The field variant also owns size (`xs`, `sm`, `md`), border, and the error border when invalid. `field` from `Field` wires the id, `aria-invalid`, and `aria-describedby`. `variant="bare"` is the full-bleed editor: no size, padding, radius, or border, and the outline is inset so a padded parent does not clip it. An invalid bare control sets `aria-invalid` and has no error border |
 | `Button` | `components/ui/` | Default `type="button"`. Sizes are `xs`, `sm`, `md`, and `lg`. Variants include `soft-primary`. `flat` is for dialog footers (no gradient, shadow, or lift). Focus comes from the global `:focus-visible` rule |
 | `IconButton` | `components/ui/` | Requires `tooltip` or `ariaLabel`, and renders `type="button"`. `title` alone is not an accessible name. Sizes are fixed squares, border included: `xs` is 24 px, `sm` is 32 px, `md` is 36 px (the default), and `lg` is 44 px. `spinning` rotates the icon and sets `aria-busy`. It does not spin the button. `hasPopup` and `expanded` render `aria-haspopup` and `aria-expanded`, and are absent when omitted |
-| `Switch` | `components/ui/` | The only `role="switch"` control. `BoolToggle` and the Connections link toggle render it. `label` is the accessible name. Optional `describedBy` sets `aria-describedby`. Optional `disabledReason` keeps a disabled switch focusable and explains why |
+| `Switch` | `components/ui/` | The only `role="switch"` control. Off uses a muted knob on a neutral track; on uses a primary knob. `BoolToggle` and the Connections link toggle render it. `label` is the accessible name. Optional `describedBy` sets `aria-describedby`. Optional `disabledReason` keeps a disabled switch focusable and explains why |
 | `Badge` | `components/ui/` | Status badges keep the dot. `tone` (`neutral`, `primary`, `success`, `warning`) is a dot-free pill. Connections client badges use `tone` |
 | `PopoutButton` | `components/ui/` | Opens a detached window. `detached` switches the icon and reads "Detached. Click to focus". Call sites leave it enabled and focus that window |
-| `PreferencesDialog` | `components/shell/` | Header and palette. Theme, compact mode for the seven workspaces that read it, and text size |
+| `PreferencesDialog` | `components/shell/` | Header and palette. Theme, compact mode for the seven workspaces that read it, interface size, pane text size, and Reset all |
 | `ShortcutsPanel` | `components/shell/` | Opens on `?`, from the palette, and from Preferences. One static binding table, grouped by scope |
 
 Every detached page (`pages/Detached*Page.tsx`) renders outside `AppShell`, so `DetachedWindowFrame` mounts its `ToastContainer`. No page mounts one itself. Do not add one to a page, `AuthBoundary`, or `routes.tsx`: a second container in the same document shows every toast twice.
@@ -381,7 +383,8 @@ workspace-specific props.
 - Use the type scale for UI text: `text-3xs` (10 px at the default
   root), `text-2xs` (11 px), `text-xs` (12 px), and `text-sm` (14 px).
   Bracketed pixel sizes are not used in new code. `.log-text`,
-  `.text-zoom`, and `.skill-md` keep their user-adjustable pixel sizes.
+  `.text-zoom`, and `.skill-md` take user-adjustable sizes in rem, and
+  pixel font sizes are not used, so all text follows the interface size.
 - Text inputs, selects, and textareas outside `components/ui` render
   `Input`, `Select`, and `Textarea`. Lint warns on a raw one and errors
   in migrated directories (`components/context` today). Checkbox, radio,
@@ -479,8 +482,12 @@ workspace-specific props.
   `text-primary` at full opacity, and `hover:text-primary-light` for hover
   feedback on a `text-primary` link. The one exemption is a decorative icon
   with `aria-hidden` on the same element; lint enforces this.
-- Don't size UI text with a bracketed pixel class. Use `text-3xs`,
-  `text-2xs`, `text-xs`, or `text-sm`.
+- Don't size UI text with a bracketed pixel class or a pixel font size.
+  Use `text-3xs`, `text-2xs`, `text-xs`, or `text-sm`. Adjustable pane
+  sizes are rem, so they follow the interface size.
+- Don't size Stack canvas cards or tool pills in pixels. Fixed sizes are
+  rem, and layout distances are multiplied by the interface scale, so a
+  150% layout is the 100% layout scaled uniformly.
 - Don't pass a raw error to `showToast`, and don't use `String(err)`.
   `messageOf` and `asError` cover a string or an `Error`.
 

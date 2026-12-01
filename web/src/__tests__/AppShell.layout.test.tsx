@@ -21,5 +21,6 @@ describe('AppShell layout', () => {
     );
     const root = container.firstElementChild as HTMLElement;
     expect(root.style.gridTemplateColumns).toBe('minmax(0, 1fr)');
+    expect(root.style.gridTemplateRows).toBe('3.5rem 1fr 2rem');
   });
 });

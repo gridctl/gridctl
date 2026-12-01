@@ -20,6 +20,7 @@ import type {
 } from './types';
 import { ButterflyZone } from './types';
 import { LAYOUT } from '../constants';
+import { uiScaleFactor } from '../uiScale';
 import { getNodeDimensions } from './utils';
 
 /**
@@ -195,7 +196,10 @@ export class ButterflyLayoutEngine implements LayoutEngine {
       },
       this.zoneConfigs,
     );
+    // Column count is dimensionless, so chooseServerColumns stays unscaled.
+    // Scaling its inputs without the reference box would change the count.
     // Resources stay one column, right of the last server column.
+    const factor = uiScaleFactor();
     const resourceShift = (columns - 1) * (LAYOUT.NODE_WIDTH + LAYOUT.SERVER_COLUMN_GAP);
 
     // Calculate positioned nodes for each zone
@@ -204,12 +208,13 @@ export class ButterflyLayoutEngine implements LayoutEngine {
     for (const [zone, zoneNodes] of nodesByZone) {
       const config = this.zoneConfigs[zone];
       const positioned = zone === ButterflyZone.SERVERS
-        ? this.layoutServerGrid(zoneNodes, config, columns, preservedPositions, compact)
+        ? this.layoutServerGrid(zoneNodes, config, columns, preservedPositions, compact, factor)
         : this.layoutZone(
             zoneNodes,
             zone === ButterflyZone.RESOURCES ? { ...config, baseX: config.baseX + resourceShift } : config,
             preservedPositions,
             compact,
+            factor,
           );
       positionedNodes.push(...positioned);
     }
@@ -225,11 +230,13 @@ export class ButterflyLayoutEngine implements LayoutEngine {
     nodes: Node[],
     config: ZoneConfig,
     preservedPositions?: Map<string, { x: number; y: number }>,
-    compact = false
+    compact = false,
+    factor = 1,
   ): Node[] {
     if (nodes.length === 0) return [];
 
-    const spacing = zoneSpacing(config, compact);
+    // Compact rounding stays on the unscaled gap; the factor applies after.
+    const spacing = zoneSpacing(config, compact) * factor;
 
     // Calculate total height of all nodes plus spacing
     const totalHeight = nodes.reduce((sum, node, index) => {
@@ -242,14 +249,14 @@ export class ButterflyLayoutEngine implements LayoutEngine {
     const maxWidth = Math.max(...nodes.map((n) => getNodeDimensions(n, compact).width));
 
     // Start Y position to center nodes vertically
-    let currentY = -totalHeight / 2 + this.verticalMargin;
+    let currentY = -totalHeight / 2 + this.verticalMargin * factor;
 
     return nodes.map((node) => {
       const { height } = getNodeDimensions(node, compact);
 
       // A dragged node still reserves its slot so later nodes do not shift up.
       const slot = {
-        x: config.baseX - maxWidth / 2,
+        x: config.baseX * factor - maxWidth / 2,
         y: currentY,
       };
       currentY += height + spacing;
@@ -273,16 +280,17 @@ export class ButterflyLayoutEngine implements LayoutEngine {
     config: ZoneConfig,
     columns: number,
     preservedPositions?: Map<string, { x: number; y: number }>,
-    compact = false
+    compact = false,
+    factor = 1,
   ): Node[] {
     if (nodes.length === 0) return [];
 
-    const spacing = zoneSpacing(config, compact);
+    const spacing = zoneSpacing(config, compact) * factor;
     const rows = Math.ceil(nodes.length / columns);
-    const top = -stackHeight(rows, nominalCardHeight(compact), spacing) / 2 + this.verticalMargin;
+    const top = -stackHeight(rows, nominalCardHeight(compact) * factor, spacing) / 2 + this.verticalMargin * factor;
     const maxWidth = Math.max(...nodes.map((n) => getNodeDimensions(n, compact).width));
-    const left = config.baseX - maxWidth / 2;
-    const pitch = LAYOUT.NODE_WIDTH + LAYOUT.SERVER_COLUMN_GAP;
+    const left = config.baseX * factor - maxWidth / 2;
+    const pitch = (LAYOUT.NODE_WIDTH + LAYOUT.SERVER_COLUMN_GAP) * factor;
 
     let currentY = top;
     return nodes.map((node, index) => {

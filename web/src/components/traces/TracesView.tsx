@@ -12,6 +12,7 @@ import {
   X,
 } from 'lucide-react';
 import { cn } from '../../lib/cn';
+import { zoomSizeToRem } from '../../lib/zoomSize';
 import { isModalDialogOpen, isTextInputTarget } from '../../lib/dom';
 import { SeparatorBody } from '../ui/SeparatorBody';
 import { IconButton } from '../ui/IconButton';
@@ -697,7 +698,7 @@ export function TracesView({ active, servers, onViewLogs, onViewMetrics, onViewR
                 <div
                   ref={containerRef}
                   className="flex-1 overflow-y-auto scrollbar-dark min-h-0"
-                  style={{ '--text-zoom-size': `${fontSize}px` } as React.CSSProperties}
+                  style={{ '--text-zoom-size': zoomSizeToRem(fontSize) } as React.CSSProperties}
                 >
                   {/* Provenance boundary — top-of-list marker when any server
                       has traces persistence enabled with files on disk. */}

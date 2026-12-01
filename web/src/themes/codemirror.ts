@@ -11,7 +11,7 @@ export function buildEditorTheme(resolved: ResolvedTheme): Extension {
   const c = readThemeColors();
   return EditorView.theme(
     {
-      '&': { backgroundColor: 'transparent', fontSize: '12px' },
+      '&': { backgroundColor: 'transparent', fontSize: '0.75rem' },
       '&.cm-focused': { outline: '2px solid var(--color-primary)', outlineOffset: '-2px' },
       '.cm-content': {
         fontFamily:
