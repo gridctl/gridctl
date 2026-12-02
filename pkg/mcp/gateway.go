@@ -188,18 +188,30 @@ func isTerminalRegistrationError(err error) bool {
 	return errors.As(err, &t)
 }
 
+// registrationKind is the kind recorded when registration is attempted.
+// It outlives a failed attempt, including needs-auth, until the server
+// is unregistered. Endpoint is blank when A2A is set, matching a
+// registered status row. The record holds no credentials.
+type registrationKind struct {
+	ExpectedRegistration
+	Endpoint string
+}
+
 // Gateway aggregates multiple MCP servers into a single endpoint.
 type Gateway struct {
 	capabilities *CapabilityStore
 	cardTrust    *CardTrustService
-	// A2A declaration classification survives terminal registration failure.
-	// Guarded by pendingMu; contains no destinations or credentials.
-	a2aDeclarations map[string]bool
-	router          *Router
-	sessions        *SessionManager
-	dockerCli       dockerclient.DockerClient
-	logger          *slog.Logger
-	cancel          context.CancelFunc
+	// registrationKinds retains the kind of a server whose registration
+	// was attempted, until UnregisterMCPServerContext. An auth-state row
+	// with no serverMeta reads it when no newer declaration is
+	// outstanding, and for endpoint and transport when that declaration's
+	// kind flags agree. Guarded by pendingMu. Contains no credentials.
+	registrationKinds map[string]registrationKind
+	router            *Router
+	sessions          *SessionManager
+	dockerCli         dockerclient.DockerClient
+	logger            *slog.Logger
+	cancel            context.CancelFunc
 	// lifeCtx outlives StartCleanup's cancel. The notifier and downstream
 	// refresh timers use it so Close stops them even when those helpers
 	// were never started. The parent is Background because NewGateway has
@@ -231,6 +243,7 @@ type Gateway struct {
 	// servers whose registration failed retryably (they have no serverMeta
 	// and no router entry, so the health monitor cannot see them), awaiting
 	// holds names declared before registration commits or records an outcome,
+	// registrationKinds holds the kind captured at each registration attempt,
 	// regGen is the per-name registration generation that in-flight retries
 	// must match to commit, and cleanupRan flags names whose ready-failure
 	// cleanup removed the backing container (retrying such a config can never
@@ -332,6 +345,7 @@ func NewGateway() *Gateway {
 		autoscalers:          make(map[string]*Autoscaler),
 		registrationFailures: make(map[string]string),
 		authState:            make(map[string]ServerAuthState),
+		registrationKinds:    make(map[string]registrationKind),
 		pending:              make(map[string]*pendingRegistration),
 		awaiting:             make(map[string]ExpectedRegistration),
 		regGen:               make(map[string]uint64),
@@ -1727,16 +1741,43 @@ func (g *Gateway) RegisterMCPReplicaSet(ctx context.Context, name, policy string
 	g.pendingMu.Lock()
 	g.regGen[name]++
 	g.cancelListenLoopLocked(name)
-	if len(cfgs) > 0 && cfgs[0].A2A {
-		if g.a2aDeclarations == nil {
-			g.a2aDeclarations = make(map[string]bool)
+	// Record the kind before the attempt. A failed or needs-auth server
+	// has no serverMeta, and ResolveExpectedRegistration drops the
+	// declaration, so this is what Status reads until unregister.
+	// registerReplicaSet must not rewrite it: a stale retry would
+	// otherwise replace a newer explicit registration's record.
+	if len(cfgs) > 0 {
+		if g.registrationKinds == nil {
+			g.registrationKinds = make(map[string]registrationKind)
 		}
-		g.a2aDeclarations[name] = true
+		g.registrationKinds[name] = registrationKindFromConfig(name, cfgs[0])
 	} else {
-		delete(g.a2aDeclarations, name)
+		delete(g.registrationKinds, name)
 	}
 	g.pendingMu.Unlock()
 	return g.registerReplicaSet(ctx, name, policy, cfgs, 0)
+}
+
+// registrationKindFromConfig copies the kind fields Status uses for a
+// server that has not committed. A2A rows blank the endpoint, matching
+// the registered status path.
+func registrationKindFromConfig(name string, cfg MCPServerConfig) registrationKind {
+	endpoint := cfg.Endpoint
+	if cfg.A2A {
+		endpoint = ""
+	}
+	return registrationKind{
+		ExpectedRegistration: ExpectedRegistration{
+			Name:         name,
+			Transport:    cfg.Transport,
+			External:     cfg.External,
+			LocalProcess: cfg.LocalProcess,
+			SSH:          cfg.SSH,
+			OpenAPI:      cfg.OpenAPI,
+			A2A:          cfg.A2A,
+		},
+		Endpoint: endpoint,
+	}
 }
 
 // registerReplicaSet is the shared registration body. gen == 0 marks an
@@ -2155,7 +2196,7 @@ func (g *Gateway) UnregisterMCPServerContext(ctx context.Context, name string) e
 	}
 	g.regGen[name]++
 	g.cancelListenLoopLocked(name)
-	delete(g.a2aDeclarations, name)
+	delete(g.registrationKinds, name)
 	delete(g.pending, name)
 	delete(g.awaiting, name)
 	delete(g.cleanupRan, name)
@@ -3909,14 +3950,14 @@ func (g *Gateway) Status() []MCPServerStatus {
 	// a short hint so the row reads as recovering, not terminal. The hint is
 	// snapshotted before regFailMu so the two locks never nest.
 	retryHints := make(map[string]string)
-	a2aDeclarations := make(map[string]bool)
+	kindRecords := make(map[string]registrationKind, len(g.registrationKinds))
 	awaiting := make(map[string]ExpectedRegistration)
 	g.pendingMu.Lock()
 	for name, decl := range g.awaiting {
 		awaiting[name] = decl
 	}
-	for name := range g.a2aDeclarations {
-		a2aDeclarations[name] = true
+	for name, rec := range g.registrationKinds {
+		kindRecords[name] = rec
 	}
 	for name, pe := range g.pending {
 		wait := time.Until(pe.backoff.NextAt()).Round(time.Second)
@@ -3934,9 +3975,11 @@ func (g *Gateway) Status() []MCPServerStatus {
 		}
 		seen[name] = true
 		failed := false
+		// Only A2A is copied onto a failed row. The other kind fields
+		// stay unset, matching the previous A2A-only lookup.
 		statuses = append(statuses, MCPServerStatus{
 			Name:               name,
-			A2A:                a2aDeclarations[name],
+			A2A:                kindRecords[name].A2A,
 			Execution:          g.executionFailures[name],
 			Tools:              []string{},
 			Healthy:            &failed,
@@ -3946,30 +3989,39 @@ func (g *Gateway) Status() []MCPServerStatus {
 	}
 	g.regFailMu.RUnlock()
 
-	// Servers waiting on authorization have no router client either; surface
-	// them as actionable needs-auth rows, never as errors. Healthy stays nil
-	// (no health check has meaningfully run against an unauthorized server).
+	// Servers waiting on authorization have no router client and no
+	// serverMeta. Surface them as actionable rows, never as errors.
+	// A pending declaration wins on the five kind flags and on a
+	// non-empty transport. A retained record supplies the endpoint, and
+	// the transport when the declaration left it empty, only when those
+	// flags agree. With no declaration, the record supplies all seven
+	// fields. With neither, the row stays unlabeled. Healthy stays nil.
 	g.authStateMu.RLock()
 	for name, st := range g.authState {
 		if seen[name] {
 			continue
 		}
 		seen[name] = true
-		statuses = append(statuses, MCPServerStatus{
+		row := MCPServerStatus{
 			Name:       name,
 			Tools:      []string{},
 			AuthStatus: st.Status,
 			AuthIssuer: st.Issuer,
 			AuthExpiry: st.Expiry,
-		})
+		}
+		decl, hasDecl := awaiting[name]
+		rec, hasRec := kindRecords[name]
+		applyAuthRowKind(&row, decl, hasDecl, rec, hasRec)
+		statuses = append(statuses, row)
 	}
 	g.authStateMu.RUnlock()
 
 	// Declared, not yet committed, and not yet recorded as a failure or
-	// needs-auth row. A2A comes from the declaration: a2aDeclarations is
-	// filled only when RegisterMCPReplicaSet runs, which is after the
-	// pre-listen declaration. Healthy stays nil so the UI renders
-	// initializing rather than error.
+	// needs-auth row. Kind flags come from the declaration. The retained
+	// record is written only when RegisterMCPReplicaSet runs, which is
+	// after this pre-listen declaration, so it must not override the
+	// declaration here. Healthy stays nil so the UI renders initializing
+	// rather than error.
 	for name, decl := range awaiting {
 		if seen[name] {
 			continue
@@ -3990,4 +4042,50 @@ func (g *Gateway) Status() []MCPServerStatus {
 
 	sort.Slice(statuses, func(i, j int) bool { return statuses[i].Name < statuses[j].Name })
 	return statuses
+}
+
+// applyAuthRowKind fills kind fields on an auth-state row that has no
+// serverMeta. A pending declaration wins on the five kind flags and on a
+// non-empty transport. A retained record supplies the endpoint, and the
+// transport when the declaration left it empty, only when those flags
+// agree. With no declaration, the record supplies all seven fields. With
+// neither, the row is unchanged.
+func applyAuthRowKind(row *MCPServerStatus, decl ExpectedRegistration, hasDecl bool, rec registrationKind, hasRec bool) {
+	if hasDecl {
+		row.External = decl.External
+		row.LocalProcess = decl.LocalProcess
+		row.SSH = decl.SSH
+		row.OpenAPI = decl.OpenAPI
+		row.A2A = decl.A2A
+		if decl.Transport != "" {
+			row.Transport = decl.Transport
+		}
+		if hasRec && authKindFlagsEqual(rec.ExpectedRegistration, decl) {
+			row.Endpoint = rec.Endpoint
+			if decl.Transport == "" {
+				row.Transport = rec.Transport
+			}
+		}
+		return
+	}
+	if !hasRec {
+		return
+	}
+	row.Transport = rec.Transport
+	row.Endpoint = rec.Endpoint
+	row.External = rec.External
+	row.LocalProcess = rec.LocalProcess
+	row.SSH = rec.SSH
+	row.OpenAPI = rec.OpenAPI
+	row.A2A = rec.A2A
+}
+
+// authKindFlagsEqual reports whether two declarations name the same kind.
+// Transport is not part of the comparison.
+func authKindFlagsEqual(a, b ExpectedRegistration) bool {
+	return a.External == b.External &&
+		a.LocalProcess == b.LocalProcess &&
+		a.SSH == b.SSH &&
+		a.OpenAPI == b.OpenAPI &&
+		a.A2A == b.A2A
 }

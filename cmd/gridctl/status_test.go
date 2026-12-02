@@ -122,6 +122,65 @@ func TestBuildMCPRollup_RegistrationFailed(t *testing.T) {
 	}
 }
 
+func TestBuildMCPRollup_NeedsAuthKind(t *testing.T) {
+	rows := buildMCPRollup([]mcpServerAPI{{
+		Name:       "whimsical",
+		External:   true,
+		Transport:  "http",
+		AuthStatus: "needs_auth",
+	}})
+	if len(rows) != 1 {
+		t.Fatalf("expected 1 row, got %d", len(rows))
+	}
+	if rows[0].Type != "external" {
+		t.Errorf("Type = %q, want external", rows[0].Type)
+	}
+	wantState := "needs auth (run 'gridctl auth login whimsical')"
+	if rows[0].State != wantState {
+		t.Errorf("State = %q, want %q", rows[0].State, wantState)
+	}
+
+	rows = buildMCPRollup([]mcpServerAPI{{
+		Name:       "whimsical",
+		External:   true,
+		AuthStatus: "needs_auth",
+	}})
+	if rows[0].Type != "external" {
+		t.Errorf("apply-window Type = %q, want external", rows[0].Type)
+	}
+	if rows[0].State != wantState {
+		t.Errorf("apply-window State = %q, want %q", rows[0].State, wantState)
+	}
+}
+
+func TestBuildMCPRollup_NeedsAuthUnknownKind(t *testing.T) {
+	rows := buildMCPRollup([]mcpServerAPI{{
+		Name:       "whimsical",
+		AuthStatus: "needs_auth",
+	}})
+	if len(rows) != 1 {
+		t.Fatalf("expected 1 row, got %d", len(rows))
+	}
+	if rows[0].Type != "—" {
+		t.Errorf("Type = %q, want dash", rows[0].Type)
+	}
+	wantState := "needs auth (run 'gridctl auth login whimsical')"
+	if rows[0].State != wantState {
+		t.Errorf("State = %q, want %q", rows[0].State, wantState)
+	}
+
+	// A transport with no kind flag is already labeled. The dash is only
+	// for a row that would otherwise fall through to container.
+	rows = buildMCPRollup([]mcpServerAPI{{
+		Name:       "legacy",
+		Transport:  "http",
+		AuthStatus: "needs_auth",
+	}})
+	if rows[0].Type != "http" {
+		t.Errorf("typed needs-auth row Type = %q, want http", rows[0].Type)
+	}
+}
+
 func TestFormatFailedState_TruncatesLongErrors(t *testing.T) {
 	long := strings.Repeat("x", 200)
 	got := formatFailedState(long)

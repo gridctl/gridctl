@@ -103,15 +103,15 @@ func TestOAuthBrokerFullFlow(t *testing.T) {
 	if !ok || st.Status != mcp.AuthStatusNeedsAuth {
 		t.Fatalf("expected needs_auth state, got %+v (ok=%v)", st, ok)
 	}
-	for _, row := range gw.Status() {
-		if row.Name == "protected" {
-			if row.RegistrationFailed {
-				t.Fatal("needs-auth server must not report RegistrationFailed")
-			}
-			if row.AuthStatus != mcp.AuthStatusNeedsAuth {
-				t.Fatalf("status row AuthStatus = %q", row.AuthStatus)
-			}
-		}
+	row := requireStatusKind(t, gw, "protected", mcp.TransportHTTP, serverCfg.URL)
+	if row.RegistrationFailed {
+		t.Fatal("needs-auth server must not report RegistrationFailed")
+	}
+	if row.AuthStatus != mcp.AuthStatusNeedsAuth {
+		t.Fatalf("status row AuthStatus = %q", row.AuthStatus)
+	}
+	if row.Healthy != nil {
+		t.Fatal("needs-auth server must not report a health verdict")
 	}
 
 	// Phase 2: headless authorization. The default HTTP client follows the
@@ -144,6 +144,7 @@ func TestOAuthBrokerFullFlow(t *testing.T) {
 	if err := registrar.RegisterOne(ctx, serverCfg, nil, ""); err != nil {
 		t.Fatalf("re-registration after authorization: %v", err)
 	}
+	requireStatusKind(t, gw, "protected", mcp.TransportHTTP, serverCfg.URL)
 	client := mcp.NewClient("protected", base+"/mcp")
 	client.SetHeaderSource(broker.HeaderSource("protected"))
 	if err := client.Initialize(ctx); err != nil {
@@ -200,6 +201,43 @@ func TestOAuthBrokerFullFlow(t *testing.T) {
 	if dbg := fetchOAuthDebug(t, base); len(dbg.Revoked) == 0 {
 		t.Fatal("logout must attempt revocation")
 	}
+
+	// Losing the grant and restarting re-attempts registration. The kind
+	// must match the authorized row, not fall back to a container.
+	if err := gw.RestartMCPServer(ctx, "protected"); err == nil {
+		t.Fatal("expected restart without a grant to fail")
+	}
+	restarted := requireStatusKind(t, gw, "protected", mcp.TransportHTTP, serverCfg.URL)
+	if restarted.AuthStatus != mcp.AuthStatusNeedsAuth {
+		t.Fatalf("after restart AuthStatus = %q", restarted.AuthStatus)
+	}
+	if restarted.RegistrationFailed || restarted.Healthy != nil {
+		t.Fatalf("after restart row = %+v", restarted)
+	}
+}
+
+func requireStatusKind(t *testing.T, gw *mcp.Gateway, name string, transport mcp.Transport, endpoint string) mcp.MCPServerStatus {
+	t.Helper()
+	var found mcp.MCPServerStatus
+	n := 0
+	for _, row := range gw.Status() {
+		if row.Name != name {
+			continue
+		}
+		n++
+		found = row
+	}
+	if n == 0 {
+		t.Fatalf("%s missing from Status()", name)
+	}
+	if n != 1 {
+		t.Fatalf("%s appears %d times in Status()", name, n)
+	}
+	if !found.External || found.Transport != transport || found.Endpoint != endpoint {
+		t.Fatalf("%s kind = external:%v transport:%q endpoint:%q, want external %s %s",
+			name, found.External, found.Transport, found.Endpoint, transport, endpoint)
+	}
+	return found
 }
 
 // TestOAuthDCRRefusedStaticClientFallback covers Slack-class authorization

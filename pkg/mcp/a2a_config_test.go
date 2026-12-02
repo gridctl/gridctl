@@ -36,5 +36,7 @@ func TestGateway_A2ARequiresStorageAndConfiguration(t *testing.T) {
 	require.True(t, statuses[0].A2A)
 	require.True(t, statuses[0].RegistrationFailed)
 	require.Empty(t, statuses[0].Endpoint)
+	require.False(t, statuses[0].External)
+	require.Empty(t, statuses[0].Transport)
 	require.ErrorContains(t, g.RegisterAutoscaler(t.Context(), MCPServerConfig{A2A: true}, "", nil, AutoscalePolicy{}), "autoscale is unsupported")
 }
