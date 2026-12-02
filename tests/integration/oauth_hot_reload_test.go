@@ -70,7 +70,7 @@ func TestOAuth_HotReloadRegistersAfterLogin(t *testing.T) {
 	if reloadErr == nil {
 		t.Fatalf("reload succeeded; want the authorization failure\n%s", reloadOut)
 	}
-	if !strings.Contains(reloadOut, "requires authorization") || !strings.Contains(reloadOut, "added") {
+	if !strings.Contains(reloadOut, "added requires authorization") {
 		t.Fatalf("reload output = %s", reloadOut)
 	}
 
