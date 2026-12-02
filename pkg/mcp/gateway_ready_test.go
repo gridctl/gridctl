@@ -5,6 +5,7 @@ import (
 	"encoding/json"
 	"errors"
 	"net/http/httptest"
+	"sync"
 	"testing"
 	"time"
 )
@@ -469,6 +470,49 @@ func TestRegisterMCPReplicaSet_EmptyConfigsDropKind(t *testing.T) {
 	if kept {
 		t.Fatal("empty registration must drop the kind record")
 	}
+}
+
+// TestStatus_RegistrationKindSnapshotNoRace fails under -race if Status
+// reads registrationKinds outside pendingMu. RegisterMCPReplicaSet and
+// UnregisterMCPServer write that map under the same lock.
+func TestStatus_RegistrationKindSnapshotNoRace(t *testing.T) {
+	g := NewGateway()
+	ctx := context.Background()
+	stop := make(chan struct{})
+	var wg sync.WaitGroup
+	wg.Add(2)
+	go func() {
+		defer wg.Done()
+		for {
+			select {
+			case <-stop:
+				return
+			default:
+			}
+			g.pendingMu.Lock()
+			g.registrationKinds["notion"] = registrationKind{
+				ExpectedRegistration: ExpectedRegistration{Name: "notion", External: true, Transport: TransportSSE},
+				Endpoint:             "http://127.0.0.1:1",
+			}
+			g.pendingMu.Unlock()
+			_ = g.RegisterMCPReplicaSet(ctx, "notion", ReplicaPolicyRoundRobin, nil)
+			g.UnregisterMCPServer("notion")
+		}
+	}()
+	go func() {
+		defer wg.Done()
+		for {
+			select {
+			case <-stop:
+				return
+			default:
+			}
+			_ = g.Status()
+		}
+	}()
+	time.Sleep(150 * time.Millisecond)
+	close(stop)
+	wg.Wait()
 }
 
 func statusByName(g *Gateway, name string) (MCPServerStatus, int) {

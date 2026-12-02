@@ -3950,9 +3950,11 @@ func (g *Gateway) Status() []MCPServerStatus {
 	// a short hint so the row reads as recovering, not terminal. The hint is
 	// snapshotted before regFailMu so the two locks never nest.
 	retryHints := make(map[string]string)
-	kindRecords := make(map[string]registrationKind, len(g.registrationKinds))
+	var kindRecords map[string]registrationKind
 	awaiting := make(map[string]ExpectedRegistration)
 	g.pendingMu.Lock()
+	// Length is a read of the map. Take it under pendingMu with the copy.
+	kindRecords = make(map[string]registrationKind, len(g.registrationKinds))
 	for name, decl := range g.awaiting {
 		awaiting[name] = decl
 	}
