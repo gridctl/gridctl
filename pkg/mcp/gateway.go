@@ -691,25 +691,54 @@ func (g *Gateway) setServerPinHeld(name string, held bool) bool {
 	return true
 }
 
-// notifyPinHoldChanged re-fingerprints tool lists and, when the live client
-// declares them, prompt and resource lists. A server that is not in the
-// router still gets the tool trigger.
+// notifyPinHoldChanged re-fingerprints tool lists and, when replica 0
+// declares them, prompt and resource lists. Health is not consulted: an
+// unhealthy replica still declares capabilities, and this read must not
+// advance the dispatch cursor. A server that is not in the router still
+// gets the tool trigger.
 func (g *Gateway) notifyPinHoldChanged(name string) {
 	if g.listChanges == nil {
 		return
 	}
 	g.listChanges.trigger()
-	set := g.router.GetReplicaSet(name)
-	if set == nil || set.Client() == nil {
+	client := surfaceClient(g.router.GetReplicaSet(name))
+	if client == nil {
 		return
 	}
-	client := set.Client()
 	if declares(client, wantsPrompts) {
 		g.listChanges.triggerPrompts(name)
 	}
 	if declares(client, wantsResources) {
 		g.listChanges.triggerResources(name)
 	}
+}
+
+// surfaceClient returns replica 0's client. Client lists and schema-pin
+// decisions read this client, matching toolsOf, and do not consult health
+// or advance the dispatch cursor. A set with no replicas returns nil.
+func surfaceClient(set *ReplicaSet) AgentClient {
+	if set == nil {
+		return nil
+	}
+	reps := set.Replicas()
+	if len(reps) == 0 || reps[0] == nil {
+		return nil
+	}
+	return reps[0].Client()
+}
+
+// hasPickableReplica reports whether any replica would be chosen by Pick.
+// It does not advance the dispatch cursor.
+func hasPickableReplica(set *ReplicaSet) bool {
+	if set == nil {
+		return false
+	}
+	for _, rep := range set.Replicas() {
+		if rep != nil && rep.Healthy() && rep.executionEligible() && rep.Client() != nil {
+			return true
+		}
+	}
+	return false
 }
 
 // clearAllPinHolds releases every schema-pin hold. Names are snapshotted so
@@ -825,27 +854,32 @@ func (g *Gateway) anyServerPinHeld() bool {
 }
 
 // ReverifyServerPins re-runs schema verification for a live registered server
-// and applies the hold decision. An unknown server, or a server without
-// pinning enabled, returns nil. A verifier error is returned and the hold is
-// left unchanged. When the hold is released and no listen loop is running,
+// and applies the hold decision. It reads replica 0's cached tools, so an
+// unhealthy replica is still verified. An unknown server, a set with no
+// live client, or a server without pinning enabled returns nil and leaves
+// the hold unchanged. A verifier error is returned and the hold is left
+// unchanged. When the hold is released and no listen loop is running,
 // one is started for the current registration generation. Must not be called
 // with pendingMu held.
 func (g *Gateway) ReverifyServerPins(ctx context.Context, name string) error {
 	if err := ctx.Err(); err != nil {
 		return err
 	}
-	set := g.router.GetReplicaSet(name)
-	if set == nil || set.Client() == nil {
+	client := surfaceClient(g.router.GetReplicaSet(name))
+	if client == nil {
 		return nil
 	}
 	if !g.pinningEnabledForServer(name) {
 		return nil
 	}
-	released, err := g.applyClientPinVerification(ctx, name, set.Client())
+	released, err := g.applyClientPinVerification(ctx, name, client)
 	if err != nil {
 		return err
 	}
-	if released {
+	// A failed Pick still advances the cursor and cannot open a stream.
+	// Skip that call when no replica is pickable; approve of a later
+	// healthy server starts the loop.
+	if released && hasPickableReplica(g.router.GetReplicaSet(name)) {
 		g.startListenLoopIfAbsent(name)
 	}
 	return nil
@@ -1831,7 +1865,10 @@ func (g *Gateway) registerReplicaSet(ctx context.Context, name, policy string, c
 	// Block mode holds the server before this point and withholds its tools,
 	// prompts, and resources from client lists. A drifted registration stays
 	// registered so calls fail closed, but it must not open a listen stream
-	// that would deliver the unapproved list. A later release starts the loop.
+	// that would deliver the unapproved list. Approve and reset start the
+	// loop when they release the hold. A clean verification on reconnect or
+	// replica recovery releases the hold and does not open the stream that
+	// registration skipped.
 	if !g.serverBlocked(name) {
 		g.startListenLoop(name, regGen)
 	}
@@ -2130,18 +2167,20 @@ func (g *Gateway) UnregisterMCPServerContext(ctx context.Context, name string) e
 	set := g.router.GetReplicaSet(name)
 	var promptDecl, resourceDecl bool
 	var memberTools []string
-	if set != nil && set.Client() != nil {
-		promptDecl = declares(set.Client(), wantsPrompts)
-		resourceDecl = declares(set.Client(), wantsResources)
+	if client := surfaceClient(set); client != nil {
+		promptDecl = declares(client, wantsPrompts)
+		resourceDecl = declares(client, wantsResources)
 		if promptDecl || resourceDecl {
 			memberTools = g.router.ServerToolNames(name)
 		}
 	}
-	// Drop a schema-pin hold before the router forgets the client, so a
-	// reused name does not inherit it and a flip can still see prompt and
-	// resource declarations.
-	g.setServerPinHeld(name, false)
+	// Remove the client before clearing the hold. Lists do not take
+	// pendingMu, so clearing first would serve unapproved definitions until
+	// RemoveClient. Prompt and resource removal is notified from the
+	// declarations captured above. Both calls finish before pendingMu is
+	// released, so a reused name does not inherit the hold.
 	g.router.RemoveClient(name)
+	g.setServerPinHeld(name, false)
 	if set != nil {
 		set.retire()
 	}

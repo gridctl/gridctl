@@ -544,7 +544,9 @@ func (s *Server) handleResetPins(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 
-	// A held registered server is re-pinned on first use and released. A
+	// A held registered server with a live client is re-pinned on first use
+	// and released, including when that replica is unhealthy. A registered
+	// server with no live client is not re-verified and stays held. A
 	// server that is not held keeps the lazy re-pin on the next verify.
 	if s.gateway != nil && s.gateway.ServerPinHeld(serverName) && s.gateway.Router().GetReplicaSet(serverName) != nil {
 		if err := s.gateway.ReverifyServerPins(r.Context(), serverName); err != nil {

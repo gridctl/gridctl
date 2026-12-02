@@ -202,6 +202,37 @@ func TestHandleResetPins_Reverify(t *testing.T) {
 		}
 	})
 
+	t.Run("releases an unhealthy held server", func(t *testing.T) {
+		server, ps := setupPinsServer(t)
+		server.gateway.SetSchemaVerifier(pins.NewGatewayAdapter(ps), "block")
+		if _, err := ps.VerifyOrPin("echo", original); err != nil {
+			t.Fatal(err)
+		}
+		server.gateway.SetServerMeta(mcp.MCPServerConfig{Name: "echo"})
+		server.gateway.Router().AddClient(newMockAgentClient("echo", drifted))
+		if err := server.gateway.ReverifyServerPins(context.Background(), "echo"); err != nil {
+			t.Fatal(err)
+		}
+		if !server.gateway.ServerPinHeld("echo") {
+			t.Fatal("drift did not hold the server")
+		}
+		set := server.gateway.Router().GetReplicaSet("echo")
+		if set == nil || len(set.Replicas()) == 0 {
+			t.Fatal("missing replica")
+		}
+		set.Replicas()[0].SetHealthy(false)
+		req := loopbackRequest(http.MethodDelete, "/api/pins/echo", nil)
+		req.SetPathValue("server", "echo")
+		w := httptest.NewRecorder()
+		server.handleResetPins(w, req)
+		if w.Code != http.StatusNoContent {
+			t.Fatalf("reset = %d %s", w.Code, w.Body.String())
+		}
+		if server.gateway.ServerPinHeld("echo") {
+			t.Fatal("unhealthy reset left the server held")
+		}
+	})
+
 	t.Run("re-verify error stays held", func(t *testing.T) {
 		server, ps := setupPinsServer(t)
 		verifier := &pinHoldErrVerifier{}

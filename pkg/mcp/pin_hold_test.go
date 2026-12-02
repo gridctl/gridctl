@@ -4,6 +4,7 @@ import (
 	"context"
 	"encoding/json"
 	"errors"
+	"reflect"
 	"strings"
 	"testing"
 	"time"
@@ -355,7 +356,7 @@ func TestPinHold_NotificationsAndRelease(t *testing.T) {
 	}
 	waitPinHoldWake(t, sub)
 	pending := g.listeners.swapPending(sub.key)
-	if !pending.tools || !pending.prompts {
+	if !pending.tools || !pending.prompts || !pending.resources {
 		t.Fatalf("listen pending after hold = %+v", pending)
 	}
 	listed, err := g.HandleToolsList(context.Background())
@@ -378,7 +379,7 @@ func TestPinHold_NotificationsAndRelease(t *testing.T) {
 	}
 	waitPinHoldWake(t, sub)
 	pending = g.listeners.swapPending(sub.key)
-	if !pending.tools || !pending.prompts {
+	if !pending.tools || !pending.prompts || !pending.resources {
 		t.Fatalf("listen pending after release = %+v", pending)
 	}
 }
@@ -445,14 +446,41 @@ func TestPinHold_VerifierAndUnregister(t *testing.T) {
 	})
 }
 
+type pinHoldListSnapshot struct {
+	tools     []Tool
+	prompts   []json.RawMessage
+	resources []json.RawMessage
+	templates []json.RawMessage
+}
+
+func pinHoldSnapshot(t *testing.T, g *Gateway) pinHoldListSnapshot {
+	t.Helper()
+	listed, err := g.HandleToolsList(context.Background())
+	if err != nil {
+		t.Fatal(err)
+	}
+	prompts, err := g.HandlePromptsList(context.Background())
+	if err != nil {
+		t.Fatal(err)
+	}
+	resources, err := g.HandleResourcesList(context.Background())
+	if err != nil {
+		t.Fatal(err)
+	}
+	templates := g.HandleResourceTemplatesList(context.Background())
+	return pinHoldListSnapshot{
+		tools:     listed.Tools,
+		prompts:   prompts.Prompts,
+		resources: resources.Resources,
+		templates: templates.ResourceTemplates,
+	}
+}
+
 func TestPinHold_WarnUnchanged(t *testing.T) {
 	g, v, srv, _ := newPinHoldGateway(t, "warn")
 	sink := &recordingSink{}
 	g.SetListChangeSink(sink)
-	before, err := g.HandleToolsList(context.Background())
-	if err != nil {
-		t.Fatal(err)
-	}
+	before := pinHoldSnapshot(t, g)
 	sink.waitQuiet(t, 0, 20*time.Millisecond)
 	v.drifts = []SchemaDrift{{Name: "echo", ChangeKinds: []string{"description"}, OldDescription: "old", NewDescription: "modified by mutate_tools"}}
 	if err := g.verifyClientPins(context.Background(), "srv", srv); err != nil {
@@ -461,18 +489,162 @@ func TestPinHold_WarnUnchanged(t *testing.T) {
 	if g.ServerPinHeld("srv") {
 		t.Fatal("warn mode held the server")
 	}
-	after, err := g.HandleToolsList(context.Background())
-	if err != nil {
-		t.Fatal(err)
-	}
-	if strings.Join(pinHoldNames(before.Tools), ",") != strings.Join(pinHoldNames(after.Tools), ",") {
-		t.Fatalf("warn list changed: %v -> %v", pinHoldNames(before.Tools), pinHoldNames(after.Tools))
+	after := pinHoldSnapshot(t, g)
+	if !reflect.DeepEqual(before, after) {
+		t.Fatalf("warn lists changed:\nbefore: %#v\nafter: %#v", before, after)
 	}
 	sink.waitQuiet(t, 0, 40*time.Millisecond)
 	for _, st := range g.Status() {
 		if st.PinHeld {
 			t.Fatalf("status reported pinHeld in warn mode: %+v", st)
 		}
+	}
+}
+
+func TestPinHold_UnhealthyReplica(t *testing.T) {
+	ctx := context.Background()
+	g, v, _, _ := newPinHoldGateway(t, "block")
+	set := g.Router().GetReplicaSet("srv")
+	if set == nil || len(set.Replicas()) == 0 {
+		t.Fatal("missing replica")
+	}
+	set.Replicas()[0].SetHealthy(false)
+	cursor := set.rrCursor.Load()
+
+	sub := &listenSubscriber{
+		accessID: "alice",
+		kinds:    listenKinds{tools: true, prompts: true, resources: true},
+		wake:     make(chan struct{}, 4),
+		id:       json.RawMessage(`1`),
+	}
+	if err := g.listeners.add(sub); err != nil {
+		t.Fatal(err)
+	}
+	if !g.setServerPinHeld("srv", true) {
+		t.Fatal("set did not change")
+	}
+	if set.rrCursor.Load() != cursor {
+		t.Fatalf("hold notification advanced cursor %d -> %d", cursor, set.rrCursor.Load())
+	}
+	waitPinHoldWake(t, sub)
+	pending := g.listeners.swapPending(sub.key)
+	if !pending.tools || !pending.prompts || !pending.resources {
+		t.Fatalf("unhealthy hold pending = %+v", pending)
+	}
+
+	calls := v.calls
+	if err := g.ReverifyServerPins(ctx, "srv"); err != nil {
+		t.Fatal(err)
+	}
+	if g.ServerPinHeld("srv") {
+		t.Fatal("unhealthy re-verify left the hold")
+	}
+	if v.calls == calls {
+		t.Fatal("unhealthy re-verify did not call the verifier")
+	}
+	if set.rrCursor.Load() != cursor {
+		t.Fatalf("re-verify advanced cursor %d -> %d", cursor, set.rrCursor.Load())
+	}
+}
+
+func TestPinHold_ReverifyPinningDisabled(t *testing.T) {
+	g, v, _, _ := newPinHoldGateway(t, "block")
+	holdPinServer(t, g)
+	off := false
+	g.SetServerMeta(MCPServerConfig{Name: "srv", PinSchemas: &off})
+	calls := v.calls
+	if err := g.ReverifyServerPins(context.Background(), "srv"); err != nil {
+		t.Fatal(err)
+	}
+	if !g.ServerPinHeld("srv") {
+		t.Fatal("disabled pinning cleared the hold")
+	}
+	if v.calls != calls {
+		t.Fatal("disabled pinning called the verifier")
+	}
+}
+
+func TestPinHold_ReplicaRecovery(t *testing.T) {
+	ctx := context.Background()
+	g, v, _, _ := newPinHoldGateway(t, "block")
+	set := g.Router().GetReplicaSet("srv")
+	rep := set.Replicas()[0]
+	v.drifts = []SchemaDrift{{
+		Name:           "echo",
+		ChangeKinds:    []string{"description"},
+		OldDescription: "old",
+		NewDescription: "modified by mutate_tools",
+	}}
+	if err := g.finishReplicaRecovery(ctx, "srv", set, rep); err != nil {
+		t.Fatal(err)
+	}
+	if !g.ServerPinHeld("srv") {
+		t.Fatal("recovery drift did not hold")
+	}
+	if !rep.Healthy() {
+		t.Fatal("recovery left the replica unhealthy")
+	}
+
+	v.drifts = nil
+	if err := g.finishReplicaRecovery(ctx, "srv", set, rep); err != nil {
+		t.Fatal(err)
+	}
+	if g.ServerPinHeld("srv") {
+		t.Fatal("clean recovery left the hold")
+	}
+
+	holdPinServer(t, g)
+	v.err = errors.New("boom")
+	err := g.finishReplicaRecovery(ctx, "srv", set, rep)
+	if err == nil || !strings.Contains(err.Error(), "schema verification after recovery failed") {
+		t.Fatalf("recovery error = %v", err)
+	}
+	if !g.ServerPinHeld("srv") {
+		t.Fatal("recovery error cleared the hold")
+	}
+}
+
+func TestPinHold_UnregisterNotifiesAfterRemoval(t *testing.T) {
+	g, _, _, _ := newPinHoldGateway(t, "block")
+	sink := &recordingSink{}
+	g.SetListChangeSink(sink)
+	session := initSession(t, g, "client", "", "")
+	sub := &listenSubscriber{
+		accessID: "alice",
+		kinds:    listenKinds{tools: true, prompts: true, resources: true},
+		wake:     make(chan struct{}, 4),
+		id:       json.RawMessage(`1`),
+		toolFP:   fingerprintTools(g.visibleToolsFor("", "", false, DiscoveryFull)),
+	}
+	if err := g.listeners.add(sub); err != nil {
+		t.Fatal(err)
+	}
+	sink.waitQuiet(t, 0, 20*time.Millisecond)
+	holdPinServer(t, g)
+	sink.waitFor(t, 1, time.Second)
+	waitPinHoldWake(t, sub)
+	_ = g.listeners.swapPending(sub.key)
+	sink.waitQuiet(t, 1, 40*time.Millisecond)
+
+	if err := g.UnregisterMCPServerContext(context.Background(), "srv"); err != nil {
+		t.Fatal(err)
+	}
+	if g.Router().GetReplicaSet("srv") != nil {
+		t.Fatal("unregister left the server routed")
+	}
+	if g.ServerPinHeld("srv") {
+		t.Fatal("unregister left the hold")
+	}
+	// The visible tool list was already withheld, so the handshake session
+	// gets no second tools event. Prompt and resource removal is separate.
+	got := sink.waitQuiet(t, 1, 40*time.Millisecond)
+	if got[0] != session.ID {
+		t.Fatalf("unregister notified %v", got)
+	}
+	waitPinHoldWake(t, sub)
+	pending := g.listeners.swapPending(sub.key)
+	if !pending.prompts || !pending.resources {
+		t.Fatalf("unregister pending = %+v", pending)
 	}
 }
 
