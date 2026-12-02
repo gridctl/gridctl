@@ -53,13 +53,11 @@ func (h *Handler) SeedResolvedStack(stack *config.Stack) {
 
 // publishResolved records the applied stack and notifies the controller.
 // When the stack has no secret references, resolved is literal itself and
-// must still be published: the post-login hook reads this copy. literal is
-// retained so both call sites keep the same arguments.
-func (h *Handler) publishResolved(resolved, literal *config.Stack) {
+// must still be published: the post-login hook reads this copy.
+func (h *Handler) publishResolved(resolved, _ *config.Stack) {
 	if resolved == nil {
 		return
 	}
-	_ = literal
 	h.resolvedStack = resolved
 	if h.onResolvedApplied != nil {
 		h.onResolvedApplied(resolved)
