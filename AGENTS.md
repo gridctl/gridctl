@@ -311,6 +311,7 @@ tests/integration/  Real-runtime suites (build tag `integration`). `hooks_pack_t
                     sessions/streams, preserved Docker identities, and the widened-bind origin refusal, with race-built child binaries.
                     oauth_resource_test.go uses real Dex containers for upstream OAuth, raw subject aliases,
                     handshake/stateless/REST scoping, and principal-bound POST/GET/DELETE sessions.
+                    oauth_hot_reload_test.go (`integration && !windows`) adds an OAuth server by reload against a race-built daemon with no secret references, completes login on the mock authorization server, and checks that the server registers without a restart.
                     server_card_test.go checks the public card and catalog GETs, unlisted-origin CORS, and
                     race-built `gridctl add` consume and refusal paths, without Docker.
                     capability_diagnostics_test.go checks REST log/trace/usage/run observations with a real MCP subprocess.
