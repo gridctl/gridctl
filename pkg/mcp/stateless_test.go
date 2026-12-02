@@ -977,11 +977,26 @@ func TestMcpNameForRequest_TaskMethods(t *testing.T) {
 }
 
 func TestStateless_EncodedTaskIDValidates(t *testing.T) {
-	srv := NewStreamableHTTPServer(NewGateway(), nil)
-	r := statelessRequest(t, statelessBody(t, 1, "tasks/get", map[string]any{"taskId": "tâche"}))
+	// A non-ASCII task id is sentinel-encoded. A matching header must
+	// validate and the call must be relayed.
+	g := NewGateway()
+	log := &taskRelayLog{}
+	g.Router().AddClient(recordingTaskFake("tasky", log))
+	srv := NewStreamableHTTPServer(g, nil)
+	const taskID = "tâche"
+	r := statelessRequest(t, statelessBody(t, 1, "tasks/get", map[string]any{"taskId": taskID}))
+	if got := r.Header.Get(headerMcpName); got == taskID || !strings.HasPrefix(got, headerSentinelPrefix) {
+		t.Fatalf("non-ASCII task id must travel as a sentinel, got %q", got)
+	}
 	w, resp := doStateless(t, srv, r)
-	if w.Code == http.StatusBadRequest && resp.Error != nil && resp.Error.Code == ErrCodeHeaderMismatch {
-		t.Fatalf("sentinel-encoded matching task id must validate: %+v", resp.Error)
+	if w.Code != http.StatusOK || resp.Error != nil {
+		t.Fatalf("sentinel-encoded matching task id: %d %+v", w.Code, resp.Error)
+	}
+	if !strings.Contains(string(resp.Result), `"server":"tasky"`) || !strings.Contains(string(resp.Result), `"echoedMethod":"tasks/get"`) {
+		t.Fatalf("encoded task id was not relayed: %s", resp.Result)
+	}
+	if len(log.calls) != 1 || log.calls[0] != "tasky tasks/get" {
+		t.Fatalf("call log = %v, want one relay", log.calls)
 	}
 }
 
