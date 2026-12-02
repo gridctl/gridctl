@@ -15,22 +15,74 @@ func TestAggregateRawListCacheMeta(t *testing.T) {
 	ttl := func(n int64) *int64 { return &n }
 	public := RawListPage{Entries: []json.RawMessage{[]byte(`{}`)}, TTLMs: ttl(30000), CacheScope: CacheScopePublic}
 	handshake := RawListPage{Entries: []json.RawMessage{[]byte(`{}`)}}
-
-	registryOnly := aggregateRawListCacheMeta(true, nil)
-	if registryOnly.TTLMs == nil || *registryOnly.TTLMs != skillResourceTTLMs || registryOnly.CacheScope != CacheScopePrivate {
-		t.Fatalf("registry-only = %+v", registryOnly)
+	tests := []struct {
+		name      string
+		scoped    bool
+		registry  bool
+		pages     []RawListPage
+		wantScope string
+		wantTTL   int64
+	}{
+		{
+			name:      "public page",
+			pages:     []RawListPage{public},
+			wantScope: CacheScopePublic,
+			wantTTL:   30000,
+		},
+		{
+			name:      "scoped public page",
+			scoped:    true,
+			pages:     []RawListPage{public},
+			wantScope: CacheScopePrivate,
+			wantTTL:   30000,
+		},
+		{
+			name:      "registry plus public",
+			registry:  true,
+			pages:     []RawListPage{public},
+			wantScope: CacheScopePrivate,
+			wantTTL:   30000,
+		},
+		{
+			name:      "scoped registry with no pages",
+			scoped:    true,
+			registry:  true,
+			wantScope: CacheScopePrivate,
+			wantTTL:   skillResourceTTLMs,
+		},
+		{
+			name:      "scoped handshake pin",
+			scoped:    true,
+			pages:     []RawListPage{public, handshake},
+			wantScope: CacheScopePrivate,
+			wantTTL:   0,
+		},
+		{
+			name:      "no contributors",
+			wantScope: CacheScopePrivate,
+			wantTTL:   skillResourceTTLMs,
+		},
+		{
+			name:      "registry only",
+			registry:  true,
+			wantScope: CacheScopePrivate,
+			wantTTL:   skillResourceTTLMs,
+		},
+		{
+			name:      "registry plus handshake",
+			registry:  true,
+			pages:     []RawListPage{public, handshake},
+			wantScope: CacheScopePrivate,
+			wantTTL:   0,
+		},
 	}
-	one := aggregateRawListCacheMeta(true, []RawListPage{public})
-	if one.TTLMs == nil || *one.TTLMs != 30000 || one.CacheScope != CacheScopePrivate {
-		t.Fatalf("registry plus public downstream = %+v", one)
-	}
-	mixed := aggregateRawListCacheMeta(true, []RawListPage{public, handshake})
-	if mixed.TTLMs == nil || *mixed.TTLMs != 0 {
-		t.Fatalf("handshake contributor = %+v", mixed)
-	}
-	onlyPublic := aggregateRawListCacheMeta(false, []RawListPage{public})
-	if onlyPublic.CacheScope != CacheScopePublic || onlyPublic.TTLMs == nil || *onlyPublic.TTLMs != 30000 {
-		t.Fatalf("public downstream only = %+v", onlyPublic)
+	for _, tc := range tests {
+		t.Run(tc.name, func(t *testing.T) {
+			got := aggregateRawListCacheMeta(tc.scoped, tc.registry, tc.pages)
+			if got.ResultType != ResultTypeComplete || got.CacheScope != tc.wantScope || got.TTLMs == nil || *got.TTLMs != tc.wantTTL {
+				t.Fatalf("aggregate = %+v, want %s/%d", got, tc.wantScope, tc.wantTTL)
+			}
+		})
 	}
 }
 

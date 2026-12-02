@@ -45,10 +45,11 @@ func attachSkillCacheMeta(fields *StatelessResultFields) {
 // aggregateRawListCacheMeta folds registry skill metadata with the
 // downstream lists that actually contributed entries. Handshake-era pages
 // and pages that omitted ttlMs pin the aggregate to 0. cacheScope is
-// public only when every contributor is public. An empty contributor set
+// public only when every contributor is public and nothing about the
+// caller shaped the result (scoped is false). An empty contributor set
 // matches attachSkillCacheMeta so a tool-only fleet stays byte-compatible
-// with the registry-owned lists.
-func aggregateRawListCacheMeta(registryContributed bool, pages []RawListPage) StatelessResultFields {
+// with the registry-owned lists. scoped does not change ttlMs.
+func aggregateRawListCacheMeta(scoped, registryContributed bool, pages []RawListPage) StatelessResultFields {
 	if len(pages) == 0 {
 		var fields StatelessResultFields
 		attachSkillCacheMeta(&fields)
@@ -78,7 +79,7 @@ func aggregateRawListCacheMeta(registryContributed bool, pages []RawListPage) St
 		ttl = 0
 	}
 	scope := CacheScopePrivate
-	if allPublic {
+	if allPublic && !scoped {
 		scope = CacheScopePublic
 	}
 	return StatelessResultFields{
@@ -234,7 +235,7 @@ func (s *StreamableHTTPServer) handleStateless(w http.ResponseWriter, r *http.Re
 			writeStatelessResponse(w, http.StatusOK, jsonrpc.NewErrorResponse(req.ID, jsonrpc.InternalError, err.Error()))
 			return
 		}
-		s.gateway.attachListCacheMeta(&result.StatelessResultFields)
+		s.gateway.attachListCacheMeta(ctx, &result.StatelessResultFields)
 		writeStatelessResponse(w, http.StatusOK, jsonrpc.NewSuccessResponse(req.ID, result))
 	case "tools/call":
 		s.handleStatelessToolsCall(ctx, w, req, meta)
@@ -528,7 +529,7 @@ func (g *Gateway) HandleServerDiscover(ctx context.Context) *DiscoverResult {
 	}
 	info.Title = info.Name
 
-	ttl, scope := g.aggregateListCacheMeta()
+	ttl, scope := g.aggregateListCacheMeta(ctx)
 	return &DiscoverResult{
 		ResultType:        ResultTypeComplete,
 		SupportedVersions: SupportedProtocolVersions,
@@ -551,12 +552,29 @@ type listCacheMetaSource interface {
 	ListCacheMeta() (*int64, string)
 }
 
+// listScopedToCaller reports whether this request's group, or a configured
+// client access policy, shaped who can see the list. A configured policy
+// forces private for every caller, including one the policy does not
+// narrow, so a public stamp cannot carry the unscoped list across callers.
+func (g *Gateway) listScopedToCaller(ctx context.Context) bool {
+	return GroupFromContext(ctx) != "" || g.clientAccessPolicy() != nil
+}
+
+// toolListComposed reports whether the gateway authored the tool list, or
+// a per-request discovery override is present. The override is checked on
+// its own so a full override on a deferred stack still counts.
+func (g *Gateway) toolListComposed(ctx context.Context) bool {
+	return g.codeModeOn() || discoveryFromContext(ctx) != "" || g.effectiveDiscovery("") == DiscoveryDeferred
+}
+
 // aggregateListCacheMeta folds the fleet's cache metadata into the
 // gateway's own: ttlMs is the minimum across servers and 0 when any
-// server is legacy or unknowable; cacheScope is private unless every
-// server declares public. An empty fleet is 0/private: nothing may be
-// cached on the say-so of nobody.
-func (g *Gateway) aggregateListCacheMeta() (int64, string) {
+// server is legacy or unknowable. cacheScope is public only when every
+// server declares public and nothing about the caller or the gateway's
+// composition shaped the result. An empty fleet is 0/private: nothing
+// may be cached on the say-so of nobody. Caller and composition checks
+// do not change ttlMs.
+func (g *Gateway) aggregateListCacheMeta(ctx context.Context) (int64, string) {
 	clients := g.router.Clients()
 	ttl := int64(0)
 	scope := CacheScopePrivate
@@ -582,7 +600,7 @@ func (g *Gateway) aggregateListCacheMeta() (int64, string) {
 			allPublic = false
 		}
 	}
-	if allPublic {
+	if allPublic && !g.listScopedToCaller(ctx) && !g.toolListComposed(ctx) {
 		scope = CacheScopePublic
 	}
 	return ttl, scope
@@ -590,9 +608,10 @@ func (g *Gateway) aggregateListCacheMeta() (int64, string) {
 
 // attachListCacheMeta stamps the required stateless result fields onto
 // a list-shaped result: resultType complete plus the aggregated cache
-// metadata.
-func (g *Gateway) attachListCacheMeta(fields *StatelessResultFields) {
-	ttl, scope := g.aggregateListCacheMeta()
+// metadata. Callers pass the derived request context so a discovery
+// override is visible.
+func (g *Gateway) attachListCacheMeta(ctx context.Context, fields *StatelessResultFields) {
+	ttl, scope := g.aggregateListCacheMeta(ctx)
 	fields.ResultType = ResultTypeComplete
 	fields.TTLMs = &ttl
 	fields.CacheScope = scope

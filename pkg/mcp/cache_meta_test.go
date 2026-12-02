@@ -1,7 +1,9 @@
 package mcp
 
 import (
+	"context"
 	"testing"
+	"time"
 )
 
 // cacheMetaClient builds a minimal downstream client with a resolved
@@ -69,9 +71,122 @@ func TestAggregateListCacheMeta(t *testing.T) {
 			for _, c := range tc.clients {
 				g.Router().AddClient(c)
 			}
-			ttl, scope := g.aggregateListCacheMeta()
+			ttl, scope := g.aggregateListCacheMeta(context.Background())
 			if ttl != tc.wantTTL || scope != tc.wantScope {
 				t.Errorf("aggregate = %d/%s, want %d/%s", ttl, scope, tc.wantTTL, tc.wantScope)
+			}
+		})
+	}
+}
+
+// TestAggregateListCacheMeta_Caller locks the stamp after the downstream
+// fold. Every row uses two stateless public servers, so a wrong scope is
+// the only way to fail, and ttlMs stays the minimum.
+func TestAggregateListCacheMeta_Caller(t *testing.T) {
+	tests := []struct {
+		name  string
+		setup func(g *Gateway) context.Context
+		want  string
+	}{
+		{
+			name:  "plain context",
+			setup: func(*Gateway) context.Context { return context.Background() },
+			want:  CacheScopePublic,
+		},
+		{
+			name: "principal without a client policy",
+			setup: func(*Gateway) context.Context {
+				return WithPrincipal(context.Background(), "sub")
+			},
+			want: CacheScopePublic,
+		},
+		{
+			name: "group on the request",
+			setup: func(g *Gateway) context.Context {
+				g.SetGroupPolicy(NewGroupPolicy(GroupsSpec{
+					"g": {Servers: []string{"a"}},
+				}))
+				return WithGroup(context.Background(), "g")
+			},
+			want: CacheScopePrivate,
+		},
+		{
+			name: "group policy without a group on the request",
+			setup: func(g *Gateway) context.Context {
+				g.SetGroupPolicy(NewGroupPolicy(GroupsSpec{
+					"g": {Servers: []string{"a"}},
+				}))
+				return context.Background()
+			},
+			want: CacheScopePublic,
+		},
+		{
+			name: "restricting profile, caller is that profile",
+			setup: func(g *Gateway) context.Context {
+				g.SetClientAccessPolicy(NewClientAccessPolicy(&ClientAccessSpec{
+					Default: "deny",
+					Profiles: map[string]ClientProfileSpec{
+						"narrow": {Servers: []string{"a"}},
+					},
+				}))
+				return WithClientAccessID(context.Background(), "narrow")
+			},
+			want: CacheScopePrivate,
+		},
+		{
+			name: "default allow, caller unlisted",
+			setup: func(g *Gateway) context.Context {
+				g.SetClientAccessPolicy(NewClientAccessPolicy(&ClientAccessSpec{
+					Default: "allow",
+					Profiles: map[string]ClientProfileSpec{
+						"narrow": {Servers: []string{"a"}},
+					},
+				}))
+				return WithClientAccessID(context.Background(), "unlisted")
+			},
+			want: CacheScopePrivate,
+		},
+		{
+			name: "discovery override",
+			setup: func(*Gateway) context.Context {
+				return withDiscovery(context.Background(), DiscoveryDeferred)
+			},
+			want: CacheScopePrivate,
+		},
+		{
+			name: "stack discovery deferred",
+			setup: func(g *Gateway) context.Context {
+				g.SetToolDiscovery(DiscoveryDeferred, nil)
+				return context.Background()
+			},
+			want: CacheScopePrivate,
+		},
+		{
+			name: "full override on a deferred stack",
+			setup: func(g *Gateway) context.Context {
+				g.SetToolDiscovery(DiscoveryDeferred, nil)
+				return withDiscovery(context.Background(), DiscoveryFull)
+			},
+			want: CacheScopePrivate,
+		},
+		{
+			name: "code mode",
+			setup: func(g *Gateway) context.Context {
+				g.SetCodeMode(time.Second)
+				return context.Background()
+			},
+			want: CacheScopePrivate,
+		},
+	}
+	for _, tc := range tests {
+		t.Run(tc.name, func(t *testing.T) {
+			g := NewGateway()
+			g.Router().AddClient(cacheMetaClient("a", EraStateless, 5000, CacheScopePublic, true))
+			g.Router().AddClient(cacheMetaClient("b", EraStateless, 3000, CacheScopePublic, true))
+			ctx := tc.setup(g)
+			ttl, scope := g.aggregateListCacheMeta(ctx)
+			if ttl != 3000 || scope != tc.want {
+				t.Errorf("aggregate = %d/%s, want 3000/%s", ttl, scope, tc.want)
 			}
 		})
 	}

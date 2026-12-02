@@ -39,7 +39,7 @@ func (g *Gateway) HandlePromptsList(ctx context.Context) (*RawPromptsListResult,
 		entries = []json.RawMessage{}
 	}
 	result := &RawPromptsListResult{Prompts: entries}
-	result.StatelessResultFields = aggregateRawListCacheMeta(registryContributed, contributing)
+	result.StatelessResultFields = aggregateRawListCacheMeta(g.listScopedToCaller(ctx), registryContributed, contributing)
 	return result, nil
 }
 
