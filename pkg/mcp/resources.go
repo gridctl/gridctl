@@ -125,6 +125,9 @@ func errorCategory(err error) string {
 // A nil client policy allows every server. Group membership reuses
 // groupDef.isMember so exclude wins.
 func (g *Gateway) serverVisible(ctx context.Context, server string) bool {
+	if g.serverBlocked(server) {
+		return false
+	}
 	return g.serverVisibleFor(ClientAccessIDFromContext(ctx), GroupFromContext(ctx), server, PrincipalFromContext(ctx) != "")
 }
 

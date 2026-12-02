@@ -510,6 +510,15 @@ func TestDownstreamRefresh_DebouncePinsAndClose(t *testing.T) {
 		if len(order) < 2 || order[0] != "pins" || order[1] != "router" {
 			t.Fatalf("order = %v, want pins then router", order)
 		}
+		listed, err := g.HandleToolsList(context.Background())
+		if err != nil {
+			t.Fatal(err)
+		}
+		for _, tool := range listed.Tools {
+			if tool.Name == "srv__echo" {
+				t.Fatal("held server still listed after the notification")
+			}
+		}
 	})
 
 	t.Run("skip missing and partial failure", func(t *testing.T) {

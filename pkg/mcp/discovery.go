@@ -36,9 +36,10 @@ const (
 )
 
 // DiscoverTools returns the whitelist-filtered, client-scoped live tool
-// inventory. Code mode does not change membership or search semantics.
-// Search uses AggregatedTools descriptions so matching stays aligned with
-// code-mode search, including the generated "MCP server:" prefix.
+// inventory, excluding servers held for schema-pin approval. Code mode does
+// not change membership or search semantics. Search uses AggregatedTools
+// descriptions so matching stays aligned with code-mode search, including
+// the generated "MCP server:" prefix.
 func (g *Gateway) DiscoverTools(ctx context.Context, opts DiscoverOptions) (*ToolDiscoverResult, error) {
 	limit := opts.Limit
 	if limit <= 0 {
@@ -48,7 +49,7 @@ func (g *Gateway) DiscoverTools(ctx context.Context, opts DiscoverOptions) (*Too
 		limit = maxDiscoverLimit
 	}
 
-	tools := g.scopeToolsForContext(ctx, g.router.AggregatedTools())
+	tools := g.scopeToolsForContext(ctx, g.clientVisibleTools())
 	client := ClientAccessIDFromContext(ctx)
 	if client == "" {
 		client = ClientIDFromContext(ctx)

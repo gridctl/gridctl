@@ -1101,6 +1101,10 @@ type MCPServerStatus struct {
 	// "open", "closed", or "unsupported". Omitted for servers that do not
 	// use that stream.
 	SubscriptionStream string `json:"subscriptionStream,omitempty"`
+
+	// PinHeld is true while block mode is withholding this server pending
+	// schema approval. Omitted when false. toolCount and tools stay unfiltered.
+	PinHeld bool `json:"pinHeld,omitempty"`
 }
 
 // MCPServerSourceStatus reports declared source identity plus immutable
@@ -1154,6 +1158,7 @@ func (s *Server) getMCPServerStatuses(ctx context.Context) []MCPServerStatus {
 			AuthIssuer:            ms.AuthIssuer,
 			AuthExpiry:            ms.AuthExpiry,
 			SubscriptionStream:    ms.SubscriptionStream,
+			PinHeld:               ms.PinHeld,
 		}
 		if ms.LastCheck != nil {
 			ts := ms.LastCheck.Format(time.RFC3339)

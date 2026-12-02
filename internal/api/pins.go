@@ -505,6 +505,15 @@ func (s *Server) handleApprovePins(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 
+	// The approval of the reviewed definitions is already recorded. A clean
+	// re-verify releases the hold; a new drift leaves it in place. Either
+	// way the 200 body is unchanged. A verifier error does not roll the pin
+	// back, and a retry re-pins the same definitions.
+	if err := s.gateway.ReverifyServerPins(r.Context(), serverName); err != nil {
+		writeJSONError(w, fmt.Sprintf("Pins approved, but re-verification failed; the server is still held: %v", err), http.StatusInternalServerError)
+		return
+	}
+
 	writeApproveJSON(w, map[string]any{
 		"server":     serverName,
 		"tool_count": len(tools),
@@ -533,6 +542,15 @@ func (s *Server) handleResetPins(w http.ResponseWriter, r *http.Request) {
 	if err := s.pinStore.Reset(serverName); err != nil {
 		writeJSONError(w, "Failed to reset pins: "+err.Error(), http.StatusInternalServerError)
 		return
+	}
+
+	// A held registered server is re-pinned on first use and released. A
+	// server that is not held keeps the lazy re-pin on the next verify.
+	if s.gateway != nil && s.gateway.ServerPinHeld(serverName) && s.gateway.Router().GetReplicaSet(serverName) != nil {
+		if err := s.gateway.ReverifyServerPins(r.Context(), serverName); err != nil {
+			writeJSONError(w, fmt.Sprintf("Pins reset, but re-verification failed; the server is still held: %v", err), http.StatusInternalServerError)
+			return
+		}
 	}
 
 	w.WriteHeader(http.StatusNoContent)

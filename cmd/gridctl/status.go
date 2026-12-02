@@ -365,6 +365,10 @@ type mcpServerAPI struct {
 	Enabled               *bool            `json:"enabled,omitempty"`
 	Overrides             []string         `json:"overrides,omitempty"`
 	SubscriptionStream    string           `json:"subscriptionStream,omitempty"`
+	// PinHeld is true while block mode is withholding this server. Omitted
+	// when false. The human table has no new column; the STATE cell and the
+	// --replicas suffix carry it.
+	PinHeld bool `json:"pinHeld,omitempty"`
 }
 
 // mcpCapabilityAPI is the downstream capability projection on status JSON.
@@ -449,6 +453,28 @@ func buildMCPRollup(servers []mcpServerAPI) []output.MCPServerRollup {
 			continue
 		}
 		n := len(srv.Replicas)
+		healthy := 0
+		var firstRestarting *mcpReplicaAPI
+		if n > 0 {
+			for i := range srv.Replicas {
+				r := &srv.Replicas[i]
+				if r.Healthy {
+					healthy++
+				} else if firstRestarting == nil && r.State == "restarting" {
+					firstRestarting = r
+				}
+			}
+			if n > 1 {
+				row.Replicas = fmt.Sprintf("%d/%d", healthy, n)
+			}
+		}
+		// A schema-pin hold wins over every replica state, including idle,
+		// needs auth, failed, and unknown. disabled above still wins.
+		if srv.PinHeld {
+			row.State = fmt.Sprintf("held (run 'gridctl pins approve %s')", srv.Name)
+			rows = append(rows, row)
+			continue
+		}
 		if n == 0 {
 			// Autoscaled servers can legitimately report 0 replicas (scale-
 			// to-zero): show the autoscale stats. Checked before the failed
@@ -481,19 +507,6 @@ func buildMCPRollup(servers []mcpServerAPI) []output.MCPServerRollup {
 			row.State = "unknown"
 			rows = append(rows, row)
 			continue
-		}
-		healthy := 0
-		var firstRestarting *mcpReplicaAPI
-		for i := range srv.Replicas {
-			r := &srv.Replicas[i]
-			if r.Healthy {
-				healthy++
-			} else if firstRestarting == nil && r.State == "restarting" {
-				firstRestarting = r
-			}
-		}
-		if n > 1 {
-			row.Replicas = fmt.Sprintf("%d/%d", healthy, n)
 		}
 		switch healthy {
 		case n:
@@ -545,11 +558,15 @@ func buildReplicaDetails(servers []mcpServerAPI) []output.ReplicaDetail {
 	for _, srv := range servers {
 		autoCell := formatAutoscaleCell(srv.Autoscale)
 		if len(srv.Replicas) == 0 && srv.Autoscale != nil {
+			state := "idle"
+			if srv.PinHeld {
+				state += "; held"
+			}
 			rows = append(rows, output.ReplicaDetail{
 				Server:    srv.Name,
 				Replica:   0,
 				Handle:    "—",
-				State:     "idle",
+				State:     state,
 				Uptime:    "—",
 				InFlight:  0,
 				Autoscale: autoCell,
@@ -557,11 +574,15 @@ func buildReplicaDetails(servers []mcpServerAPI) []output.ReplicaDetail {
 			continue
 		}
 		for _, r := range srv.Replicas {
+			state := r.State
+			if srv.PinHeld {
+				state += "; held"
+			}
 			row := output.ReplicaDetail{
 				Server:    srv.Name,
 				Replica:   r.ReplicaID,
 				Handle:    replicaHandle(r),
-				State:     r.State,
+				State:     state,
 				InFlight:  r.InFlight,
 				Autoscale: autoCell,
 			}

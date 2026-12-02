@@ -134,7 +134,7 @@ func (g *Gateway) finishReplicaRecovery(ctx context.Context, name string, set *R
 		if err != nil {
 			return fmt.Errorf("execution: schema verification after recovery failed")
 		}
-		g.handlePinDrift(name, drifts)
+		g.handlePinDrift(name, drifts, len(drifts) == 0)
 	}
 	replica.MarkStarted(time.Now())
 	replica.SetHealthy(true)

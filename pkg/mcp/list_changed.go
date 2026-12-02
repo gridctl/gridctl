@@ -386,15 +386,16 @@ func (g *Gateway) codeModeOn() bool {
 
 // scopedToolsFor is the full-mode catalog for an identity: the aggregated
 // list after the principal-aware client-scope filter and the group
-// projection. Policies are snapshotted so the caller does not hold g.mu
-// across the router read.
+// projection, minus tools of servers held for schema-pin approval.
+// Policies are snapshotted so the caller does not hold g.mu across the
+// router read.
 func (g *Gateway) scopedToolsFor(accessID, group string, principal bool) []Tool {
 	g.mu.RLock()
 	policy := g.clientPolicy
 	groups := g.groupPolicy
 	g.mu.RUnlock()
 
-	tools := g.router.AggregatedTools()
+	tools := g.clientVisibleTools()
 	if policy != nil {
 		tools = policy.forPrincipal(principal).Filter(accessID, tools)
 	}

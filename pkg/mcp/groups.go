@@ -303,9 +303,10 @@ type GroupStatus struct {
 	MemberCount int    `json:"member_count"`
 	// Tools are the exposed (post-rewrite) tool names, sorted.
 	Tools []string `json:"tools"`
-	// Members carries the full exposed surface per tool: what a client on
-	// the group endpoint actually sees, plus the canonical origin. The web
-	// UI's what-the-model-sees detail reads this; Tools stays for the CLI.
+	// Members is the group's policy surface: the exposed tools and their
+	// canonical origin. A held server's tools are withheld from the client
+	// list on top of this surface; Members itself is not reduced by a hold.
+	// The web UI's what-the-model-sees detail reads this; Tools stays for the CLI.
 	Members []GroupToolStatus `json:"members"`
 	// Overrides maps canonical member names to their exposed names for
 	// renamed tools, and to "" for description/annotation-only overrides.

@@ -608,15 +608,21 @@ func (g *Gateway) SetFormatSavingsRecorder(recorder FormatSavingsRecorder) {
 }
 
 // SetSchemaVerifier wires in a SchemaVerifier for TOFU schema pinning.
-// action must be "warn" (default) or "block".
+// action must be "warn" (default) or "block". Leaving block mode, or
+// installing a nil verifier, releases every schema-pin hold. Notification
+// runs after g.mu is released.
 func (g *Gateway) SetSchemaVerifier(sv SchemaVerifier, action string) {
 	g.mu.Lock()
-	defer g.mu.Unlock()
 	g.schemaVerifier = sv
 	if action == "block" {
 		g.pinAction = "block"
 	} else {
 		g.pinAction = "warn"
+	}
+	clear := action != "block" || sv == nil
+	g.mu.Unlock()
+	if clear {
+		g.clearAllPinHolds()
 	}
 }
 
@@ -646,12 +652,79 @@ func (g *Gateway) ResetServerPins(serverName string) error {
 	return nil
 }
 
-// UnblockServer clears the block on a server that was blocked due to schema drift.
-// Called by the approve flow after the user accepts the updated tool definitions.
+// UnblockServer clears the schema-pin hold on serverName. A change notifies
+// connected clients. The A2A approval path calls this only after its own
+// clean tool pin verification.
 func (g *Gateway) UnblockServer(serverName string) {
+	g.setServerPinHeld(serverName, false)
+}
+
+// ServerPinHeld reports whether name is held for schema-pin approval.
+func (g *Gateway) ServerPinHeld(name string) bool {
+	return g.serverBlocked(name)
+}
+
+// setServerPinHeld sets or clears the schema-pin hold for name. It reports
+// whether the value changed. A change notifies list-change subscribers after
+// blockedMu is released. Safe to call while pendingMu is held: trigger only
+// arms a timer. Do not call it while g.mu is held.
+func (g *Gateway) setServerPinHeld(name string, held bool) bool {
+	if name == "" {
+		return false
+	}
 	g.blockedMu.Lock()
-	defer g.blockedMu.Unlock()
-	delete(g.blockedServers, serverName)
+	was := g.blockedServers[name]
+	if held == was {
+		g.blockedMu.Unlock()
+		return false
+	}
+	if held {
+		if g.blockedServers == nil {
+			g.blockedServers = make(map[string]bool)
+		}
+		g.blockedServers[name] = true
+	} else {
+		delete(g.blockedServers, name)
+	}
+	g.blockedMu.Unlock()
+	g.notifyPinHoldChanged(name)
+	return true
+}
+
+// notifyPinHoldChanged re-fingerprints tool lists and, when the live client
+// declares them, prompt and resource lists. A server that is not in the
+// router still gets the tool trigger.
+func (g *Gateway) notifyPinHoldChanged(name string) {
+	if g.listChanges == nil {
+		return
+	}
+	g.listChanges.trigger()
+	set := g.router.GetReplicaSet(name)
+	if set == nil || set.Client() == nil {
+		return
+	}
+	client := set.Client()
+	if declares(client, wantsPrompts) {
+		g.listChanges.triggerPrompts(name)
+	}
+	if declares(client, wantsResources) {
+		g.listChanges.triggerResources(name)
+	}
+}
+
+// clearAllPinHolds releases every schema-pin hold. Names are snapshotted so
+// notification does not run under blockedMu.
+func (g *Gateway) clearAllPinHolds() {
+	g.blockedMu.RLock()
+	names := make([]string, 0, len(g.blockedServers))
+	for name := range g.blockedServers {
+		names = append(names, name)
+	}
+	g.blockedMu.RUnlock()
+	sort.Strings(names)
+	for _, name := range names {
+		g.setServerPinHeld(name, false)
+	}
 }
 
 // pinningEnabledForServer reports whether schema pinning should run for serverName.
@@ -669,11 +742,24 @@ func (g *Gateway) pinningEnabledForServer(serverName string) bool {
 	return true
 }
 
-// handlePinDrift applies the configured drift policy to a list of schema changes.
-// In warn mode it logs a structured warning. In block mode it also marks the server blocked.
-func (g *Gateway) handlePinDrift(serverName string, drifts []SchemaDrift) {
+// handlePinDrift applies the configured drift policy. drifts is the tool
+// drift list after card and identity rows are removed. verifiedClean is
+// true only when VerifyOrPin succeeded with zero drifts before that filter,
+// so a card-only drift neither sets nor clears a hold. A clean verification
+// clears a hold in either mode and reports whether one was actually released.
+// A verification error must not reach here. Must not refresh the router or
+// start a listen loop: registration and replica recovery call this with
+// pendingMu held.
+func (g *Gateway) handlePinDrift(serverName string, drifts []SchemaDrift, verifiedClean bool) bool {
 	if len(drifts) == 0 {
-		return
+		if !verifiedClean {
+			return false
+		}
+		released := g.setServerPinHeld(serverName, false)
+		if released {
+			g.logger.Info("schema pin hold released", "server", serverName)
+		}
+		return released
 	}
 	g.logger.Warn("schema drift detected",
 		"server", serverName,
@@ -701,9 +787,7 @@ func (g *Gateway) handlePinDrift(serverName string, drifts []SchemaDrift) {
 		}
 	}
 	if g.pinAction == "block" {
-		g.blockedMu.Lock()
-		g.blockedServers[serverName] = true
-		g.blockedMu.Unlock()
+		g.setServerPinHeld(serverName, true)
 		g.logger.Warn("server blocked pending schema approval",
 			"server", serverName,
 			"hint", "run 'gridctl pins approve "+serverName+"' to resume")
@@ -711,6 +795,60 @@ func (g *Gateway) handlePinDrift(serverName string, drifts []SchemaDrift) {
 		g.logger.Warn("run 'gridctl pins approve "+serverName+"' to accept these changes or investigate the server",
 			"server", serverName)
 	}
+	return false
+}
+
+// clientVisibleTools returns AggregatedTools minus tools of servers held for
+// schema-pin approval. The fast path returns the router snapshot unchanged
+// when nothing is held. Operator surfaces keep the full inventory and must
+// not call this.
+func (g *Gateway) clientVisibleTools() []Tool {
+	if !g.anyServerPinHeld() {
+		return g.router.AggregatedTools()
+	}
+	tools := g.router.AggregatedTools()
+	out := make([]Tool, 0, len(tools))
+	for _, tool := range tools {
+		server, _, err := ParsePrefixedTool(tool.Name)
+		if err == nil && g.serverBlocked(server) {
+			continue
+		}
+		out = append(out, tool)
+	}
+	return out
+}
+
+func (g *Gateway) anyServerPinHeld() bool {
+	g.blockedMu.RLock()
+	defer g.blockedMu.RUnlock()
+	return len(g.blockedServers) > 0
+}
+
+// ReverifyServerPins re-runs schema verification for a live registered server
+// and applies the hold decision. An unknown server, or a server without
+// pinning enabled, returns nil. A verifier error is returned and the hold is
+// left unchanged. When the hold is released and no listen loop is running,
+// one is started for the current registration generation. Must not be called
+// with pendingMu held.
+func (g *Gateway) ReverifyServerPins(ctx context.Context, name string) error {
+	if err := ctx.Err(); err != nil {
+		return err
+	}
+	set := g.router.GetReplicaSet(name)
+	if set == nil || set.Client() == nil {
+		return nil
+	}
+	if !g.pinningEnabledForServer(name) {
+		return nil
+	}
+	released, err := g.applyClientPinVerification(ctx, name, set.Client())
+	if err != nil {
+		return err
+	}
+	if released {
+		g.startListenLoopIfAbsent(name)
+	}
+	return nil
 }
 
 // resolveOutputFormat returns the output format for the given server.
@@ -1690,9 +1828,10 @@ func (g *Gateway) registerReplicaSet(ctx context.Context, name, policy string, c
 			g.listChanges.triggerResources(name)
 		}
 	}
-	// Block mode marks the server before this point. A drifted registration
-	// stays registered so calls fail closed, but it must not open a listen
-	// stream that would deliver the unapproved list.
+	// Block mode holds the server before this point and withholds its tools,
+	// prompts, and resources from client lists. A drifted registration stays
+	// registered so calls fail closed, but it must not open a listen stream
+	// that would deliver the unapproved list. A later release starts the loop.
 	if !g.serverBlocked(name) {
 		g.startListenLoop(name, regGen)
 	}
@@ -1998,6 +2137,10 @@ func (g *Gateway) UnregisterMCPServerContext(ctx context.Context, name string) e
 			memberTools = g.router.ServerToolNames(name)
 		}
 	}
+	// Drop a schema-pin hold before the router forgets the client, so a
+	// reused name does not inherit it and a flip can still see prompt and
+	// resource declarations.
+	g.setServerPinHeld(name, false)
 	g.router.RemoveClient(name)
 	if set != nil {
 		set.retire()
@@ -2523,7 +2666,8 @@ func (g *Gateway) finishInitialize(session *Session, protocolVersion, group stri
 // HandleToolsList returns the composed client-visible list from
 // visibleToolsFor: the scoped catalog in full mode, the code-mode pair when
 // code mode is on, and search_tools, call_tool, and the pinned set when the
-// effective discovery mode is deferred.
+// effective discovery mode is deferred. Servers held for schema-pin approval
+// are excluded from the catalog and the pinned set.
 func (g *Gateway) HandleToolsList(ctx context.Context) (*ToolsListResult, error) {
 	tools := g.visibleToolsFor(
 		ClientAccessIDFromContext(ctx),
@@ -2721,8 +2865,9 @@ func (g *Gateway) dispatchToolsCall(ctx context.Context, params ToolCallParams, 
 		// Scope the code-mode tool universe to the connecting client. Code mode
 		// sources its search/execute surface from the same aggregated tool set
 		// as the direct path, so without this filter a scoped client could
-		// discover and call denied tools via code mode.
-		allTools := g.scopeToolsForContext(ctx, g.router.AggregatedTools())
+		// discover and call denied tools via code mode. Held servers are
+		// excluded so a poisoned definition never enters the sandbox.
+		allTools := g.scopeToolsForContext(ctx, g.clientVisibleTools())
 		// A group session's code-mode universe is the curated, rewritten
 		// surface. Renames stay server-prefixed here: the sandbox ACL and
 		// its callTool(server, tool) construction both need names that
@@ -2870,10 +3015,7 @@ func (g *Gateway) dispatchToolsCall(ctx context.Context, params ToolCallParams, 
 	)
 
 	// Reject calls to servers blocked due to schema drift.
-	g.blockedMu.RLock()
-	isBlocked := g.blockedServers[client.Name()]
-	g.blockedMu.RUnlock()
-	if isBlocked {
+	if g.serverBlocked(client.Name()) {
 		routeSpan.End()
 		attempt.SetResolved(client.Name(), toolName, replicaID)
 		state.set(runs.DispositionDenied, runs.StagePin, runs.ReasonSchemaPin, CompletionNotStarted)
@@ -3107,7 +3249,7 @@ func (g *Gateway) groupDenialMessage(ctx context.Context, group, toolName string
 	if !policy.Has(group) {
 		return fmt.Sprintf("Group %q no longer exists on this gateway. Reconnect or ask the operator which endpoint to use.", group)
 	}
-	exposed := policy.FilterAndRewrite(group, g.scopeToolsForContext(ctx, g.router.AggregatedTools()))
+	exposed := policy.FilterAndRewrite(group, g.scopeToolsForContext(ctx, g.clientVisibleTools()))
 	return fmt.Sprintf("Tool %q is not in group %q. The group exposes %d tools; list them with tools/list.",
 		toolName, group, len(exposed))
 }
@@ -3442,6 +3584,11 @@ type MCPServerStatus struct {
 	SubscriptionStream string     `json:"subscriptionStream,omitempty"`
 	AuthIssuer         string     `json:"authIssuer,omitempty"` // authorization server issuer, when known
 	AuthExpiry         *time.Time `json:"authExpiry,omitempty"` // access token expiry, when known
+
+	// PinHeld is true while block mode is withholding this server's tools,
+	// prompts, and resources pending schema approval. Omitted when false.
+	// toolCount and tools stay the full inventory.
+	PinHeld bool `json:"pinHeld,omitempty"`
 }
 
 // ReplicaStatus reports the live state of a single replica within a
@@ -3646,6 +3793,7 @@ func (g *Gateway) Status() []MCPServerStatus {
 			OutputFormat:  outputFormat,
 			ToolWhitelist: meta.Tools,
 			Description:   meta.Description,
+			PinHeld:       g.serverBlocked(name),
 		}
 		if meta.A2A {
 			status.Endpoint = ""

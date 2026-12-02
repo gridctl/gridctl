@@ -223,7 +223,7 @@ func (g *Gateway) pinnedVisible(accessID, group string, principal bool, pins []s
 	policy := g.clientPolicy
 	groups := g.groupPolicy
 	g.mu.RUnlock()
-	tools := g.router.AggregatedTools()
+	tools := g.clientVisibleTools()
 	if policy != nil {
 		tools = policy.forPrincipal(principal).Filter(accessID, tools)
 	}
@@ -281,7 +281,7 @@ func (g *Gateway) handleSearchTools(ctx context.Context, params ToolCallParams) 
 		limit = n
 	}
 
-	canonical := g.scopeToolsForContext(ctx, g.router.AggregatedTools())
+	canonical := g.scopeToolsForContext(ctx, g.clientVisibleTools())
 	group := GroupFromContext(ctx)
 	totalVisible := len(canonical)
 	if group != "" {
