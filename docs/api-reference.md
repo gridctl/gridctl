@@ -2814,7 +2814,7 @@ Fields on each modified tool:
 #### `POST /api/pins/{server}/approve`
 
 Re-pins the current live tool definitions for a server, clearing drift status.
-Ordinary servers supply tools through the running gateway router. In block mode, a clean re-verify then releases the hold without a restart and returns the same 200 body. If the live definitions changed again, the response is still 200 and the server stays held. Optional JSON
+Ordinary servers supply tools through the running gateway router. In block mode, a clean re-verify then releases the hold without a restart and returns the same 200 body. Re-verify reads replica 0's cached tools, so an unhealthy replica is included. A registered server with no live client is not re-verified: approve still returns 200 and the hold stays until a later verification. If the live definitions changed again, the response is still 200 and the server stays held. Optional JSON
 body: `{"expected_server_hash":"<live_server_hash from diff>","reason":"<why>","evidence":["<opaque ref>"],"approved_by":"<name>"}`.
 `reason` and `evidence` are optional. An empty reason is allowed. Evidence references are stored as text and never fetched. A mismatched
 hash returns `409`; an empty body retains ordinary unconditional approval.
@@ -2855,7 +2855,7 @@ curl -X POST -H "Authorization: Bearer $TOKEN" http://localhost:8180/api/pins/gi
 #### `DELETE /api/pins/{server}`
 
 Deletes ordinary tool pins for a server, which will be re-pinned on the next
-deploy. The approvals log is left in place, so the fresh pin still shows the prior entries. A held registered server is re-verified after the delete and released when that check is clean. A server that is not held is not re-verified. Card-trust records cannot be reset through this endpoint: it returns
+deploy. The approvals log is left in place, so the fresh pin still shows the prior entries. A held registered server with a live client is re-verified after the delete, including when that replica is unhealthy, and released when that check is clean. A registered server with no live client is not re-verified and stays held. A server that is not held is not re-verified. Card-trust records cannot be reset through this endpoint: it returns
 `409` with `A2A card trust requires hash-bound approval`.
 
 **Auth:** Yes
@@ -2869,7 +2869,7 @@ curl -X DELETE -H "Authorization: Bearer $TOKEN" http://localhost:8180/api/pins/
 **Errors:**
 - `404` - No pins found for that server
 - `409` - Card trust requires hash-bound approval
-- `500` - The pin was deleted, but re-verification of a held registered server failed (`Pins reset, but re-verification failed; the server is still held: ...`). The server stays held. A reset of a server that is not held does not re-verify and returns 204.
+- `500` - The pin was deleted, but re-verification of a held registered server failed (`Pins reset, but re-verification failed; the server is still held: ...`). The server stays held. A reset of a server that is not held, or of a held server with no live client, does not re-verify and returns 204. The no-client case stays held.
 - `503` - Pin store not available
 
 ---
@@ -4402,7 +4402,7 @@ Tool events use the same visible-list fingerprint as the handshake path, includi
 
 At most 16 streams may be open per access identity, and 256 overall. A request over either limit is HTTP 200 with `-32603` and `listen stream limit exceeded: 16 per client` or `listen stream limit exceeded: 256 overall`. Closing a stream frees its slot. Client disconnect ends the stream with no final result. Gateway shutdown writes the final JSON-RPC result (`resultType: "complete"`, the same subscription id in `_meta`) and then closes. Listen streams are not sessions and do not appear in `/api/sessions`.
 
-The gateway opens one downstream `subscriptions/listen` stream per registered stateless HTTP server that declares `tools.listChanged`, `prompts.listChanged`, or `resources.listChanged`, requesting only those declared kinds. An SSE URL reaches that path only when `protocol_generation` is pinned to `stateless`; it is the same HTTP client. Handshake-era servers keep POST-response-stream handling. A server that declares none of the three capabilities gets no stream. A registration blocked by schema pins stays registered and opens no stream. Stream loss reconnects with backoff (1 second, doubling, 30 second cap, jitter). An acknowledged stream resets that delay to 1 second; only a connect that never reaches the acknowledgement counts as a failure. Every successful connect refreshes that server's tools. A later connect also reindexes resources when that kind was requested, so a missed resource event is not silent. The first connect does not send a second resource notification; registration already did. Untagged or foreign-tagged notifications on the downstream stream are ignored. `subscriptionStream` reports the state; see the [server status fields](#get-apistatus).
+The gateway opens one downstream `subscriptions/listen` stream per registered stateless HTTP server that declares `tools.listChanged`, `prompts.listChanged`, or `resources.listChanged`, requesting only those declared kinds. An SSE URL reaches that path only when `protocol_generation` is pinned to `stateless`; it is the same HTTP client. Handshake-era servers keep POST-response-stream handling. A server that declares none of the three capabilities gets no stream. A registration blocked by schema pins stays registered and opens no stream. Approve and reset open the stream when they release the hold. A clean verification on reconnect or replica recovery releases the hold and does not open the stream that registration skipped. Stream loss reconnects with backoff (1 second, doubling, 30 second cap, jitter). An acknowledged stream resets that delay to 1 second; only a connect that never reaches the acknowledgement counts as a failure. Every successful connect refreshes that server's tools. A later connect also reindexes resources when that kind was requested, so a missed resource event is not silent. The first connect does not send a second resource notification; registration already did. Untagged or foreign-tagged notifications on the downstream stream are ignored. `subscriptionStream` reports the state; see the [server status fields](#get-apistatus).
 
 `tools/call` responses use `Cache-Control: no-store` in both generations. A2A
 `task_get` and `task_cancel` are ordinary tools reached through this method;

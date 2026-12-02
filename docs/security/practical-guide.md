@@ -125,7 +125,7 @@ For sharing, use [stack export](../cli-reference.md#export-semantics) or the Sta
 
 ## Review pins, findings, and imported content
 
-Schema pins record trust on first use. Drift handling defaults to `warn`, which logs and keeps serving the changed definitions. `gateway.security.schema_pinning.action: block` withholds the drifted server's tools, prompts, and resources from client-facing lists and refuses its calls until `gridctl pins approve` or `gridctl pins reset`. A re-verify failure leaves the server held. Check global and per-server enablement rather than assuming a local setting installs a verifier.
+Schema pins record trust on first use. Drift handling defaults to `warn`, which logs and keeps serving the changed definitions. `gateway.security.schema_pinning.action: block` withholds the drifted server's tools, prompts, and resources from client-facing lists and refuses its calls until `gridctl pins approve` or `gridctl pins reset`. Re-verify reads the registered client's cached tools, so an unhealthy replica is included. A registered server with no live client is not re-verified and stays held. A re-verify failure leaves the server held. Check global and per-server enablement rather than assuming a local setting installs a verifier.
 
 Context fragments use the same observation model on a stackless store. `gridctl ctx pins verify` reports pin drift (exit 1) without blocking projection, and `gridctl ctx pins diff <name>` shows the pinned and current documents plus the `composite_hash` an approval must echo. Approving that hash records consent. It does not establish that the fragment is safe to load. See [Fragment pins](../global-context.md#fragment-pins).
 
