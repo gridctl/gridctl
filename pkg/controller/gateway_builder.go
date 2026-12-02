@@ -599,26 +599,11 @@ func (b *GatewayBuilder) Run(ctx context.Context, inst *GatewayInstance, verbose
 	registrar.SetBasePort(b.config.BasePort)
 	if inst.Broker != nil {
 		registrar.SetAuthBroker(inst.Broker)
-		// After a successful login, re-drive registration for the server so
-		// it comes live without waiting for a restart or reload. Detached
-		// from the login request's context: registration outlives it.
+		// After a successful login, register the server from the applied
+		// stack so it comes live without a restart or another reload.
+		// Detached from the login request's context: registration outlives it.
 		inst.Broker.SetOnAuthorized(func(name string) {
-			go func() {
-				stack := b.listenerStack()
-				if stack == nil {
-					return
-				}
-				for _, srv := range stack.MCPServers {
-					if srv.Name != name || !srv.IsEnabled() {
-						continue
-					}
-					if err := registrar.RegisterOne(context.WithoutCancel(ctx), srv, nil, b.stackPath); err != nil {
-						slog.New(bufferHandler).Warn("re-registration after authorization failed",
-							"server", name, "error", err)
-					}
-					return
-				}
-			}()
+			go b.registerAuthorized(context.WithoutCancel(ctx), name, slog.New(bufferHandler), registrar.RegisterOne)
 		})
 	}
 	registrar.RegisterAll(ctx, b.result, b.listenerStack(), b.stackPath)
@@ -657,6 +642,40 @@ func (b *GatewayBuilder) Run(ctx context.Context, inst *GatewayInstance, verbose
 
 	// Wait for shutdown signal or server error
 	return b.waitForShutdown(ctx, inst, bufferHandler, serverErr, verbose)
+}
+
+// registerAuthorized registers one enabled server from the applied stack
+// after a successful login. It reads only that published stack, never
+// b.stack. A nil pointer means no stack has been applied. The stack is
+// read-only. A missing or disabled server logs one warning and returns.
+func (b *GatewayBuilder) registerAuthorized(ctx context.Context, name string, logger *slog.Logger, register func(context.Context, config.MCPServer, []ReplicaRuntime, string) error) {
+	if logger == nil {
+		logger = logging.NewDiscardLogger()
+	}
+	srv, ok := enabledAppliedServer(b.appliedStack(), name)
+	if !ok {
+		logger.Warn("authorized server is not an enabled server in the applied stack; not registering", "server", name)
+		return
+	}
+	if register == nil {
+		logger.Warn("re-registration after authorization failed", "server", name, "error", errors.New("nil register function"))
+		return
+	}
+	if err := register(ctx, srv, nil, b.stackPath); err != nil {
+		logger.Warn("re-registration after authorization failed", "server", name, "error", err)
+	}
+}
+
+func enabledAppliedServer(stack *config.Stack, name string) (config.MCPServer, bool) {
+	if stack == nil || name == "" {
+		return config.MCPServer{}, false
+	}
+	for _, srv := range stack.MCPServers {
+		if srv.Name == name && srv.IsEnabled() {
+			return srv, true
+		}
+	}
+	return config.MCPServer{}, false
 }
 
 // buildLogging creates or reuses the log buffer and handler.

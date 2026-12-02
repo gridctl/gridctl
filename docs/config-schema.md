@@ -879,7 +879,10 @@ is not sent downstream and is not a credential.
 
 With `type: oauth`, an unauthorized server deploys in a `needs auth` state
 instead of failing the stack; run `gridctl auth login <name>` (or use the
-web UI) to authorize once. The redirect is
+web UI) to authorize once. That login registers the server, including one
+added, edited, or enabled by hot reload, with no daemon restart and no
+second reload. A login for a name with no enabled server in the applied
+stack logs a warning and does not register. The redirect is
 `http://localhost:<port>/oauth/callback` unless [`gateway.public_url`](#gateway)
 is set, in which case it is `<public_url>/oauth/callback`. Tokens are stored
 encrypted under `~/.gridctl/oauth/` keyed by the server URL, refresh

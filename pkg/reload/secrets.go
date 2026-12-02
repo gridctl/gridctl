@@ -33,8 +33,10 @@ func (h *Handler) SeedResolved(values map[string]string, unresolved map[string]e
 	h.unresolved = copyErrorMap(unresolved)
 }
 
-// SetOnResolvedApplied receives the resolved stack after a successful pass.
-// It must not rebuild that stack from the literal configuration.
+// SetOnResolvedApplied receives the applied stack after every successful
+// pass. This is the literal stack itself when the stack has no secret
+// references. The callback must treat it as read-only and must not rebuild
+// it from the literal configuration.
 func (h *Handler) SetOnResolvedApplied(fn func(*config.Stack)) {
 	h.mu.Lock()
 	defer h.mu.Unlock()
@@ -49,8 +51,11 @@ func (h *Handler) SeedResolvedStack(stack *config.Stack) {
 	h.resolvedStack = stack
 }
 
-func (h *Handler) publishResolved(resolved, literal *config.Stack) {
-	if resolved == nil || resolved == literal {
+// publishResolved records the applied stack and notifies the controller.
+// When the stack has no secret references, resolved is literal itself and
+// must still be published: the post-login hook reads this copy.
+func (h *Handler) publishResolved(resolved, _ *config.Stack) {
+	if resolved == nil {
 		return
 	}
 	h.resolvedStack = resolved

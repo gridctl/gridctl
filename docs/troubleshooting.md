@@ -653,6 +653,10 @@ The server was unreachable during gridctl's registration attempt. Registration i
    ```
 3. Servers whose failure cannot heal on its own are not retried: authorization failures (for a broker-managed OAuth server, fix with `gridctl auth login <name>`; for a raw 401 from a server with no `auth:` block, add `auth: {type: oauth}` or the correct static credentials to that server in stack.yaml), configuration errors (fix stack.yaml and reload), and container HTTP/SSE servers whose container was removed after the readiness timeout (fix with `gridctl reload` after a config change, or re-apply).
 
+### OAuth server stays unregistered after login
+
+On v1.0.0-rc.3 through v1.0.0-rc.9, a hot reload of a stack with no `${secret:}` references does not publish the reloaded stack to the post-login hook. After login, an OAuth server added by reload stays unregistered, a server whose `url` or `auth` block was edited by reload is registered again from its pre-reload definition, and a server that was disabled at startup and enabled by reload stays unregistered. Restart the daemon with `gridctl destroy` then `gridctl apply`, or upgrade. A current build registers the reloaded server after login. See [Downstream OAuth](#downstream-oauth).
+
 ### Client shows "gridctl-gateway" instead of my config entry name
 
 **Symptoms:**
@@ -1107,6 +1111,8 @@ A 503 `authorization server unavailable` without a challenge means verification 
 OAuth issuer, audience, JWKS URL, required scopes, and identity claim are restart-only. Follow [restart recovery](#gateway-security-requires-a-restart) after changing them. A different principal cannot reuse an existing handshake session: POST, GET, and DELETE return 404 `session expired`; initialize a new session with the intended principal. See [OAuth configuration](config-schema.md#oauth-resource-server-mode) for issuer setup and limitations.
 
 ## Downstream OAuth
+
+A successful login registers an enabled server, including one added, edited, or enabled by hot reload, with no daemon restart and no second reload. A login for a name with no enabled server in the applied stack logs `authorized server is not an enabled server in the applied stack; not registering` and does not register. On v1.0.0-rc.3 through v1.0.0-rc.9, see [OAuth server stays unregistered after login](#oauth-server-stays-unregistered-after-login).
 
 ### Redirect goes to localhost behind a proxy
 
