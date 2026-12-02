@@ -335,7 +335,7 @@ func (g *Gateway) HandleResourcesList(ctx context.Context) (*RawResourcesListRes
 		entries = []json.RawMessage{}
 	}
 	result := &RawResourcesListResult{Resources: entries}
-	result.StatelessResultFields = aggregateRawListCacheMeta(registryContributed, contributing)
+	result.StatelessResultFields = aggregateRawListCacheMeta(g.listScopedToCaller(ctx), registryContributed, contributing)
 	return result, nil
 }
 
@@ -364,7 +364,7 @@ func (g *Gateway) HandleResourceTemplatesList(ctx context.Context) *RawResourceT
 		entries = []json.RawMessage{}
 	}
 	result := &RawResourceTemplatesListResult{ResourceTemplates: entries}
-	result.StatelessResultFields = aggregateRawListCacheMeta(false, contributing)
+	result.StatelessResultFields = aggregateRawListCacheMeta(g.listScopedToCaller(ctx), false, contributing)
 	return result
 }
 

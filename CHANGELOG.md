@@ -51,6 +51,8 @@ All notable changes to gridctl will be documented in this file.
 
 ### Bug Fixes
 
+- Stateless list cache metadata now stamps `cacheScope` as `private` when the caller or the gateway's composition shaped the result. This is a fix: `tools/list`, `prompts/list`, `resources/list`, `resources/templates/list`, and `server/discover` return `private` on a group endpoint or when a `clients:` block is configured, and `tools/list` and `server/discover` also return `private` when code mode is on, discovery is deferred, or the request carries a `discovery` override. `ttlMs` is unchanged. An unscoped caller with no `clients:` block still receives `public` when every contributor is public.
+
 - Task methods (`tasks/get`, `tasks/update`, and `tasks/cancel`) now honor client profiles and groups on `/mcp` and group endpoints. This is a fix to scoping, not a new feature: a caller who cannot see the task server gets the same error as a gateway with no task server, and nothing is sent downstream. With several task servers, a caller who can see exactly one is now routed to it. Outbound task requests carry `Mcp-Name` set to `params.taskId`, and inbound stateless task requests must carry a matching `Mcp-Name` (missing or mismatched is `-32020`, HTTP 400).
 
 - Under reduced motion, spinners in the web UI pulse in opacity instead of freezing, so a busy control stays distinguishable from an idle one. Selecting a tool in the Tools workspace scrolls instantly, and Zoom to fit, Zoom in, and Zoom out from the keyboard shortcuts and the command palette change the viewport instantly. Without the reduced-motion preference, spinner speed, scrolling, and viewport durations are unchanged. This restores the intended reduced-motion behavior.
