@@ -24,7 +24,9 @@ const (
 
 // mcpNameForRequest returns the Mcp-Name source value for a method, per
 // the spec's standard-header table: params.name for tools/call and
-// prompts/get, params.uri for resources/read, "" for everything else.
+// prompts/get, params.uri for resources/read, and params.taskId for
+// tasks/get, tasks/update, and tasks/cancel (SEP-2663). Everything else
+// returns "".
 func mcpNameForRequest(method string, params json.RawMessage) string {
 	var key string
 	switch method {
@@ -32,6 +34,8 @@ func mcpNameForRequest(method string, params json.RawMessage) string {
 		key = "name"
 	case "resources/read":
 		key = "uri"
+	case "tasks/get", "tasks/update", "tasks/cancel":
+		key = "taskId"
 	default:
 		return ""
 	}

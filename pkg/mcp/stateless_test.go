@@ -7,6 +7,7 @@ import (
 	"net/http"
 	"net/http/httptest"
 	"strings"
+	"sync"
 	"testing"
 	"time"
 
@@ -227,6 +228,39 @@ func TestStateless_HeaderValidation(t *testing.T) {
 				t.Fatalf("expected -32020, got %+v", resp.Error)
 			}
 		})
+	}
+
+	// Task methods mirror params.taskId. A missing or wrong Mcp-Name is
+	// the same -32020 rejection, and it is decided before any relay.
+	taskGW := NewGateway()
+	taskLog := &taskRelayLog{}
+	taskGW.Router().AddClient(recordingTaskFake("tasky", taskLog))
+	taskSrv := NewStreamableHTTPServer(taskGW, nil)
+	taskMutations := []struct {
+		name   string
+		mutate func(*http.Request)
+	}{
+		{"missing Mcp-Name", func(r *http.Request) { r.Header.Del(headerMcpName) }},
+		{"Mcp-Name mismatch", func(r *http.Request) { r.Header.Set(headerMcpName, "other") }},
+	}
+	for _, method := range taskMethods() {
+		for _, tc := range taskMutations {
+			t.Run(method+" "+tc.name, func(t *testing.T) {
+				before := len(taskLog.calls)
+				r := statelessRequest(t, statelessBody(t, 1, method, map[string]any{"taskId": "t1"}))
+				tc.mutate(r)
+				w, resp := doStateless(t, taskSrv, r)
+				if w.Code != http.StatusBadRequest {
+					t.Fatalf("expected 400, got %d: %s", w.Code, w.Body.String())
+				}
+				if resp.Error == nil || resp.Error.Code != ErrCodeHeaderMismatch {
+					t.Fatalf("expected -32020, got %+v", resp.Error)
+				}
+				if len(taskLog.calls) != before {
+					t.Fatalf("header rejection reached downstream: %v", taskLog.calls)
+				}
+			})
+		}
 	}
 }
 
@@ -637,4 +671,363 @@ func TestStateless_WhitelistHiddenToolIsUnknown(t *testing.T) {
 			t.Fatalf("visible call did not reach downstream: %v", c.called)
 		}
 	})
+}
+
+// taskRelayLog records which downstream fake received a relayed call.
+type taskRelayLog struct {
+	calls []string
+}
+
+func (l *taskRelayLog) add(server, method string) {
+	l.calls = append(l.calls, server+" "+method)
+}
+
+// recordingTaskFake is taskCapableFake with one tool and a call log.
+// Group membership reads the router's prefixed-name map, which only
+// RefreshTools fills, so group tests must call RefreshTools after
+// AddClient. The profile path does not consult this tool list.
+func recordingTaskFake(name string, log *taskRelayLog) *RPCClient {
+	ft := &fakeTransport{
+		callFn: func(_ context.Context, method string, _ any, result any) error {
+			if log != nil {
+				log.add(name, method)
+			}
+			if raw, ok := result.(*json.RawMessage); ok {
+				body, err := json.Marshal(map[string]any{
+					"resultType": "complete",
+					"task": map[string]any{
+						"taskId":       "t1",
+						"status":       "working",
+						"echoedMethod": method,
+						"server":       name,
+					},
+				})
+				if err != nil {
+					return err
+				}
+				*raw = body
+			}
+			return nil
+		},
+	}
+	r := newFakeRPCClient(name, ft)
+	r.SetEra(EraStateless)
+	r.SetDownstreamCapabilities(Capabilities{
+		Extensions: map[string]json.RawMessage{TasksExtensionID: json.RawMessage(`{}`)},
+	})
+	r.SetTools([]Tool{{Name: "echo", InputSchema: json.RawMessage(`{"type":"object"}`)}})
+	return r
+}
+
+func taskMethods() []string {
+	return []string{"tasks/get", "tasks/update", "tasks/cancel"}
+}
+
+func taskRequest(t *testing.T, method, clientID, group string) *http.Request {
+	t.Helper()
+	r := statelessRequest(t, statelessBody(t, 1, method, map[string]any{"taskId": "t1"}))
+	if clientID != "" {
+		r.Header.Set(ClientAccessIDHeader, clientID)
+	}
+	if group != "" {
+		r = r.WithContext(WithGroup(r.Context(), group))
+	}
+	return r
+}
+
+func statelessRaw(t *testing.T, srv *StreamableHTTPServer, r *http.Request) (int, string) {
+	t.Helper()
+	w := httptest.NewRecorder()
+	srv.ServeHTTP(w, r)
+	return w.Code, w.Body.String()
+}
+
+func noTaskServerBody(t *testing.T, method string) (int, string) {
+	t.Helper()
+	srv := NewStreamableHTTPServer(NewGateway(), nil)
+	return statelessRaw(t, srv, taskRequest(t, method, "", ""))
+}
+
+func TestStateless_TaskRelayHonorsClientProfile(t *testing.T) {
+	g := NewGateway()
+	log := &taskRelayLog{}
+	g.Router().AddClient(recordingTaskFake("tasky", log))
+	g.SetClientAccessPolicy(NewClientAccessPolicy(&ClientAccessSpec{
+		Default: "deny",
+		Profiles: map[string]ClientProfileSpec{
+			"allowed": {Servers: []string{"tasky"}},
+		},
+	}))
+	srv := NewStreamableHTTPServer(g, nil)
+
+	for _, method := range taskMethods() {
+		t.Run(method+" outsider", func(t *testing.T) {
+			before := len(log.calls)
+			gotCode, gotBody := statelessRaw(t, srv, taskRequest(t, method, "outsider", ""))
+			wantCode, wantBody := noTaskServerBody(t, method)
+			if gotCode != wantCode || gotBody != wantBody {
+				t.Fatalf("outsider refusal differs from a gateway with no task server:\n got %d %s\nwant %d %s", gotCode, gotBody, wantCode, wantBody)
+			}
+			if len(log.calls) != before {
+				t.Fatalf("refused caller reached downstream: %v", log.calls)
+			}
+		})
+		t.Run(method+" allowed", func(t *testing.T) {
+			before := len(log.calls)
+			w, resp := doStateless(t, srv, taskRequest(t, method, "allowed", ""))
+			if w.Code != http.StatusOK || resp.Error != nil {
+				t.Fatalf("allowed %s: %d %+v", method, w.Code, resp.Error)
+			}
+			if !strings.Contains(string(resp.Result), `"server":"tasky"`) || !strings.Contains(string(resp.Result), `"echoedMethod":"`+method+`"`) {
+				t.Fatalf("result not relayed: %s", resp.Result)
+			}
+			if len(log.calls) != before+1 || log.calls[len(log.calls)-1] != "tasky "+method {
+				t.Fatalf("allowed call log = %v", log.calls)
+			}
+		})
+	}
+}
+
+func TestStateless_TaskRelayHonorsGroup(t *testing.T) {
+	g := NewGateway()
+	log := &taskRelayLog{}
+	g.Router().AddClient(recordingTaskFake("tasky", log))
+	g.Router().RefreshTools()
+	g.SetGroupPolicy(NewGroupPolicy(GroupsSpec{
+		"in":  {Tools: []string{"tasky__echo"}},
+		"out": {Tools: []string{"other__echo"}},
+	}))
+	srv := NewStreamableHTTPServer(g, nil)
+
+	for _, method := range taskMethods() {
+		t.Run(method+" excluded", func(t *testing.T) {
+			before := len(log.calls)
+			gotCode, gotBody := statelessRaw(t, srv, taskRequest(t, method, "", "out"))
+			wantCode, wantBody := noTaskServerBody(t, method)
+			if gotCode != wantCode || gotBody != wantBody {
+				t.Fatalf("group refusal differs from a gateway with no task server:\n got %d %s\nwant %d %s", gotCode, gotBody, wantCode, wantBody)
+			}
+			if len(log.calls) != before {
+				t.Fatalf("excluded group reached downstream: %v", log.calls)
+			}
+		})
+		t.Run(method+" included", func(t *testing.T) {
+			before := len(log.calls)
+			w, resp := doStateless(t, srv, taskRequest(t, method, "", "in"))
+			if w.Code != http.StatusOK || resp.Error != nil {
+				t.Fatalf("included %s: %d %+v", method, w.Code, resp.Error)
+			}
+			if !strings.Contains(string(resp.Result), `"server":"tasky"`) {
+				t.Fatalf("included group did not relay: %s", resp.Result)
+			}
+			if len(log.calls) != before+1 {
+				t.Fatalf("included group call log = %v", log.calls)
+			}
+		})
+	}
+}
+
+func TestStateless_TaskRelayUsesPrincipalAlias(t *testing.T) {
+	// Exact raw-subject alias precedence matches tools/call. A profile
+	// keyed by the normalized subject would hide tasky; the principal
+	// must win that race. A different subject is refused.
+	g := NewGateway()
+	log := &taskRelayLog{}
+	g.Router().AddClient(recordingTaskFake("tasky", log))
+	g.SetClientAccessPolicy(NewClientAccessPolicy(&ClientAccessSpec{
+		Default: "deny",
+		Profiles: map[string]ClientProfileSpec{
+			"alice":                          {Aliases: []string{testPrincipal}, Servers: []string{"tasky"}},
+			NormalizeClientID(testPrincipal): {Servers: []string{"hidden"}},
+			"cursor":                         {Servers: []string{"hidden"}},
+		},
+	}))
+	srv := NewStreamableHTTPServer(g, nil)
+
+	allowed := taskRequest(t, "tasks/get", "cursor", "")
+	allowed = allowed.WithContext(WithPrincipal(allowed.Context(), testPrincipal))
+	w, resp := doStateless(t, srv, allowed)
+	if w.Code != http.StatusOK || resp.Error != nil || !strings.Contains(string(resp.Result), `"server":"tasky"`) {
+		t.Fatalf("principal alias must relay: %d %+v %s", w.Code, resp.Error, resp.Result)
+	}
+	if len(log.calls) != 1 || log.calls[0] != "tasky tasks/get" {
+		t.Fatalf("principal call log = %v", log.calls)
+	}
+
+	other := taskRequest(t, "tasks/get", "cursor", "")
+	other = other.WithContext(WithPrincipal(other.Context(), "Bob+/Subject="))
+	before := len(log.calls)
+	gotCode, gotBody := statelessRaw(t, srv, other)
+	wantCode, wantBody := noTaskServerBody(t, "tasks/get")
+	if gotCode != wantCode || gotBody != wantBody {
+		t.Fatalf("other principal differs from no task server:\n got %d %s\nwant %d %s", gotCode, gotBody, wantCode, wantBody)
+	}
+	if len(log.calls) != before {
+		t.Fatalf("other principal reached downstream: %v", log.calls)
+	}
+}
+
+func TestStateless_TaskDiscoverAndStatusStayUnfiltered(t *testing.T) {
+	g := NewGateway()
+	g.Router().AddClient(taskCapableFake("tasky"))
+	srv := NewStreamableHTTPServer(g, nil)
+
+	_, openDiscover := statelessRaw(t, srv, statelessRequest(t, statelessBody(t, 1, "server/discover", nil)))
+	openExtensions := append([]string(nil), g.DeclaredExtensions()...)
+
+	g.SetClientAccessPolicy(NewClientAccessPolicy(&ClientAccessSpec{Default: "deny"}))
+	outsider := statelessRequest(t, statelessBody(t, 1, "server/discover", nil))
+	outsider.Header.Set(ClientAccessIDHeader, "outsider")
+	_, deniedDiscover := statelessRaw(t, srv, outsider)
+	if deniedDiscover != openDiscover {
+		t.Fatalf("server/discover changed for a caller who cannot see the task server:\n got %s\nwant %s", deniedDiscover, openDiscover)
+	}
+	if !strings.Contains(deniedDiscover, TasksExtensionID) {
+		t.Fatalf("discover dropped the tasks advertisement: %s", deniedDiscover)
+	}
+	deniedExtensions := g.DeclaredExtensions()
+	if len(deniedExtensions) != len(openExtensions) {
+		t.Fatalf("DeclaredExtensions = %v, want %v", deniedExtensions, openExtensions)
+	}
+	for i := range openExtensions {
+		if deniedExtensions[i] != openExtensions[i] {
+			t.Fatalf("DeclaredExtensions = %v, want %v", deniedExtensions, openExtensions)
+		}
+	}
+	if g.taskCapableServerName(nil) != "tasky" {
+		t.Fatal("unfiltered name lookup changed")
+	}
+	hidden := WithClientAccessID(context.Background(), "outsider")
+	if name := g.taskCapableServerName(func(n string) bool { return g.serverVisible(hidden, n) }); name != "" {
+		t.Fatalf("scoped name lookup returned %q for a hidden server", name)
+	}
+}
+
+func TestStateless_TaskRelayCountsAfterVisibilityFilter(t *testing.T) {
+	g := NewGateway()
+	log1 := &taskRelayLog{}
+	log2 := &taskRelayLog{}
+	g.Router().AddClient(recordingTaskFake("tasky1", log1))
+	g.Router().AddClient(recordingTaskFake("tasky2", log2))
+	g.SetClientAccessPolicy(NewClientAccessPolicy(&ClientAccessSpec{
+		Default: "deny",
+		Profiles: map[string]ClientProfileSpec{
+			"one":  {Servers: []string{"tasky1"}},
+			"two":  {Servers: []string{"tasky2"}},
+			"both": {Servers: []string{"tasky1", "tasky2"}},
+		},
+	}))
+	srv := NewStreamableHTTPServer(g, nil)
+
+	w, resp := doStateless(t, srv, taskRequest(t, "tasks/get", "one", ""))
+	if w.Code != http.StatusOK || resp.Error != nil || !strings.Contains(string(resp.Result), `"server":"tasky1"`) {
+		t.Fatalf("caller who sees one server: %d %+v %s", w.Code, resp.Error, resp.Result)
+	}
+	if len(log1.calls) != 1 || len(log2.calls) != 0 {
+		t.Fatalf("routed to the wrong server: %v %v", log1.calls, log2.calls)
+	}
+
+	w, resp = doStateless(t, srv, taskRequest(t, "tasks/update", "two", ""))
+	if w.Code != http.StatusOK || resp.Error != nil || !strings.Contains(string(resp.Result), `"server":"tasky2"`) {
+		t.Fatalf("caller who sees the other server: %d %+v %s", w.Code, resp.Error, resp.Result)
+	}
+	if len(log2.calls) != 1 {
+		t.Fatalf("second visible server was not used: %v", log2.calls)
+	}
+
+	ambiguous := NewStreamableHTTPServer(func() *Gateway {
+		ag := NewGateway()
+		ag.Router().AddClient(taskCapableFake("tasky1"))
+		ag.Router().AddClient(taskCapableFake("tasky2"))
+		return ag
+	}(), nil)
+	before1, before2 := len(log1.calls), len(log2.calls)
+	_, wantAmbiguous := statelessRaw(t, ambiguous, taskRequest(t, "tasks/cancel", "", ""))
+	gotCode, gotBody := statelessRaw(t, srv, taskRequest(t, "tasks/cancel", "both", ""))
+	if gotCode != http.StatusOK || gotBody != wantAmbiguous || !strings.Contains(gotBody, "multiple servers") {
+		t.Fatalf("two visible servers:\n got %d %s\nwant %d %s", gotCode, gotBody, http.StatusOK, wantAmbiguous)
+	}
+	if len(log1.calls) != before1 || len(log2.calls) != before2 {
+		t.Fatalf("ambiguous caller reached downstream: %v %v", log1.calls, log2.calls)
+	}
+
+	gotCode, gotBody = statelessRaw(t, srv, taskRequest(t, "tasks/get", "outsider", ""))
+	wantCode, wantBody := noTaskServerBody(t, "tasks/get")
+	if gotCode != wantCode || gotBody != wantBody || strings.Contains(gotBody, "multiple servers") {
+		t.Fatalf("caller who sees neither must match no-server, not multiple:\n got %d %s\nwant %d %s", gotCode, gotBody, wantCode, wantBody)
+	}
+	if len(log1.calls) != before1 || len(log2.calls) != before2 {
+		t.Fatalf("hidden fleet reached downstream: %v %v", log1.calls, log2.calls)
+	}
+}
+
+func TestMcpNameForRequest_TaskMethods(t *testing.T) {
+	params := json.RawMessage(`{"taskId":"t1"}`)
+	for _, method := range taskMethods() {
+		if got := mcpNameForRequest(method, params); got != "t1" {
+			t.Errorf("%s = %q, want t1", method, got)
+		}
+	}
+	if got := mcpNameForRequest("tasks/get", json.RawMessage(`{}`)); got != "" {
+		t.Errorf("missing taskId = %q, want empty", got)
+	}
+	if got := mcpNameForRequest("tools/list", params); got != "" {
+		t.Errorf("tools/list = %q, want empty", got)
+	}
+}
+
+func TestStateless_EncodedTaskIDValidates(t *testing.T) {
+	srv := NewStreamableHTTPServer(NewGateway(), nil)
+	r := statelessRequest(t, statelessBody(t, 1, "tasks/get", map[string]any{"taskId": "tâche"}))
+	w, resp := doStateless(t, srv, r)
+	if w.Code == http.StatusBadRequest && resp.Error != nil && resp.Error.Code == ErrCodeHeaderMismatch {
+		t.Fatalf("sentinel-encoded matching task id must validate: %+v", resp.Error)
+	}
+}
+
+func TestClient_TaskMethodsCarryMcpName(t *testing.T) {
+	var mu sync.Mutex
+	var hits []string
+	ts := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		var req jsonrpc.Request
+		if err := json.NewDecoder(r.Body).Decode(&req); err != nil {
+			t.Errorf("decode request: %v", err)
+			return
+		}
+		mu.Lock()
+		hits = append(hits, req.Method+" "+r.Header.Get(headerMcpName))
+		mu.Unlock()
+		w.Header().Set("Content-Type", "application/json")
+		_ = json.NewEncoder(w).Encode(jsonrpc.NewSuccessResponse(req.ID, map[string]any{"ok": true}))
+	}))
+	defer ts.Close()
+
+	c := NewClient("tasky", ts.URL)
+	c.SetEra(EraStateless)
+	c.setProtocolVersion(StatelessProtocolVersion)
+	for _, method := range taskMethods() {
+		if _, err := c.RelayRaw(context.Background(), method, json.RawMessage(`{"taskId":"t1"}`)); err != nil {
+			t.Fatalf("%s: %v", method, err)
+		}
+	}
+	if _, err := c.RelayRaw(context.Background(), "tasks/get", json.RawMessage(`{"taskId":"tâche"}`)); err != nil {
+		t.Fatalf("encoded task id: %v", err)
+	}
+
+	mu.Lock()
+	defer mu.Unlock()
+	want := []string{
+		"tasks/get t1",
+		"tasks/update t1",
+		"tasks/cancel t1",
+		"tasks/get " + encodeHeaderValue("tâche"),
+	}
+	if len(hits) != len(want) {
+		t.Fatalf("outbound hits = %v, want %v", hits, want)
+	}
+	for i := range want {
+		if hits[i] != want[i] {
+			t.Errorf("hit %d = %q, want %q", i, hits[i], want[i])
+		}
+	}
 }
