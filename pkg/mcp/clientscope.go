@@ -52,7 +52,8 @@ func (p clientProfile) allowsTool(prefixedName string) bool {
 
 // ClientAccessPolicy is the resolved per-client access filter applied at
 // every gateway exposure path (tools/list, tools/call, the code-mode tool
-// universe, and server-level prompt and resource gating via AllowsServer).
+// universe, and server-level prompt, resource, and stateless task-relay
+// gating via AllowsServer).
 // It is a read-time filter modeled on the per-server tool whitelist
 // in client_base.go, keyed on the connecting client's stable access identifier.
 //
@@ -137,12 +138,12 @@ func (p *ClientAccessPolicy) resolveKey(accessID string) (key string, listed boo
 	return n, false
 }
 
-// AllowsServer reports whether accessID may see the named server's prompts
-// and resources. A nil policy allows every server. An unlisted client follows
-// default. A profile allows the server when its servers set is empty or
-// contains it, and its tools set is empty or names at least one prefixed
-// tool whose server half equals it. The per-server tools whitelist is not
-// consulted here.
+// AllowsServer reports whether accessID may see the named server's prompts,
+// resources, and stateless task relay. A nil policy allows every server.
+// An unlisted client follows default. A profile allows the server when its
+// servers set is empty or contains it, and its tools set is empty or names
+// at least one prefixed tool whose server half equals it. The per-server
+// tools whitelist is not consulted here.
 func (p *ClientAccessPolicy) AllowsServer(accessID, server string) bool {
 	if p == nil {
 		return true
