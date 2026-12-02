@@ -354,11 +354,7 @@ func TestPinHold_NotificationsAndRelease(t *testing.T) {
 	if got[0] != session.ID {
 		t.Fatalf("handshake notified %v", got)
 	}
-	waitPinHoldWake(t, sub)
-	pending := g.listeners.swapPending(sub.key)
-	if !pending.tools || !pending.prompts || !pending.resources {
-		t.Fatalf("listen pending after hold = %+v", pending)
-	}
+	waitPinHoldPending(t, g, sub, listenKinds{tools: true, prompts: true, resources: true})
 	listed, err := g.HandleToolsList(context.Background())
 	if err != nil {
 		t.Fatal(err)
@@ -377,20 +373,57 @@ func TestPinHold_NotificationsAndRelease(t *testing.T) {
 	if got[1] != session.ID {
 		t.Fatalf("release notified %v", got)
 	}
-	waitPinHoldWake(t, sub)
-	pending = g.listeners.swapPending(sub.key)
-	if !pending.tools || !pending.prompts || !pending.resources {
-		t.Fatalf("listen pending after release = %+v", pending)
-	}
+	waitPinHoldPending(t, g, sub, listenKinds{tools: true, prompts: true, resources: true})
 }
 
-func waitPinHoldWake(t *testing.T, sub *listenSubscriber) {
+// waitPinHoldPending accumulates swapped bits until want is covered.
+// One flush wakes from the tool deliver and again from prompts and
+// resources, and a setup flush can leave a wake in the buffer. The first
+// wake is not the whole notification. A timeout rechecks, because the
+// bits can land after the last wake was dropped.
+func waitPinHoldPending(t *testing.T, g *Gateway, sub *listenSubscriber, want listenKinds) listenKinds {
 	t.Helper()
-	select {
-	case <-sub.wake:
-	case <-time.After(time.Second):
-		t.Fatal("listen subscriber was not woken")
+	deadline := time.Now().Add(time.Second)
+	var got listenKinds
+	for {
+		got = mergePinHold(got, g.listeners.swapPending(sub.key))
+		if pinHoldCovered(got, want) {
+			return got
+		}
+		remain := time.Until(deadline)
+		if remain <= 0 {
+			break
+		}
+		select {
+		case <-sub.wake:
+		case <-time.After(remain):
+		}
 	}
+	got = mergePinHold(got, g.listeners.swapPending(sub.key))
+	if !pinHoldCovered(got, want) {
+		t.Fatalf("listen pending = %+v, want %+v", got, want)
+	}
+	return got
+}
+
+func mergePinHold(got, pending listenKinds) listenKinds {
+	got.tools = got.tools || pending.tools
+	got.prompts = got.prompts || pending.prompts
+	got.resources = got.resources || pending.resources
+	return got
+}
+
+func pinHoldCovered(got, want listenKinds) bool {
+	if want.tools && !got.tools {
+		return false
+	}
+	if want.prompts && !got.prompts {
+		return false
+	}
+	if want.resources && !got.resources {
+		return false
+	}
+	return true
 }
 
 func TestPinHold_VerifierAndUnregister(t *testing.T) {
@@ -526,11 +559,10 @@ func TestPinHold_UnhealthyReplica(t *testing.T) {
 	if set.rrCursor.Load() != cursor {
 		t.Fatalf("hold notification advanced cursor %d -> %d", cursor, set.rrCursor.Load())
 	}
-	waitPinHoldWake(t, sub)
-	pending := g.listeners.swapPending(sub.key)
-	if !pending.tools || !pending.prompts || !pending.resources {
-		t.Fatalf("unhealthy hold pending = %+v", pending)
-	}
+	// RefreshTools may already have woken this subscriber, and the hold
+	// flush wakes for tools before prompts and resources. Wait for the
+	// full set rather than the first wake.
+	waitPinHoldPending(t, g, sub, listenKinds{tools: true, prompts: true, resources: true})
 
 	calls := v.calls
 	if err := g.ReverifyServerPins(ctx, "srv"); err != nil {
@@ -622,8 +654,7 @@ func TestPinHold_UnregisterNotifiesAfterRemoval(t *testing.T) {
 	sink.waitQuiet(t, 0, 20*time.Millisecond)
 	holdPinServer(t, g)
 	sink.waitFor(t, 1, time.Second)
-	waitPinHoldWake(t, sub)
-	_ = g.listeners.swapPending(sub.key)
+	waitPinHoldPending(t, g, sub, listenKinds{tools: true, prompts: true, resources: true})
 	sink.waitQuiet(t, 1, 40*time.Millisecond)
 
 	if err := g.UnregisterMCPServerContext(context.Background(), "srv"); err != nil {
@@ -641,11 +672,7 @@ func TestPinHold_UnregisterNotifiesAfterRemoval(t *testing.T) {
 	if got[0] != session.ID {
 		t.Fatalf("unregister notified %v", got)
 	}
-	waitPinHoldWake(t, sub)
-	pending := g.listeners.swapPending(sub.key)
-	if !pending.prompts || !pending.resources {
-		t.Fatalf("unregister pending = %+v", pending)
-	}
+	waitPinHoldPending(t, g, sub, listenKinds{prompts: true, resources: true})
 }
 
 func TestPinHold_Status(t *testing.T) {

@@ -95,6 +95,19 @@ func (n *listChangeNotifier) trigger() {
 	n.arm(func() { n.toolsDirty = true })
 }
 
+// triggerSurface records a tool-list change and, when set, prompt and
+// resource changes for server in the same arm. Separate trigger calls
+// release the lock between marks, so a short quiet window can flush the
+// tool bit before prompts and resources are recorded.
+func (n *listChangeNotifier) triggerSurface(server string, prompts, resources bool) {
+	n.arm(func() {
+		n.toolsDirty = true
+		if prompts || resources {
+			n.noteChange(server, prompts, resources)
+		}
+	})
+}
+
 // triggerPrompts records that server's prompt list may have changed.
 // The name "registry" is visible to every subscriber.
 func (n *listChangeNotifier) triggerPrompts(server string) {

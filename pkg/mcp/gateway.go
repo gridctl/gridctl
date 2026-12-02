@@ -692,25 +692,21 @@ func (g *Gateway) setServerPinHeld(name string, held bool) bool {
 }
 
 // notifyPinHoldChanged re-fingerprints tool lists and, when replica 0
-// declares them, prompt and resource lists. Health is not consulted: an
-// unhealthy replica still declares capabilities, and this read must not
-// advance the dispatch cursor. A server that is not in the router still
-// gets the tool trigger.
+// declares them, prompt and resource lists. Those marks share one arm so
+// the flush snapshot that carries the tool change also carries the prompt
+// and resource changes. Health is not consulted: an unhealthy replica
+// still declares capabilities, and this read must not advance the dispatch
+// cursor. A server that is not in the router still gets the tool trigger.
 func (g *Gateway) notifyPinHoldChanged(name string) {
 	if g.listChanges == nil {
 		return
 	}
-	g.listChanges.trigger()
-	client := surfaceClient(g.router.GetReplicaSet(name))
-	if client == nil {
-		return
+	var prompts, resources bool
+	if client := surfaceClient(g.router.GetReplicaSet(name)); client != nil {
+		prompts = declares(client, wantsPrompts)
+		resources = declares(client, wantsResources)
 	}
-	if declares(client, wantsPrompts) {
-		g.listChanges.triggerPrompts(name)
-	}
-	if declares(client, wantsResources) {
-		g.listChanges.triggerResources(name)
-	}
+	g.listChanges.triggerSurface(name, prompts, resources)
 }
 
 // surfaceClient returns replica 0's client. Client lists and schema-pin
