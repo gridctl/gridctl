@@ -29,12 +29,14 @@ func (g *Gateway) skillProvider() SkillProvider {
 }
 
 // DeclaredExtensions reports the extensions available to stateless clients.
+// The tasks entry uses the unfiltered lookup. This method has no caller
+// context, and a deny-default policy must not drop Tasks from status.
 func (g *Gateway) DeclaredExtensions() []string {
 	var extensions []string
 	if g.skillProvider() != nil {
 		extensions = append(extensions, SkillsExtensionID)
 	}
-	if g.taskCapableServerName() != "" {
+	if g.taskCapableServerName(nil) != "" {
 		extensions = append(extensions, TasksExtensionID)
 	}
 	sort.Strings(extensions)

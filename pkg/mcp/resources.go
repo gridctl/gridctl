@@ -120,9 +120,10 @@ func errorCategory(err error) string {
 	return "transport"
 }
 
-// serverVisible is the single chokepoint for downstream prompt and resource
-// access. Registry entries do not pass through it. A nil client policy allows
-// every server. Group membership reuses groupDef.isMember so exclude wins.
+// serverVisible is the single chokepoint for downstream prompt, resource,
+// and stateless task-relay access. Registry entries do not pass through it.
+// A nil client policy allows every server. Group membership reuses
+// groupDef.isMember so exclude wins.
 func (g *Gateway) serverVisible(ctx context.Context, server string) bool {
 	return g.serverVisibleFor(ClientAccessIDFromContext(ctx), GroupFromContext(ctx), server, PrincipalFromContext(ctx) != "")
 }

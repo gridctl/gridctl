@@ -325,9 +325,9 @@ func missingMetaField(meta RequestMeta) string {
 
 // validateStatelessHeaders enforces the request-metadata header mirror:
 // MCP-Protocol-Version must match _meta, Mcp-Method must match the
-// body method, and Mcp-Name must match params.name/params.uri for the
-// methods that require it. Returns a rejection message, or "" when the
-// headers validate.
+// body method, and Mcp-Name must match params.name, params.uri, or
+// params.taskId for the methods that require it. Returns a rejection
+// message, or "" when the headers validate.
 func validateStatelessHeaders(r *http.Request, req *jsonrpc.Request, meta RequestMeta) string {
 	headerVersion := r.Header.Get("MCP-Protocol-Version")
 	if headerVersion == "" {
@@ -480,13 +480,15 @@ func missingInputCapability(inputRequests, clientCapabilities json.RawMessage) s
 }
 
 // handleStatelessTask proxies a tasks-extension method. gridctl does no
-// task bookkeeping: the request is relayed verbatim to the one modern
-// downstream server that declares the tasks extension. With several
-// declaring servers a bare task handle is not routable without
-// gateway-side state, which the extension proxy deliberately does not
-// keep, so that configuration is rejected with a clear error.
+// task bookkeeping: the request is relayed verbatim to the one stateless
+// downstream server visible to the caller that declares the tasks
+// extension. A caller who cannot see that server gets the same error as
+// a gateway with no declaring server, and nothing is sent downstream.
+// With several visible declaring servers a bare task handle is not
+// routable without gateway-side state, which the extension proxy
+// deliberately does not keep, so that configuration is rejected.
 func (s *StreamableHTTPServer) handleStatelessTask(ctx context.Context, w http.ResponseWriter, req *jsonrpc.Request) {
-	client, err := s.gateway.taskCapableClient()
+	client, err := s.gateway.taskCapableClient(ctx)
 	if err != nil {
 		writeStatelessResponse(w, http.StatusOK, jsonrpc.NewErrorResponse(req.ID, jsonrpc.InvalidParams, err.Error()))
 		return
@@ -513,7 +515,7 @@ func (s *StreamableHTTPServer) handleStatelessTask(ctx context.Context, w http.R
 // the downstream fleet.
 func (g *Gateway) HandleServerDiscover(ctx context.Context) *DiscoverResult {
 	caps := g.advertisedCapabilities(EraStateless)
-	if name := g.taskCapableServerName(); name != "" {
+	if name := g.taskCapableServerName(nil); name != "" {
 		if caps.Extensions == nil {
 			caps.Extensions = make(map[string]json.RawMessage)
 		}
@@ -638,12 +640,18 @@ type rawRelayer interface {
 	RelayRaw(ctx context.Context, method string, params json.RawMessage) (json.RawMessage, error)
 }
 
-// resolveTaskCapableServer finds the stateless-era servers declaring
-// the tasks extension. The proxy is only routable when exactly one
-// exists: task handles are opaque, so with several declaring servers a
-// bare handle cannot be routed without gateway-side task state, which
-// gridctl deliberately does not keep.
-func (g *Gateway) resolveTaskCapableServer() (name string, relay rawRelayer, count int) {
+// resolveTaskCapableServer finds the stateless-era servers declaring the
+// tasks extension. visible, when non-nil, drops servers the caller cannot
+// see before they are counted, so a hidden server neither routes nor
+// changes which error the caller sees. A nil visible counts every
+// declaring server. The proxy is only routable when exactly one counted
+// server exists: task handles are opaque, so with several declaring
+// servers a bare handle cannot be routed without gateway-side task state,
+// which gridctl deliberately does not keep. name and relay are set only
+// when that server implements rawRelayer; a declaring server that cannot
+// relay still counts, and a count of one with no relay is the no-server
+// error.
+func (g *Gateway) resolveTaskCapableServer(visible func(server string) bool) (name string, relay rawRelayer, count int) {
 	for _, c := range g.router.Clients() {
 		src, ok := c.(interface {
 			Era() ProtocolEra
@@ -656,6 +664,9 @@ func (g *Gateway) resolveTaskCapableServer() (name string, relay rawRelayer, cou
 		if _, declared := src.DownstreamCapabilities().Extensions[TasksExtensionID]; !declared {
 			continue
 		}
+		if visible != nil && !visible(src.Name()) {
+			continue
+		}
 		count++
 		if r, ok := c.(rawRelayer); ok {
 			name, relay = src.Name(), r
@@ -664,20 +675,26 @@ func (g *Gateway) resolveTaskCapableServer() (name string, relay rawRelayer, cou
 	return name, relay, count
 }
 
-// taskCapableServerName returns the name of the single stateless-era
-// server declaring the tasks extension, or "".
-func (g *Gateway) taskCapableServerName() string {
-	name, _, count := g.resolveTaskCapableServer()
+// taskCapableServerName returns the name of the single counted
+// stateless-era server declaring the tasks extension, or "". A nil
+// visible counts every declaring server. Callers without a request
+// context (server/discover and DeclaredExtensions) pass nil so the
+// advertisement stays unfiltered. A non-nil predicate is the
+// caller-scoped name lookup.
+func (g *Gateway) taskCapableServerName(visible func(server string) bool) string {
+	name, _, count := g.resolveTaskCapableServer(visible)
 	if count != 1 {
 		return ""
 	}
 	return name
 }
 
-// taskCapableClient resolves the single downstream client the tasks
-// proxy can relay to.
-func (g *Gateway) taskCapableClient() (rawRelayer, error) {
-	_, relay, count := g.resolveTaskCapableServer()
+// taskCapableClient resolves the single downstream client visible to the
+// caller that the tasks proxy can relay to.
+func (g *Gateway) taskCapableClient(ctx context.Context) (rawRelayer, error) {
+	_, relay, count := g.resolveTaskCapableServer(func(n string) bool {
+		return g.serverVisible(ctx, n)
+	})
 	switch {
 	case count > 1:
 		return nil, fmt.Errorf("multiple servers declare the %s extension; task handles cannot be routed without gateway-side task state, which gridctl does not keep", TasksExtensionID)

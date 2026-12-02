@@ -1607,14 +1607,20 @@ and `tools/call`. A profile with neither
 `servers:` nor `tools:` is listed but unrestricted (sees everything). Unknown
 server references (directly or via a tool prefix) fail config validation.
 
-The same profile also gates downstream prompts and resources at the server
-level. A profile allows a server when `servers:` is empty or contains it, and
-`tools:` is empty or names at least one prefixed tool for that server. Servers
-that fail that test stay hidden. A profile that omits `registry` from
-`servers:` still receives registry skill prompts, resources, and Skills over MCP
-entries under the global skill policy. A server `tools:` whitelist narrows tools only; it does not filter
-that server's prompts or resources. An out-of-scope read or get is
-indistinguishable from an absent one.
+The same profile also gates downstream prompts and resources, and stateless
+`tasks/get`, `tasks/update`, and `tasks/cancel`, at the server level. A profile
+allows a server when `servers:` is empty or contains it, and `tools:` is empty
+or names at least one prefixed tool for that server, whether or not that tool
+exists. Servers that fail that test stay hidden. A profile that omits `registry`
+from `servers:` still receives registry skill prompts, resources, and Skills over
+MCP entries under the global skill policy. A server `tools:` whitelist narrows
+tools only; it does not filter that server's prompts, resources, or task relay
+on `/mcp`. An out-of-scope read or get is indistinguishable from an absent one.
+A caller who cannot see the task server gets the same HTTP 200 `-32602` as a
+gateway with no task server (`no connected server declares the
+io.modelcontextprotocol/tasks extension`), and nothing is sent downstream.
+With several task servers, a caller who can see exactly one is routed to it.
+See [POST /mcp](api-reference.md#post-mcp).
 
 ### Client identity
 
@@ -1665,14 +1671,16 @@ Tools are filtered by the intersection of the profile and each server's
 `tools:` entry that names a tool hidden by a non-empty server whitelist is
 a warning, not an error: `tool '<server__tool>' is hidden by mcp-servers[<server>].tools and can never be called; the profile may be wider than the whitelist on purpose`. `gridctl validate` exits 2 when that warning is the only finding. Downstream prompts
 and resources use the server-level rule above and are not filtered by that
-whitelist. Registry skill prompts, resources, and Skills over MCP stay on
-the skill exposure policy only.
+whitelist. Stateless task methods use that same server-level rule and are
+not filtered by the whitelist. Registry skill prompts, resources, and Skills
+over MCP stay on the skill exposure policy only.
 
 ### Reload semantics
 
 The gateway re-resolves each client's scope from the live configuration on every
 `tools/list`, `tools/call`, `prompts/list`, `prompts/get`, `resources/list`,
-`resources/templates/list`, and `resources/read`. A `clients:` or `groups:`
+`resources/templates/list`, `resources/read`, `tasks/get`, `tasks/update`,
+and `tasks/cancel`. A `clients:` or `groups:`
 change applied via hot-reload (file watch or `POST /api/reload`) therefore
 takes effect on the next request, including for already-established sessions,
 with no restart and no resource-index rebuild required.
@@ -1856,13 +1864,16 @@ Drop the reference or add the tool back to the server whitelist. An
 (`excluding a hidden tool has no effect`) because it changes nothing.
 A server with an empty or omitted `tools:` list is not checked.
 
-On `/groups/{name}/mcp`, a server contributes prompts and resources only when
-at least one of its currently aggregated tools passes group membership.
+On `/groups/{name}/mcp`, a server contributes prompts and resources, and can
+relay `tasks/get`, `tasks/update`, and `tasks/cancel`, only when at least one
+of its currently aggregated tools passes group membership.
 A server with no aggregated tools is never a group member, so a prompt-only
-or resource-only server stays hidden on every group endpoint.
+or resource-only server stays hidden on every group endpoint, and its tasks
+are refused with the same error as when no task server exists.
 `exclude` is applied first, so a group whose every member tool is excluded
-exposes nothing from that server. A group that excludes only some of a
-server's tools still exposes that server's prompts and resources. Registry
+exposes nothing from that server, including its tasks. A group that excludes
+only some of a server's tools still exposes that server's prompts, resources,
+and tasks. Registry
 skill prompts, resources, and Skills over MCP use the global skill policy
 and are not filtered by group membership.
 
@@ -1898,8 +1909,10 @@ written against the old definition. A rename whose original tool name still
 appears in an active skill logs a warning at startup.
 
 Edits hot-reload: tool, prompt, and resource visibility change on the next
-request, and connected clients pick up membership changes on reconnect.
-Downstream prompts and resources follow the membership rule above. Registry
+request, and task relay follows the same membership on that request.
+Connected clients pick up membership changes on reconnect.
+Downstream prompts, resources, and stateless task methods follow the membership
+rule above. Registry
 skill prompts, resources, and Skills over MCP remain governed by the global skill policy.
 Link a client to a group with `gridctl link <client> --group <name>`;
 consumption appears in `gridctl groups` and `GET /api/groups`.

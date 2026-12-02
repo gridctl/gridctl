@@ -41,7 +41,7 @@ clients:
         - github__search-repos
 ```
 
-The scope is enforced on `tools/list`, `tools/call`, the code-mode search/execute surface, and deferred `search_tools` and `call_tool`. Downstream prompts and resources follow server membership and are not narrowed by a tool whitelist. Bind a linked client to a profile with a stable identifier:
+The scope is enforced on `tools/list`, `tools/call`, the code-mode search/execute surface, and deferred `search_tools` and `call_tool`. Downstream prompts and resources follow server membership and are not narrowed by a tool whitelist. Stateless `tasks/get`, `tasks/update`, and `tasks/cancel` follow that same server membership. Bind a linked client to a profile with a stable identifier:
 
 ```bash
 gridctl link cursor --client-id cursor

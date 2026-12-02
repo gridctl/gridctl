@@ -51,6 +51,8 @@ All notable changes to gridctl will be documented in this file.
 
 ### Bug Fixes
 
+- Task methods (`tasks/get`, `tasks/update`, and `tasks/cancel`) now honor client profiles and groups on `/mcp` and group endpoints. This is a fix to scoping, not a new feature: a caller who cannot see the task server gets the same error as a gateway with no task server, and nothing is sent downstream. With several task servers, a caller who can see exactly one is now routed to it. Outbound task requests carry `Mcp-Name` set to `params.taskId`, and inbound stateless task requests must carry a matching `Mcp-Name` (missing or mismatched is `-32020`, HTTP 400).
+
 - Under reduced motion, spinners in the web UI pulse in opacity instead of freezing, so a busy control stays distinguishable from an idle one. Selecting a tool in the Tools workspace scrolls instantly, and Zoom to fit, Zoom in, and Zoom out from the keyboard shortcuts and the command palette change the viewport instantly. Without the reduced-motion preference, spinner speed, scrolling, and viewport durations are unchanged. This restores the intended reduced-motion behavior.
 
 - Icon-only buttons in the web UI are at least 24 by 24 px, or keep a smaller box and extend the clickable area to 24 px. A button in a toolbar, panel header, form row, or input grows to 24 px. A button in a log line, graph node, chip, inline row, or checkbox keeps its height and extends the hit area instead. Previously many of these were 10 to 23 px, so a pointer could land on a neighbor.

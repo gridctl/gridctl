@@ -4270,7 +4270,8 @@ per request:
   and `io.modelcontextprotocol/clientCapabilities` (`clientInfo` is optional),
   plus a matching `MCP-Protocol-Version` header and an `Mcp-Method` header
   mirroring the body method (`Mcp-Name` mirrors `params.name`/`params.uri`
-  where present, plain or base64-sentinel encoded). Identity derives per
+  where present, and `params.taskId` on `tasks/get`, `tasks/update`, and
+  `tasks/cancel`, plain or base64-sentinel encoded). Identity derives per
   request from the verified OAuth claim, or in other modes from `_meta`
   `clientInfo`, the `client` query parameter, or the `X-Gridctl-Client-Id`
   header. Rejections are typed at HTTP 400: missing or
@@ -4348,7 +4349,7 @@ JSON-RPC 2.0 endpoint for MCP protocol operations.
 | `resources/read` | Read a registry skill or a downstream resource. URIs are not rewritten. Handshake not-found is `-32002` with `data.uri`; stateless not-found is `-32602` with `data.uri` |
 | `resources/read` (`skill://registry/`) | Read canonical `SKILL.md` or a manifest supporting file; UTF-8 without NUL uses `text`, other bytes use base64 `blob` |
 | `resources/templates/list` | List downstream resource templates. The registry contributes none |
-| `tasks/get`, `tasks/update`, `tasks/cancel` | Tasks-extension proxy, when exactly one stateless server declares the extension |
+| `tasks/get`, `tasks/update`, `tasks/cancel` | Tasks-extension proxy (stateless generation only) on `/mcp` and group endpoints, when exactly one stateless server visible to the caller declares the extension. A caller who cannot see it gets the same HTTP 200 `-32602` as when none exists |
 | `subscriptions/listen` | Stateless long-lived notification stream (see below) |
 | `ping` | Connectivity check (handshake generation only) |
 | `notifications/initialized` | Client initialization notification (handshake generation only) |
@@ -4402,6 +4403,17 @@ The gateway opens one downstream `subscriptions/listen` stream per registered st
 `task_get` and `task_cancel` are ordinary tools reached through this method;
 the native MCP `tasks/*` extension does not route to A2A. Remote interrupted
 states remain inside the [A2A envelope](config-schema.md#tools-and-capability-delivery).
+
+Stateless `tasks/get`, `tasks/update`, and `tasks/cancel` relay only when
+exactly one declaring server is visible to the caller. A hidden server is
+skipped before that count, so a caller who can see exactly one of several
+is routed to it. Refusal is HTTP 200 and `-32602`, and nothing is sent
+downstream. The message is `no connected server declares the io.modelcontextprotocol/tasks extension`
+when the caller sees none, or `multiple servers declare the io.modelcontextprotocol/tasks extension; task handles cannot be routed without gateway-side task state, which gridctl does not keep`
+when the caller sees more than one. `server/discover` and the `extensions`
+field on [`GET /api/status`](#get-apistatus) still use the unfiltered count.
+Client profiles and groups are the [same server-level rules](config-schema.md#clients-per-client-access-scoping)
+as prompts and resources.
 
 The streamable HTTP transport also serves two other verbs on `/mcp`, for the
 handshake generation only (a request declaring the stateless generation
