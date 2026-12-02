@@ -95,6 +95,19 @@ func (n *listChangeNotifier) trigger() {
 	n.arm(func() { n.toolsDirty = true })
 }
 
+// triggerSurface records a tool-list change and, when set, prompt and
+// resource changes for server in the same arm. Separate trigger calls
+// release the lock between marks, so a short quiet window can flush the
+// tool bit before prompts and resources are recorded.
+func (n *listChangeNotifier) triggerSurface(server string, prompts, resources bool) {
+	n.arm(func() {
+		n.toolsDirty = true
+		if prompts || resources {
+			n.noteChange(server, prompts, resources)
+		}
+	})
+}
+
 // triggerPrompts records that server's prompt list may have changed.
 // The name "registry" is visible to every subscriber.
 func (n *listChangeNotifier) triggerPrompts(server string) {
@@ -386,15 +399,16 @@ func (g *Gateway) codeModeOn() bool {
 
 // scopedToolsFor is the full-mode catalog for an identity: the aggregated
 // list after the principal-aware client-scope filter and the group
-// projection. Policies are snapshotted so the caller does not hold g.mu
-// across the router read.
+// projection, minus tools of servers held for schema-pin approval.
+// Policies are snapshotted so the caller does not hold g.mu across the
+// router read.
 func (g *Gateway) scopedToolsFor(accessID, group string, principal bool) []Tool {
 	g.mu.RLock()
 	policy := g.clientPolicy
 	groups := g.groupPolicy
 	g.mu.RUnlock()
 
-	tools := g.router.AggregatedTools()
+	tools := g.clientVisibleTools()
 	if policy != nil {
 		tools = policy.forPrincipal(principal).Filter(accessID, tools)
 	}

@@ -157,7 +157,7 @@ pkg/builder/        Image building from git or local Dockerfiles and generated P
                     resolution, static Python package/project metadata inspection, supported-interpreter selection,
                     console-script resolution, and deterministic digest-pinned uv Dockerfile generation.
 pkg/mcp/            MCP protocol: gateway (router, tool aggregation, downstream prompt and resource aggregation, handshake tools/list_changed notifications, and stateless subscriptions/listen), stdio/SSE/streamable transports, OpenAPI-as-MCP,
-                    autoscaler, code mode sandbox (goja), deferred tool discovery (`search_tools`, `call_tool`), replica sets, schema pinning hooks, live tool discovery,
+                    autoscaler, code mode sandbox (goja), deferred tool discovery (`search_tools`, `call_tool`), replica sets, schema pinning hooks (block mode withholds a drifted server from client lists until approval; warn does not hold), live tool discovery,
                     and typed call outcomes for canonical REST/CLI dispatch.
                     Container, local-process, and HTTP/SSE readers classify peer requests and notifications before response
                     correlation. Stdio and process replies use the same context-bounded, serialized writer as outbound calls.

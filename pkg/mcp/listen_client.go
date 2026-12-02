@@ -476,6 +476,27 @@ var listenWait = func(ctx context.Context, delay time.Duration) error {
 // the client is not the HTTP transport, the era is not stateless, or the
 // server declares none of the three list-changed capabilities.
 func (g *Gateway) startListenLoop(name string, gen uint64) {
+	g.startListenLoopAt(name, gen, true)
+}
+
+// startListenLoopIfAbsent opens a listen stream for the current registration
+// generation when none is running. A loop that is already up is left alone.
+// Must not be called with pendingMu held.
+func (g *Gateway) startListenLoopIfAbsent(name string) {
+	if g == nil {
+		return
+	}
+	g.pendingMu.Lock()
+	gen := g.regGen[name]
+	absent := g.listenLoops[name] == nil
+	g.pendingMu.Unlock()
+	if !absent {
+		return
+	}
+	g.startListenLoopAt(name, gen, false)
+}
+
+func (g *Gateway) startListenLoopAt(name string, gen uint64, replace bool) {
 	if g == nil {
 		return
 	}
@@ -497,7 +518,7 @@ func (g *Gateway) startListenLoop(name string, gen uint64) {
 	ctx, cancel := context.WithCancel(g.lifeCtx)
 	loop := &listenLoop{name: name, gen: gen, cancel: cancel, state: subscriptionStreamClosed}
 	g.pendingMu.Lock()
-	if g.regGen[name] != gen {
+	if g.regGen[name] != gen || (!replace && g.listenLoops[name] != nil) {
 		g.pendingMu.Unlock()
 		cancel()
 		return

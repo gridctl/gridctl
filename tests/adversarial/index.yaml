@@ -320,6 +320,21 @@ scenarios:
     budgets:
       max_payload_bytes: 65536
       max_duration: 60s
+  - id: schema-pin-block-hold
+    owner_package: tests/integration
+    owner_issue: "1765"
+    package: github.com/gridctl/gridctl/tests/integration
+    test: TestSchemaPinningBlockHold
+    lanes: [integration, podman-integration]
+    prerequisites: [subprocess]
+    expected_boundary: block mode withholds a drifted server from client lists and approval releases the hold without a restart
+    nonclaims:
+      - a tool added after the first pin is still listed
+      - warn mode does not hold
+      - not a proof that every operator surface hides the server
+    budgets:
+      max_payload_bytes: 65536
+      max_duration: 90s
   - id: docker-stack-lifecycle
     owner_package: tests/integration
     owner_issue: "1227"

@@ -457,6 +457,16 @@ func TestSubscriptionsListen_UnsupportedAndPins(t *testing.T) {
 		if strings.Count(buf.String(), "notifications/tools/list_changed") != before {
 			t.Fatalf("client notified before the block was in place: %s", buf.String())
 		}
+		waitSSE(t, buf, "notifications/tools/list_changed", before+1, 3*time.Second)
+		listed, err := blocked.HandleToolsList(ctx)
+		if err != nil {
+			t.Fatal(err)
+		}
+		for _, tool := range listed.Tools {
+			if strings.HasPrefix(tool.Name, "echo__") || strings.Contains(tool.Description, "modified by mutate_tools") {
+				t.Fatalf("held tool still listed: %+v", tool)
+			}
+		}
 	})
 }
 
