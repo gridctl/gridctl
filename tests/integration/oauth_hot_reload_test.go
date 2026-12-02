@@ -1,0 +1,165 @@
+//go:build integration && !windows
+
+package integration
+
+import (
+	"context"
+	"encoding/json"
+	"fmt"
+	"io"
+	"net/http"
+	"net/url"
+	"os"
+	"path/filepath"
+	"strconv"
+	"strings"
+	"testing"
+	"time"
+)
+
+// TestOAuth_HotReloadRegistersAfterLogin adds an OAuth server to a running
+// daemon whose stack has no secret references, completes login, and checks
+// the server registers without a restart or a second reload.
+func TestOAuth_HotReloadRegistersAfterLogin(t *testing.T) {
+	if testing.Short() {
+		t.Skip("skipping integration test in short mode")
+	}
+	ctx, cancel := context.WithTimeout(context.Background(), 4*time.Minute)
+	defer cancel()
+
+	root, err := filepath.Abs("../..")
+	if err != nil {
+		t.Fatal(err)
+	}
+	dir := t.TempDir()
+	bin := buildRaceBinary(t, ctx, filepath.Join(root, "cmd/gridctl"), filepath.Join(dir, "gridctl"))
+	home := filepath.Join(dir, "home")
+	if err := os.MkdirAll(home, 0o755); err != nil {
+		t.Fatal(err)
+	}
+	t.Setenv("HOME", home)
+	t.Setenv("GRIDCTL_HOME", home)
+
+	plainPort := freePort(t)
+	oauthPort := freePort(t)
+	startMockServer(t, mockHTTPServerBin, "-port", strconv.Itoa(plainPort))
+	startMockServer(t, mockHTTPServerBin, "-port", strconv.Itoa(oauthPort), "-oauth")
+	waitForPort(t, ctx, plainPort)
+	waitForPort(t, ctx, oauthPort)
+
+	stackPath := filepath.Join(dir, "stack.yaml")
+	writeOAuthReloadStack(t, stackPath, plainPort, 0)
+	gwPort := freePort(t)
+	t.Cleanup(func() {
+		cctx, ccancel := context.WithTimeout(context.Background(), 20*time.Second)
+		defer ccancel()
+		_, _ = runGridctl(cctx, t, bin, home, "destroy", "oauth-reload")
+	})
+	out, err := runGridctl(ctx, t, bin, home, "apply", stackPath, "--port", strconv.Itoa(gwPort))
+	if err != nil {
+		t.Fatalf("apply: %v\n%s", err, out)
+	}
+	base := "http://127.0.0.1:" + strconv.Itoa(gwPort)
+	waitReady(t, base)
+	if !containsTool(enableToolNames(t, base), "other__") {
+		t.Fatal("unrelated server did not register at startup")
+	}
+
+	writeOAuthReloadStack(t, stackPath, plainPort, oauthPort)
+	reloadOut, reloadErr := runGridctl(ctx, t, bin, home, "reload", stackPath, "--format", "json")
+	if reloadErr == nil {
+		t.Fatalf("reload succeeded; want the authorization failure\n%s", reloadOut)
+	}
+	if !strings.Contains(reloadOut, "requires authorization") || !strings.Contains(reloadOut, "added") {
+		t.Fatalf("reload output = %s", reloadOut)
+	}
+
+	loginReq, err := http.NewRequestWithContext(ctx, http.MethodPost, base+"/api/servers/added/auth/login", strings.NewReader("{}"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	loginResp, err := http.DefaultClient.Do(loginReq)
+	if err != nil {
+		t.Fatalf("auth login: %v", err)
+	}
+	loginBody, err := io.ReadAll(loginResp.Body)
+	loginResp.Body.Close()
+	if err != nil {
+		t.Fatal(err)
+	}
+	if loginResp.StatusCode != http.StatusOK {
+		t.Fatalf("auth login status %d: %s", loginResp.StatusCode, loginBody)
+	}
+	var login struct {
+		AuthorizeURL string `json:"authorize_url"`
+		State        string `json:"state"`
+	}
+	if err := json.Unmarshal(loginBody, &login); err != nil {
+		t.Fatalf("auth login body: %v %s", err, loginBody)
+	}
+	if login.AuthorizeURL == "" || login.State == "" {
+		t.Fatalf("auth login = %#v", login)
+	}
+
+	authReq, err := http.NewRequestWithContext(ctx, http.MethodGet, login.AuthorizeURL, nil)
+	if err != nil {
+		t.Fatal(err)
+	}
+	authResp, err := http.DefaultClient.Do(authReq)
+	if err != nil {
+		t.Fatalf("authorize redirect: %v", err)
+	}
+	authResp.Body.Close()
+	if authResp.StatusCode != http.StatusOK {
+		t.Fatalf("authorize redirect status %d", authResp.StatusCode)
+	}
+
+	waitURL := base + "/api/servers/added/auth/wait?state=" + url.QueryEscape(login.State)
+	waitReq, err := http.NewRequestWithContext(ctx, http.MethodGet, waitURL, nil)
+	if err != nil {
+		t.Fatal(err)
+	}
+	waitResp, err := http.DefaultClient.Do(waitReq)
+	if err != nil {
+		t.Fatalf("auth wait: %v", err)
+	}
+	waitBody, err := io.ReadAll(waitResp.Body)
+	waitResp.Body.Close()
+	if err != nil {
+		t.Fatal(err)
+	}
+	var waited struct {
+		Status string `json:"status"`
+	}
+	if waitResp.StatusCode != http.StatusOK || json.Unmarshal(waitBody, &waited) != nil || waited.Status != "authorized" {
+		t.Fatalf("auth wait status %d body %s", waitResp.StatusCode, waitBody)
+	}
+
+	deadline := time.Now().Add(15 * time.Second)
+	var names []string
+	for {
+		names = enableToolNames(t, base)
+		if containsTool(names, "added__") {
+			break
+		}
+		if time.Now().After(deadline) {
+			t.Fatalf("added server did not register after login: %v", names)
+		}
+		select {
+		case <-ctx.Done():
+			t.Fatal(ctx.Err())
+		case <-time.After(200 * time.Millisecond):
+		}
+	}
+}
+
+func writeOAuthReloadStack(t *testing.T, path string, plainPort, oauthPort int) {
+	t.Helper()
+	body := fmt.Sprintf("version: \"1\"\nname: oauth-reload\nmcp-servers:\n  - name: other\n    url: http://127.0.0.1:%d/mcp\n", plainPort)
+	if oauthPort != 0 {
+		body += fmt.Sprintf("  - name: added\n    url: http://127.0.0.1:%d/mcp\n    auth:\n      type: oauth\n", oauthPort)
+	}
+	if err := os.WriteFile(path, []byte(body), 0o644); err != nil {
+		t.Fatal(err)
+	}
+}

@@ -106,6 +106,12 @@ func (b *GatewayBuilder) listenerStack() *config.Stack {
 	return b.stack
 }
 
+// appliedStack returns the stack published by the last successful apply or
+// reload. Nil means no stack has been applied. The caller must not mutate it.
+func (b *GatewayBuilder) appliedStack() *config.Stack {
+	return b.resolved.Load()
+}
+
 // applyGatewayAuth installs listener credentials from the resolved stack.
 // The applied-config hook must keep assigning the literal stack elsewhere.
 // OAuth mode is installed by installGatewayOAuth; this path skips it so a
