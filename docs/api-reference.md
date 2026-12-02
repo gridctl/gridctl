@@ -4283,7 +4283,8 @@ per request:
   metadata on list and read responses. List `cacheScope` follows two rules,
   one for `tools/list` and `server/discover` and one for prompt and resource
   lists. An authenticated caller with no `clients:` block on `/mcp` still
-  receives `public` when every contributor is public.
+  receives `public` when every contributor is public and the method's rule
+  does not force `private`.
 
 #### `POST /mcp`
 
