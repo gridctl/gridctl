@@ -40,7 +40,8 @@ export interface LayoutEngine {
    * Apply layout to nodes and edges
    * @param input - Nodes and edges to layout
    * @param options - Optional configuration including preserved positions
-   * @returns Nodes with calculated positions and unchanged edges
+   * @returns Nodes with calculated positions. Gateway-to-server edges into
+   * column 1 or later carry a bus route; other edges are unchanged.
    */
   layout(input: LayoutInput, options?: LayoutOptions): LayoutOutput;
 }

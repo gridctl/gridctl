@@ -22,6 +22,7 @@ import { ButterflyZone } from './types';
 import { LAYOUT } from '../constants';
 import { uiScaleFactor } from '../uiScale';
 import { getNodeDimensions } from './utils';
+import { annotateServerBusEdges, type ServerGridGeometry } from './serverEdgeRoute';
 
 /**
  * Default zone configuration
@@ -204,22 +205,31 @@ export class ButterflyLayoutEngine implements LayoutEngine {
 
     // Calculate positioned nodes for each zone
     const positionedNodes: Node[] = [];
+    let serverGeometry: ServerGridGeometry | null = null;
+    let serverColumns = new Map<string, number>();
 
     for (const [zone, zoneNodes] of nodesByZone) {
       const config = this.zoneConfigs[zone];
-      const positioned = zone === ButterflyZone.SERVERS
-        ? this.layoutServerGrid(zoneNodes, config, columns, preservedPositions, compact, factor)
-        : this.layoutZone(
-            zoneNodes,
-            zone === ButterflyZone.RESOURCES ? { ...config, baseX: config.baseX + resourceShift } : config,
-            preservedPositions,
-            compact,
-            factor,
-          );
-      positionedNodes.push(...positioned);
+      if (zone === ButterflyZone.SERVERS) {
+        const laid = this.layoutServerGrid(zoneNodes, config, columns, preservedPositions, compact, factor);
+        serverGeometry = laid.geometry;
+        serverColumns = laid.columns;
+        positionedNodes.push(...laid.nodes);
+      } else {
+        positionedNodes.push(...this.layoutZone(
+          zoneNodes,
+          zone === ButterflyZone.RESOURCES ? { ...config, baseX: config.baseX + resourceShift } : config,
+          preservedPositions,
+          compact,
+          factor,
+        ));
+      }
     }
 
-    return { nodes: positionedNodes, edges };
+    return {
+      nodes: positionedNodes,
+      edges: annotateServerBusEdges(edges, serverColumns, serverGeometry, preservedPositions),
+    };
   }
 
   /**
@@ -282,8 +292,10 @@ export class ButterflyLayoutEngine implements LayoutEngine {
     preservedPositions?: Map<string, { x: number; y: number }>,
     compact = false,
     factor = 1,
-  ): Node[] {
-    if (nodes.length === 0) return [];
+  ): { nodes: Node[]; columns: Map<string, number>; geometry: ServerGridGeometry } {
+    if (nodes.length === 0) {
+      return { nodes: [], columns: new Map(), geometry: { left: 0, top: 0, pitch: 0, factor } };
+    }
 
     const spacing = zoneSpacing(config, compact) * factor;
     const rows = Math.ceil(nodes.length / columns);
@@ -291,11 +303,13 @@ export class ButterflyLayoutEngine implements LayoutEngine {
     const maxWidth = Math.max(...nodes.map((n) => getNodeDimensions(n, compact).width));
     const left = config.baseX * factor - maxWidth / 2;
     const pitch = (LAYOUT.NODE_WIDTH + LAYOUT.SERVER_COLUMN_GAP) * factor;
+    const columnOf = new Map<string, number>();
 
     let currentY = top;
-    return nodes.map((node, index) => {
+    const laid = nodes.map((node, index) => {
       if (index % rows === 0) currentY = top;
       const column = Math.floor(index / rows);
+      columnOf.set(node.id, column);
 
       // A dragged node still reserves its slot so later nodes do not shift up.
       const slot = { x: left + column * pitch, y: currentY };
@@ -304,6 +318,7 @@ export class ButterflyLayoutEngine implements LayoutEngine {
       const preserved = preservedPositions?.get(node.id);
       return { ...node, position: preserved ?? slot };
     });
+    return { nodes: laid, columns: columnOf, geometry: { left, top, pitch, factor } };
   }
 }
 

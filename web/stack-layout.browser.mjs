@@ -60,20 +60,43 @@ function serverPin(status) {
 }
 
 let count = SIZES[0];
+// A case may supply its own servers, clients, and resources. Null keeps the
+// counted fixture (one resource, one client, generated servers).
+let caseServers = null;
+let caseClients = null;
+let caseResources = null;
+let caseDrift = null;
 const unknownEndpoints = new Set();
 
+function fixtureServers() {
+  return caseServers ?? Array.from({ length: count }, (_, i) => server(i));
+}
+
+function fixtureResources() {
+  if (caseResources) return caseResources;
+  if (caseServers) return [];
+  return [{ name: 'cache', image: 'redis:7', network: 'fixture-net', status: 'running' }];
+}
+
+function fixtureClients() {
+  if (caseClients) return caseClients;
+  return [{ name: 'Fixture Client', slug: 'fixture', detected: true, linked: true, transport: 'http' }];
+}
+
 function fixtureBody(path) {
-  const servers = Array.from({ length: count }, (_, i) => server(i));
+  const servers = fixtureServers();
   switch (path) {
     case '/api/status': return {
       gateway: { name: 'fixture', version: 'test' },
       'mcp-servers': servers,
-      resources: [{ name: 'cache', image: 'redis:7', network: 'fixture-net', status: 'running' }],
+      resources: fixtureResources(),
       sessions: 0,
       stack_name: 'fixture',
     };
-    case '/api/pins': return Object.fromEntries(servers.map((s, i) => [s.name, serverPin(DRIFT.has(i) ? 'drift' : BLOCKED.has(i) ? 'blocked' : 'pinned')]));
-    case '/api/clients': return [{ name: 'Fixture Client', slug: 'fixture', detected: true, linked: true, transport: 'http' }];
+    case '/api/pins': return Object.fromEntries(servers.map((s, i) => [s.name, serverPin(
+      caseDrift ? (caseDrift.has(s.name) ? 'drift' : 'pinned') : (DRIFT.has(i) ? 'drift' : BLOCKED.has(i) ? 'blocked' : 'pinned'),
+    )]));
+    case '/api/clients': return fixtureClients();
     case '/api/tools': return { tools: [] };
     case '/api/tools/catalog': return { tools: [] };
     case '/api/skill-pins': return {};
@@ -126,7 +149,47 @@ async function measure() {
         estimate: node ? getNodeDimensions(node, false).height : null,
       };
     });
-  return { zoom, cards: rects('mcp-'), resources: rects('resource-') };
+  const edges = [...document.querySelectorAll('.react-flow__edge')].map((el) => ({
+    id: el.getAttribute('data-id') || el.id || '',
+  }));
+  return { zoom, cards: rects('mcp-'), resources: rects('resource-'), edges };
+}
+
+// Sample each gateway-to-server path. A sample inside a non-target server or
+// resource card, inset by 2 px, is a crossing.
+async function edgeHits() {
+  const inset = 2;
+  const cards = [...document.querySelectorAll('.react-flow__node')]
+    .filter((el) => el.dataset.id?.startsWith('mcp-') || el.dataset.id?.startsWith('resource-'))
+    .map((el) => {
+      const r = el.getBoundingClientRect();
+      return { id: el.dataset.id, left: r.left + inset, top: r.top + inset, right: r.right - inset, bottom: r.bottom - inset };
+    });
+  const hits = [];
+  for (const edge of document.querySelectorAll('.react-flow__edge')) {
+    const id = edge.getAttribute('data-id') || '';
+    if (!id.startsWith('edge-gateway-mcp-')) continue;
+    const target = `mcp-${id.slice('edge-gateway-mcp-'.length)}`;
+    const path = edge.querySelector('path');
+    if (!path || typeof path.getTotalLength !== 'function') continue;
+    const ctm = path.getScreenCTM();
+    if (!ctm) continue;
+    const len = path.getTotalLength();
+    const samples = Math.max(8, Math.ceil(len / 8));
+    for (let i = 0; i <= samples; i++) {
+      const p = path.getPointAtLength((len * i) / samples);
+      const pt = new DOMPoint(p.x, p.y).matrixTransform(ctm);
+      for (const card of cards) {
+        if (card.id === target) continue;
+        if (pt.x >= card.left && pt.x <= card.right && pt.y >= card.top && pt.y <= card.bottom) {
+          hits.push({ edge: id, card: card.id });
+          i = samples;
+          break;
+        }
+      }
+    }
+  }
+  return hits;
 }
 
 function check(cond, message, data) {
@@ -168,6 +231,67 @@ try {
     await stableNodes(page);
   }
 
+  const wrapServers = [
+    { name: 'ext-a', transport: 'http', endpoint: 'http://127.0.0.1:9/a', external: true, initialized: true, healthy: true, toolCount: 2, tools: ['read', 'write'] },
+    { name: 'ext-b', transport: 'http', endpoint: 'http://127.0.0.1:9/b', external: true, initialized: true, healthy: true, toolCount: 155, capabilities: { prompts: true, resources: true } },
+    { name: 'local-a', transport: 'stdio', initialized: true, healthy: true, toolCount: 2, tools: ['read', 'write'] },
+    { name: 'local-b', transport: 'stdio', containerId: 'c0ffee000002', initialized: true, healthy: true, toolCount: 2, tools: ['read', 'write'] },
+  ];
+  const wrapClients = [0, 1, 2, 3].map((i) => ({
+    name: `Client ${i}`, slug: `client-${i}`, detected: true, linked: true, transport: 'http',
+  }));
+
+  for (const scale of [100, 125]) {
+    caseServers = wrapServers;
+    caseClients = wrapClients;
+    caseResources = [];
+    caseDrift = new Set(['ext-a', 'ext-b', 'local-a']);
+    count = wrapServers.length;
+    const label = `4 servers, no resource, scale ${scale}`;
+    const page = await browser.newPage({ viewport: VIEWPORT });
+    page.on('pageerror', (error) => failures.push(`${label}: ${error.message}`));
+    await page.addInitScript((textScale) => {
+      localStorage.setItem('gridctl-ui-storage', JSON.stringify({ state: { stackPrefs: { view: 'graph' } }, version: 1 }));
+      localStorage.setItem('gridctl-pref-ui-text-scale', String(textScale));
+    }, scale);
+    await page.goto(`${origin}/stack`);
+    await page.waitForFunction((n) => document.querySelectorAll('.react-flow__node[data-id^="mcp-"]').length === n, wrapServers.length);
+    await page.waitForFunction(async (n) => {
+      const { useStackStore } = await import('/src/stores/useStackStore.ts');
+      return useStackStore.getState().nodes.filter((node) => node.data?.pinStatus === 'drift').length === n;
+    }, 3);
+    await stableNodes(page);
+    for (const compact of [true, false]) {
+      await setMode(page, compact);
+      const where = `${label}, ${compact ? 'compact' : 'full'}`;
+      const m = await page.evaluate(measure);
+      check(m.cards.length === wrapServers.length, `${where}: card count`, m.cards.length);
+      check(m.resources.length === 0, `${where}: unexpected resource`, m.resources);
+      for (let i = 0; i < m.cards.length; i++) {
+        for (let j = i + 1; j < m.cards.length; j++) {
+          check(!intersects(m.cards[i], m.cards[j]), `${where}: ${m.cards[i].id} intersects ${m.cards[j].id}`, [m.cards[i], m.cards[j]]);
+        }
+      }
+      if (!compact) {
+        const xs = new Set(m.cards.map((c) => Math.round(c.left)));
+        check(xs.size >= 2, `${where}: server cards are not in two columns`, [...xs]);
+        for (const card of m.cards) {
+          const rendered = card.height / m.zoom;
+          check(rendered <= card.estimate + 0.5, `${where}: ${card.id} renders above its estimate`, card);
+          check(card.estimate - rendered <= 24, `${where}: ${card.id} estimate is more than 24 px above the render`, card);
+        }
+      }
+      const hits = await page.evaluate(edgeHits);
+      check(hits.length === 0, `${where}: gateway-to-server edge crosses a card`, hits);
+      summary.push(`${where}: ${new Set(m.cards.map((c) => Math.round(c.left))).size} columns, fit zoom ${m.zoom.toFixed(3)}`);
+    }
+    await page.close();
+  }
+  caseServers = null;
+  caseClients = null;
+  caseResources = null;
+  caseDrift = null;
+
   for (const size of SIZES) {
     count = size;
     const page = await browser.newPage({ viewport: VIEWPORT });
@@ -206,6 +330,8 @@ try {
         { expected: EXPECTED_FIRST, actual: order.slice(0, EXPECTED_FIRST.length + 2) },
       );
       const columns = new Set(m.cards.map((c) => round(c.left))).size;
+      const hits = await page.evaluate(edgeHits);
+      check(hits.length === 0, `${where}: gateway-to-server edge crosses a card`, hits);
 
       let worst = 0;
       if (!compact) {
