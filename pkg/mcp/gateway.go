@@ -3801,6 +3801,11 @@ type MCPServerStatus struct {
 	// when empty. The list survives a replica restart and is removed
 	// with the server.
 	StrippedClientCapabilities []string `json:"strippedClientCapabilities,omitempty"`
+
+	// NotCarried lists known protocol features this server does not get
+	// through the gateway. Omitted when empty, including when no live
+	// client exists. An empty list is not a claim that nothing is missing.
+	NotCarried []NotCarriedItem `json:"notCarried,omitempty"`
 }
 
 // ReplicaStatus reports the live state of a single replica within a
@@ -4018,6 +4023,7 @@ func (g *Gateway) Status() []MCPServerStatus {
 			status.ProtocolVersion = protocolVersionOf(client)
 			status.ProtocolGeneration = protocolGenerationOf(client)
 			status.Capabilities = downstreamCapabilityStatus(client)
+			status.NotCarried = notCarriedFor(client, g.strippedClientCapabilities(name))
 			status.SubscriptionStream = g.subscriptionStreamFor(name, client)
 			if a2a, ok := client.(*A2AClient); ok {
 				status.A2AStatus = a2a.status()
