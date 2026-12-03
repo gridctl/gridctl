@@ -2,8 +2,15 @@ package main
 
 import (
 	"bytes"
+	"context"
 	"encoding/json"
 	"errors"
+	"fmt"
+	"net"
+	"net/http"
+	"net/http/httptest"
+	"os"
+	"path/filepath"
 	"strings"
 	"testing"
 	"time"
@@ -313,15 +320,11 @@ func TestRunStatus_NoRuntimeKeepsJSONShape(t *testing.T) {
 	if runErr != nil {
 		t.Fatalf("runStatus err = %v, want nil", runErr)
 	}
-	trimmed := strings.TrimSpace(stderr)
-	if trimmed == "" || strings.Contains(trimmed, "\n") {
-		t.Fatalf("warning is not one line:\n%s", stderr)
+	if strings.Contains(stdout, "container runtime") || strings.Contains(stderr, "container runtime") {
+		t.Fatalf("no recorded stack should not warn\nstdout=%s\nstderr=%s", stdout, stderr)
 	}
 	if strings.Contains(stderr, "/var/run/docker.sock") || strings.Contains(stderr, "docker context inspect") {
 		t.Fatalf("warning leaked detection detail:\n%s", stderr)
-	}
-	if !strings.Contains(stderr, "container runtime unavailable") || !strings.Contains(stderr, "gridctl info") {
-		t.Fatalf("warning = %q", stderr)
 	}
 
 	var raw map[string]json.RawMessage
@@ -336,4 +339,535 @@ func TestRunStatus_NoRuntimeKeepsJSONShape(t *testing.T) {
 	if string(raw["containers"]) != "[]" {
 		t.Fatalf("containers = %s, want []", raw["containers"])
 	}
+}
+
+func TestRunStatus_RuntimeFlagIgnoresContainerFree(t *testing.T) {
+	home := t.TempDir()
+	t.Setenv(state.HomeEnv, home)
+	path := writeStatusStack(t, home, "free.yaml", statusExternalStack)
+	if err := state.Save(&state.DaemonState{
+		StackName: "free",
+		StackFile: path,
+		PID:       os.Getpid(),
+		Port:      freeStatusPort(t),
+		StartedAt: time.Now(),
+	}); err != nil {
+		t.Fatal(err)
+	}
+	orig := runtimeFlag
+	runtimeFlag = "unavailable-test-runtime"
+	t.Cleanup(func() { runtimeFlag = orig })
+	t.Setenv("GRIDCTL_RUNTIME", "docker")
+
+	var runErr error
+	stdout, stderr := captureStdStreams(t, func() {
+		runErr = runStatus("", false, true, false)
+	})
+	if !errors.Is(runErr, errRuntimeFlag) {
+		t.Fatalf("err = %v, want errRuntimeFlag", runErr)
+	}
+	if stdout != "" || stderr != "" {
+		t.Fatalf("flag error printed output stdout=%q stderr=%q", stdout, stderr)
+	}
+}
+
+func TestRunStatus_ContainerFreeSkipsRuntimeWarning(t *testing.T) {
+	for _, mode := range []struct {
+		name  string
+		json  bool
+		plain bool
+	}{
+		{name: "table"},
+		{name: "plain", plain: true},
+		{name: "json", json: true},
+	} {
+		t.Run(mode.name, func(t *testing.T) {
+			stdout, stderr, err := runStatusWithRuntimeError(t, []statusFixture{{
+				name: "free",
+				body: statusExternalStack,
+			}}, "", mode.json, mode.plain)
+			if err != nil {
+				t.Fatal(err)
+			}
+			if strings.Contains(stderr, "container runtime") {
+				t.Fatalf("stderr warned:\n%s", stderr)
+			}
+			if strings.Contains(stdout, "container runtime unavailable") {
+				t.Fatalf("stdout warned:\n%s", stdout)
+			}
+			if !strings.Contains(stdout, "free") {
+				t.Fatalf("stdout missing gateway:\n%s", stdout)
+			}
+			if mode.json {
+				var report statusReport
+				if err := json.Unmarshal([]byte(stdout), &report); err != nil {
+					t.Fatalf("json: %v\n%s", err, stdout)
+				}
+				if report.Containers == nil || len(report.Containers) != 0 {
+					t.Fatalf("containers = %#v, want empty array", report.Containers)
+				}
+				if len(report.Gateways) != 1 || report.Gateways[0].Name != "free" {
+					t.Fatalf("gateways = %#v", report.Gateways)
+				}
+			}
+		})
+	}
+}
+
+func TestRunStatus_ContainerStackWarnsOnce(t *testing.T) {
+	stdout, stderr, err := runStatusWithRuntimeError(t, []statusFixture{{
+		name: "boxed",
+		body: statusImageStack,
+	}}, "", false, true)
+	if err != nil {
+		t.Fatal(err)
+	}
+	assertOneRuntimeWarning(t, stdout, "boxed")
+	if strings.Contains(stderr, "container runtime unavailable") {
+		t.Fatalf("table warning should stay on stdout, stderr=%s", stderr)
+	}
+	if strings.Contains(stdout, "docker context inspect") || strings.Contains(stdout, "Sockets checked") {
+		t.Fatalf("warning leaked detection detail:\n%s", stdout)
+	}
+
+	stdout, stderr, err = runStatusWithRuntimeError(t, []statusFixture{{
+		name: "boxed",
+		body: statusImageStack,
+	}}, "", true, false)
+	if err != nil {
+		t.Fatal(err)
+	}
+	assertOneRuntimeWarning(t, stderr, "boxed")
+	if strings.Contains(stdout, "container runtime unavailable") {
+		t.Fatalf("json warning leaked onto stdout:\n%s", stdout)
+	}
+	var report statusReport
+	if err := json.Unmarshal([]byte(stdout), &report); err != nil {
+		t.Fatalf("json: %v\n%s", err, stdout)
+	}
+	if report.Containers == nil {
+		t.Fatal("containers decoded as null")
+	}
+}
+
+func TestRunStatus_WarningNamesOnlyContainerStack(t *testing.T) {
+	stdout, _, err := runStatusWithRuntimeError(t, []statusFixture{
+		{name: "free-ext", body: statusExternalStack},
+		{name: "boxed", body: statusImageStack},
+	}, "", false, true)
+	if err != nil {
+		t.Fatal(err)
+	}
+	line := assertOneRuntimeWarning(t, stdout, "boxed")
+	if strings.Contains(line, "free-ext") {
+		t.Fatalf("warning named the container-free stack: %s", line)
+	}
+}
+
+func TestRunStatus_MovedStackFileWarns(t *testing.T) {
+	home := statusTestHome(t)
+	stubStatusRuntimeDown(t)
+	if err := state.Save(&state.DaemonState{
+		StackName: "moved",
+		StackFile: filepath.Join(home, "gone.yaml"),
+		PID:       os.Getpid(),
+		Port:      freeStatusPort(t),
+		StartedAt: time.Now(),
+	}); err != nil {
+		t.Fatal(err)
+	}
+	var runErr error
+	stdout, _ := captureStdStreams(t, func() {
+		runErr = runStatus("", false, false, true)
+	})
+	if runErr != nil {
+		t.Fatal(runErr)
+	}
+	assertOneRuntimeWarning(t, stdout, "moved")
+}
+
+func TestRunStatus_OverrideDisagreementWarns(t *testing.T) {
+	home := statusTestHome(t)
+	stubStatusRuntimeDown(t)
+	dir := filepath.Join(home, "stacks")
+	if err := os.MkdirAll(dir, 0o700); err != nil {
+		t.Fatal(err)
+	}
+	path := writeStatusStack(t, dir, "stack.yaml", statusImageStack)
+	writeStatusStack(t, dir, "stack.override.yaml", "mcp-servers:\n  box:\n    enabled: false\n")
+	if err := state.Save(&state.DaemonState{
+		StackName: "boxed",
+		StackFile: path,
+		PID:       os.Getpid(),
+		Port:      freeStatusPort(t),
+		StartedAt: time.Now(),
+	}); err != nil {
+		t.Fatal(err)
+	}
+	var runErr error
+	stdout, _ := captureStdStreams(t, func() {
+		runErr = runStatus("", false, false, true)
+	})
+	if runErr != nil {
+		t.Fatal(runErr)
+	}
+	assertOneRuntimeWarning(t, stdout, "boxed")
+}
+
+func TestRunStatus_DisabledContainerSkipsWarning(t *testing.T) {
+	stdout, stderr, err := runStatusWithRuntimeError(t, []statusFixture{{
+		name: "parked",
+		body: statusParkedStack,
+	}}, "", false, true)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if strings.Contains(stdout, "container runtime unavailable") || strings.Contains(stderr, "container runtime unavailable") {
+		t.Fatalf("disabled container warned\nstdout=%s\nstderr=%s", stdout, stderr)
+	}
+	if !strings.Contains(stdout, "parked") {
+		t.Fatalf("stdout missing gateway:\n%s", stdout)
+	}
+}
+
+func TestRunStatus_ReachedOverrideEnablesWarning(t *testing.T) {
+	home := statusTestHome(t)
+	stubStatusRuntimeDown(t)
+	dir := filepath.Join(home, "stacks")
+	if err := os.MkdirAll(dir, 0o700); err != nil {
+		t.Fatal(err)
+	}
+	path := writeStatusStack(t, dir, "stack.yaml", statusParkedStack)
+	override := writeStatusStack(t, dir, "enable.yaml", "mcp-servers:\n  box:\n    enabled: true\n")
+	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		if r.URL.Path != "/api/status" {
+			http.NotFound(w, r)
+			return
+		}
+		fmt.Fprintf(w, `{"override":%q,"mcp-servers":[],"resources":[]}`, override)
+	}))
+	t.Cleanup(srv.Close)
+	if err := state.Save(&state.DaemonState{
+		StackName: "parked",
+		StackFile: path,
+		PID:       os.Getpid(),
+		Port:      testServerPort(t, srv),
+		StartedAt: time.Now(),
+	}); err != nil {
+		t.Fatal(err)
+	}
+	var runErr error
+	stdout, _ := captureStdStreams(t, func() {
+		runErr = runStatus("", false, false, true)
+	})
+	if runErr != nil {
+		t.Fatal(runErr)
+	}
+	assertOneRuntimeWarning(t, stdout, "parked")
+}
+
+func TestRunStatus_UnreadableStateFilesWarn(t *testing.T) {
+	home := statusTestHome(t)
+	stubStatusRuntimeDown(t)
+	statePath := filepath.Join(home, ".gridctl", "state")
+	if err := os.MkdirAll(filepath.Dir(statePath), 0o700); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.WriteFile(statePath, []byte("not a directory"), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	var runErr error
+	stdout, stderr := captureStdStreams(t, func() {
+		runErr = runStatus("", false, false, true)
+	})
+	if runErr != nil {
+		t.Fatal(runErr)
+	}
+	line := assertOneRuntimeWarning(t, stdout, unreadableStateStacks)
+	if !strings.Contains(line, "gridctl doctor") {
+		t.Fatalf("warning = %s", line)
+	}
+	if !strings.Contains(stdout, "could not read state files") {
+		t.Fatalf("stdout missing state-read warning:\n%s", stdout)
+	}
+	if !strings.Contains(stdout, "container runtime not reachable") || !strings.Contains(stdout, "containers not checked") {
+		t.Fatalf("empty-state line = %q", stdout)
+	}
+	if strings.Contains(stderr, "container runtime unavailable") {
+		t.Fatalf("table warning should stay on stdout, stderr=%s", stderr)
+	}
+}
+
+func TestRunStatus_NoStatesMentionsUncheckedContainers(t *testing.T) {
+	statusTestHome(t)
+	stubStatusRuntimeDown(t)
+	var runErr error
+	stdout, stderr := captureStdStreams(t, func() {
+		runErr = runStatus("", false, false, true)
+	})
+	if runErr != nil {
+		t.Fatal(runErr)
+	}
+	if strings.Contains(stdout, "container runtime unavailable") || strings.Contains(stderr, "container runtime unavailable") {
+		t.Fatalf("empty host warned\nstdout=%s\nstderr=%s", stdout, stderr)
+	}
+	if !strings.Contains(stdout, "container runtime not reachable") || !strings.Contains(stdout, "containers not checked") {
+		t.Fatalf("empty-state line = %q", stdout)
+	}
+}
+
+func TestRunStatus_StackFilterScopesWarning(t *testing.T) {
+	stdout, stderr, err := runStatusWithRuntimeError(t, []statusFixture{
+		{name: "free-ext", body: statusExternalStack},
+		{name: "boxed", body: statusImageStack},
+	}, "free-ext", false, true)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if strings.Contains(stdout, "container runtime unavailable") || strings.Contains(stderr, "container runtime unavailable") {
+		t.Fatalf("filtered container-free stack warned\nstdout=%s\nstderr=%s", stdout, stderr)
+	}
+}
+
+func TestRunStatus_ReachableRuntimeStillListsContainers(t *testing.T) {
+	home := statusTestHome(t)
+	path := writeStatusStack(t, home, "free.yaml", statusExternalStack)
+	if err := state.Save(&state.DaemonState{
+		StackName: "free",
+		StackFile: path,
+		PID:       os.Getpid(),
+		Port:      freeStatusPort(t),
+		StartedAt: time.Now(),
+	}); err != nil {
+		t.Fatal(err)
+	}
+	origFn := newCLIRuntimeFn
+	origList := statusListContainers
+	origClose := closeStatusRuntime
+	newCLIRuntimeFn = func() (*runtime.Orchestrator, error) {
+		return &runtime.Orchestrator{}, nil
+	}
+	closeStatusRuntime = func(*runtime.Orchestrator) {}
+	statusListContainers = func(context.Context, *runtime.Orchestrator, string) ([]runtime.WorkloadStatus, error) {
+		return []runtime.WorkloadStatus{{
+			ID:     "abc123456789extra",
+			Image:  "alpine:3",
+			State:  runtime.WorkloadStateRunning,
+			Labels: map[string]string{runtime.LabelMCPServer: "weather"},
+		}}, nil
+	}
+	t.Cleanup(func() {
+		newCLIRuntimeFn = origFn
+		statusListContainers = origList
+		closeStatusRuntime = origClose
+	})
+
+	var runErr error
+	stdout, stderr := captureStdStreams(t, func() {
+		runErr = runStatus("", false, false, true)
+	})
+	if runErr != nil {
+		t.Fatal(runErr)
+	}
+	if strings.Contains(stdout, "container runtime unavailable") || strings.Contains(stderr, "container runtime unavailable") {
+		t.Fatalf("reachable runtime warned\nstdout=%s\nstderr=%s", stdout, stderr)
+	}
+	if !strings.Contains(stdout, "weather") {
+		t.Fatalf("containers table missing weather:\n%s", stdout)
+	}
+}
+
+func TestRunStatus_ReachableRuntimeKeepsEmptyLine(t *testing.T) {
+	statusTestHome(t)
+	origFn := newCLIRuntimeFn
+	origList := statusListContainers
+	origClose := closeStatusRuntime
+	newCLIRuntimeFn = func() (*runtime.Orchestrator, error) {
+		return &runtime.Orchestrator{}, nil
+	}
+	closeStatusRuntime = func(*runtime.Orchestrator) {}
+	statusListContainers = func(context.Context, *runtime.Orchestrator, string) ([]runtime.WorkloadStatus, error) {
+		return nil, nil
+	}
+	t.Cleanup(func() {
+		newCLIRuntimeFn = origFn
+		statusListContainers = origList
+		closeStatusRuntime = origClose
+	})
+
+	var runErr error
+	stdout, stderr := captureStdStreams(t, func() {
+		runErr = runStatus("", false, false, false)
+	})
+	if runErr != nil {
+		t.Fatal(runErr)
+	}
+	if !strings.Contains(stdout, "No managed gateways or containers found") {
+		t.Fatalf("empty line = %q", stdout)
+	}
+	if strings.Contains(stdout, "containers not checked") || strings.Contains(stderr, "container runtime unavailable") {
+		t.Fatalf("successful query changed the empty state\nstdout=%s\nstderr=%s", stdout, stderr)
+	}
+}
+
+func TestRunStatus_QueryFailureUsesSameWarning(t *testing.T) {
+	home := statusTestHome(t)
+	path := writeStatusStack(t, home, "boxed.yaml", statusImageStack)
+	if err := state.Save(&state.DaemonState{
+		StackName: "boxed",
+		StackFile: path,
+		PID:       os.Getpid(),
+		Port:      freeStatusPort(t),
+		StartedAt: time.Now(),
+	}); err != nil {
+		t.Fatal(err)
+	}
+	origFn := newCLIRuntimeFn
+	origList := statusListContainers
+	origClose := closeStatusRuntime
+	newCLIRuntimeFn = func() (*runtime.Orchestrator, error) {
+		return &runtime.Orchestrator{}, nil
+	}
+	closeStatusRuntime = func(*runtime.Orchestrator) {}
+	statusListContainers = func(context.Context, *runtime.Orchestrator, string) ([]runtime.WorkloadStatus, error) {
+		return nil, errors.New("container runtime not accessible\nrun 'docker context inspect'")
+	}
+	t.Cleanup(func() {
+		newCLIRuntimeFn = origFn
+		statusListContainers = origList
+		closeStatusRuntime = origClose
+	})
+
+	var runErr error
+	stdout, _ := captureStdStreams(t, func() {
+		runErr = runStatus("", false, false, true)
+	})
+	if runErr != nil {
+		t.Fatal(runErr)
+	}
+	line := assertOneRuntimeWarning(t, stdout, "boxed")
+	if strings.Contains(line, "docker context inspect") {
+		t.Fatalf("query error attached to warning: %s", line)
+	}
+}
+
+func TestQueryGatewayStatus_WorkloadCounts(t *testing.T) {
+	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		if r.URL.Path != "/api/status" {
+			http.NotFound(w, r)
+			return
+		}
+		fmt.Fprint(w, `{"override":"/tmp/stack.override.yaml","mcp-servers":[{"name":"ext"},{"name":"box","external":true}],"resources":[{"name":"db"}]}`)
+	}))
+	defer srv.Close()
+	port := testServerPort(t, srv)
+	gs := queryGatewayStatus(port)
+	if !gs.Reached || gs.MCPServers != 2 || gs.Resources != 1 || gs.Override != "/tmp/stack.override.yaml" {
+		t.Fatalf("status = %+v", gs)
+	}
+}
+
+const (
+	statusExternalStack = "version: \"1\"\nname: demo\nmcp-servers:\n  - name: ext\n    url: https://example.test\n"
+	statusImageStack    = "version: \"1\"\nname: demo\nmcp-servers:\n  - name: box\n    image: alpine:3\n"
+	statusParkedStack   = "version: \"1\"\nname: demo\nmcp-servers:\n  - name: box\n    image: alpine:3\n    enabled: false\n"
+)
+
+type statusFixture struct {
+	name string
+	body string
+}
+
+func statusTestHome(t *testing.T) string {
+	t.Helper()
+	home := t.TempDir()
+	t.Setenv(state.HomeEnv, home)
+	return home
+}
+
+func stubStatusRuntimeDown(t *testing.T) {
+	t.Helper()
+	orig := newCLIRuntimeFn
+	newCLIRuntimeFn = func() (*runtime.Orchestrator, error) {
+		return nil, errors.New("no container runtime available\n\nSockets checked:\n  - /var/run/docker.sock\n\nrun 'docker context inspect'")
+	}
+	t.Cleanup(func() { newCLIRuntimeFn = orig })
+}
+
+func writeStatusStack(t *testing.T, dir, name, body string) string {
+	t.Helper()
+	path := filepath.Join(dir, name)
+	if err := os.WriteFile(path, []byte(body), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	return path
+}
+
+func freeStatusPort(t *testing.T) int {
+	t.Helper()
+	ln, err := net.Listen("tcp", "127.0.0.1:0")
+	if err != nil {
+		t.Fatal(err)
+	}
+	port := ln.Addr().(*net.TCPAddr).Port
+	if err := ln.Close(); err != nil {
+		t.Fatal(err)
+	}
+	return port
+}
+
+func testServerPort(t *testing.T, srv *httptest.Server) int {
+	t.Helper()
+	addr, ok := srv.Listener.Addr().(*net.TCPAddr)
+	if !ok {
+		t.Fatalf("listener addr type %T", srv.Listener.Addr())
+	}
+	return addr.Port
+}
+
+func runStatusWithRuntimeError(t *testing.T, fixtures []statusFixture, filter string, asJSON, plain bool) (string, string, error) {
+	t.Helper()
+	home := statusTestHome(t)
+	stubStatusRuntimeDown(t)
+	for _, fx := range fixtures {
+		path := writeStatusStack(t, home, fx.name+".yaml", fx.body)
+		if err := state.Save(&state.DaemonState{
+			StackName: fx.name,
+			StackFile: path,
+			PID:       os.Getpid(),
+			Port:      freeStatusPort(t),
+			StartedAt: time.Now(),
+		}); err != nil {
+			t.Fatal(err)
+		}
+	}
+	var runErr error
+	stdout, stderr := captureStdStreams(t, func() {
+		runErr = runStatus(filter, false, asJSON, plain)
+	})
+	return stdout, stderr, runErr
+}
+
+func assertOneRuntimeWarning(t *testing.T, out, stackName string) string {
+	t.Helper()
+	var lines []string
+	for _, line := range strings.Split(out, "\n") {
+		if strings.Contains(line, "container runtime unavailable") {
+			lines = append(lines, line)
+		}
+	}
+	if len(lines) != 1 {
+		t.Fatalf("warning lines = %d, want 1:\n%s", len(lines), out)
+	}
+	line := lines[0]
+	if strings.Contains(line, "\n") {
+		t.Fatalf("warning is not one line: %q", line)
+	}
+	if !strings.Contains(line, stackName) || !strings.Contains(line, "gridctl doctor") {
+		t.Fatalf("warning = %s", line)
+	}
+	if strings.Contains(line, "docker context inspect") {
+		t.Fatalf("warning names docker context inspect: %s", line)
+	}
+	return line
 }

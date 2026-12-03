@@ -7,6 +7,7 @@ import (
 	"fmt"
 	"log/slog"
 	"os"
+	"strings"
 	"time"
 	"unicode/utf8"
 
@@ -111,15 +112,31 @@ func init() {
 	statusPlain = addPlainFlag(statusCmd)
 }
 
+// statusListContainers lists containers for status. Tests replace it so a
+// missing socket is not required. Construction stays in newCLIRuntimeFn.
+var statusListContainers = func(ctx context.Context, rt *runtime.Orchestrator, stack string) ([]runtime.WorkloadStatus, error) {
+	return rt.Status(ctx, stack)
+}
+
+// closeStatusRuntime releases the client status built. Tests that return an
+// empty orchestrator replace it; Close on that value panics.
+var closeStatusRuntime = func(rt *runtime.Orchestrator) {
+	if rt != nil {
+		_ = rt.Close()
+	}
+}
+
 func runStatus(stack string, showReplicas, asJSON, plain bool) error {
 	// Resolve before any table or JSON so a bad --runtime never emits a
 	// partial document. Any other failure still exits 0 with containers: [].
+	// The flag error is not gated on stack contents: --runtime bogus exits 1
+	// even when every stack in scope is container-free.
 	rt, rtErr := newCLIRuntimeFn()
 	if errors.Is(rtErr, errRuntimeFlag) {
 		return rtErr
 	}
 	if rt != nil {
-		defer rt.Close()
+		defer closeStatusRuntime(rt)
 	}
 
 	// In JSON mode all human chrome (warnings, hints) moves to stderr so
@@ -131,9 +148,9 @@ func runStatus(stack string, showReplicas, asJSON, plain bool) error {
 	printer.SetPlain(plain)
 
 	// Show gateway status from state files
-	states, err := state.List()
-	if err != nil && !os.IsNotExist(err) {
-		printer.Warn("could not read state files", "error", err)
+	states, statesErr := state.List()
+	if statesErr != nil && !os.IsNotExist(statesErr) {
+		printer.Warn("could not read state files", "error", statesErr)
 	}
 
 	// Filter by stack if specified
@@ -147,6 +164,7 @@ func runStatus(stack string, showReplicas, asJSON, plain bool) error {
 	// Build gateway summaries (table rows) and their JSON mirror
 	var gateways []output.GatewaySummary
 	gatewaysJSON := make([]statusGatewayJSON, 0, len(filteredStates))
+	probes := make(map[string]runtimeNeedProbe, len(filteredStates))
 	for _, s := range filteredStates {
 		status := "stopped"
 		if state.IsRunning(&s) {
@@ -169,7 +187,20 @@ func runStatus(stack string, showReplicas, asJSON, plain bool) error {
 		var statusReached bool
 		var variables *gatewayVarStatus
 		if status == "running" {
-			gw.CodeMode, toolDiscovery, features, extensions, override, authWarn, statusReached = queryGatewayStatus(s.Port)
+			gs := queryGatewayStatus(s.Port)
+			gw.CodeMode = gs.CodeMode
+			toolDiscovery = gs.ToolDiscovery
+			features = gs.Features
+			extensions = gs.Extensions
+			override = gs.Override
+			authWarn = gs.AuthWarn
+			statusReached = gs.Reached
+			probes[s.StackName] = runtimeNeedProbe{
+				Reached:    gs.Reached,
+				Override:   gs.Override,
+				MCPServers: gs.MCPServers,
+				Resources:  gs.Resources,
+			}
 			if vs, err := readGatewayVarStatus(context.Background(), s); err == nil {
 				variables = &vs
 				gw.Vars = vs.label()
@@ -202,18 +233,31 @@ func runStatus(stack string, showReplicas, asJSON, plain bool) error {
 	// Load pin status for all filtered stacks (best-effort; errors are non-fatal).
 	pinLabels := loadPinLabels(filteredStates)
 
-	// Show container status (graceful degradation when no runtime is reachable).
-	// A fallback client fails at Status, not at construction, and keeps the
-	// ping warning below.
+	// Show container status whenever a runtime answers, including on a host
+	// whose recorded stacks are container-free. Gate the warning, not the
+	// query, so leftover containers stay visible. Classification uses the
+	// probes collected above; the client was built before that loop.
+	needed, unknown := classifyRuntimeNeed(context.Background(), filteredStates, probes)
+	// A list error is unknown, not an empty host. Do not suppress the
+	// warning when the runtime query also failed.
+	if statesErr != nil && !os.IsNotExist(statesErr) {
+		unknown = append(unknown, unreadableStateStacks)
+	}
 	var containers []output.ContainerSummary
 	containersJSON := make([]statusContainerJSON, 0)
-	if rtErr != nil {
-		printer.Warn("container runtime unavailable — container status not shown", "error", runtimeErrSummary(rtErr), "hint", "run gridctl info")
+	queryFailed := rtErr != nil || rt == nil
+	if queryFailed {
+		cause := rtErr
+		if cause == nil {
+			cause = errors.New("container runtime unavailable")
+		}
+		warnContainerRuntime(printer, needed, unknown, cause)
 	} else {
 		ctx := context.Background()
-		workloadStatuses, statusErr := rt.Status(ctx, stack)
+		workloadStatuses, statusErr := statusListContainers(ctx, rt, stack)
 		if statusErr != nil {
-			printer.Warn("container runtime unavailable — container status not shown", "error", statusErr)
+			queryFailed = true
+			warnContainerRuntime(printer, needed, unknown, statusErr)
 		} else {
 			for _, s := range workloadStatuses {
 				// Get workload name from labels
@@ -280,7 +324,11 @@ func runStatus(stack string, showReplicas, asJSON, plain bool) error {
 	warnDaemonHomeMismatch(printer, resolvedHome, filteredStates)
 
 	if len(containers) == 0 && len(gateways) == 0 {
-		printer.Info("No managed gateways or containers found")
+		if queryFailed {
+			printer.Info("No managed gateways found (container runtime not reachable; containers not checked)")
+		} else {
+			printer.Info("No managed gateways or containers found")
+		}
 		printer.Hint("Try: gridctl apply <stack.yaml>  or  gridctl serve")
 		return nil
 	}
@@ -732,31 +780,80 @@ func warnDaemonHomeMismatch(printer *output.Printer, resolvedHome string, states
 	}
 }
 
+// gatewayStatusResult is the subset of GET /api/status that status and
+// doctor read. MCPServers and Resources are lengths only. Type flags are
+// not decoded: a needs-auth server must not be classified from them.
+type gatewayStatusResult struct {
+	CodeMode      string
+	ToolDiscovery string
+	Features      map[string]bool
+	Extensions    []string
+	Override      string
+	AuthWarn      string
+	Reached       bool
+	MCPServers    int
+	Resources     int
+}
+
 // queryGatewayStatus queries a running gateway's API for code mode status
-// ("on" if active, empty otherwise) and the enabled experimental flag map
-// (nil when nothing is enabled).
-func queryGatewayStatus(port int) (codeMode, toolDiscovery string, features map[string]bool, extensions []string, override, authWarn string, reached bool) {
+// ("on" if active, empty otherwise), the enabled experimental flag map
+// (nil when nothing is enabled), and workload counts for the stackless rule.
+func queryGatewayStatus(port int) gatewayStatusResult {
 	api := newDaemonAPI(port, 2*time.Second)
 	resp, err := api.Get(api.URL("/api/status"))
 	if err != nil {
-		return "", "", nil, nil, "", "", false
+		return gatewayStatusResult{}
 	}
 	defer resp.Body.Close()
 	if authErr := api.describeUnauthorized(resp); authErr != nil {
-		return "", "", nil, nil, "", authErr.Error(), false
+		return gatewayStatusResult{AuthWarn: authErr.Error()}
 	}
 
 	var status struct {
-		CodeMode      string          `json:"code_mode"`
-		ToolDiscovery string          `json:"tool_discovery"`
-		Features      map[string]bool `json:"features"`
-		Extensions    []string        `json:"extensions"`
-		Override      string          `json:"override"`
+		CodeMode      string            `json:"code_mode"`
+		ToolDiscovery string            `json:"tool_discovery"`
+		Features      map[string]bool   `json:"features"`
+		Extensions    []string          `json:"extensions"`
+		Override      string            `json:"override"`
+		MCPServers    []json.RawMessage `json:"mcp-servers"`
+		Resources     []json.RawMessage `json:"resources"`
 	}
-	if json.NewDecoder(resp.Body).Decode(&status) == nil {
-		return status.CodeMode, status.ToolDiscovery, status.Features, status.Extensions, status.Override, "", true
+	if json.NewDecoder(resp.Body).Decode(&status) != nil {
+		return gatewayStatusResult{}
 	}
-	return "", "", nil, nil, "", "", false
+	return gatewayStatusResult{
+		CodeMode:      status.CodeMode,
+		ToolDiscovery: status.ToolDiscovery,
+		Features:      status.Features,
+		Extensions:    status.Extensions,
+		Override:      status.Override,
+		Reached:       true,
+		MCPServers:    len(status.MCPServers),
+		Resources:     len(status.Resources),
+	}
+}
+
+// unreadableStateStacks is the stacks value when state files could not be
+// listed. An empty classification is not evidence that no runtime is needed.
+const unreadableStateStacks = "unknown (state files unreadable)"
+
+// warnContainerRuntime prints the one-line runtime warning when a stack in
+// scope needs a runtime or could not be classified. The client error stays
+// at debug: it is multi-line and names sockets that do not belong in the
+// warning.
+func warnContainerRuntime(printer *output.Printer, needed, unknown []string, cause error) {
+	if cause != nil {
+		slog.Debug("container runtime unavailable", "error", cause)
+	}
+	if len(needed) == 0 && len(unknown) == 0 {
+		return
+	}
+	names := make([]string, 0, len(needed)+len(unknown))
+	names = append(names, needed...)
+	names = append(names, unknown...)
+	printer.Warn("container runtime unavailable; container status not shown",
+		"stacks", strings.Join(names, ", "),
+		"hint", "run 'gridctl doctor' for details")
 }
 
 // loadPinLabels loads pin status for all provided stacks and returns a map

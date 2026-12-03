@@ -37,13 +37,19 @@ describe('CreationWizard while a deploy append is in flight', () => {
 
   it('disables Back and Start over until the append settles', async () => {
     render(<CreationWizard />);
-    const deploy = await screen.findByRole('button', { name: 'Deploy' });
-    await waitFor(() => expect(deploy).not.toBeDisabled());
     expect(screen.getByRole('button', { name: 'Back' })).not.toBeDisabled();
     expect(screen.getByRole('button', { name: 'Start over' })).not.toBeDisabled();
 
-    fireEvent.click(deploy);
-    await waitFor(() => expect(screen.getByRole('button', { name: 'Back' })).toBeDisabled());
+    // Re-query on each try. A debounce re-render can detach the first
+    // Deploy node, or disable it, before a single click lands. The wait
+    // is 5s, so the test budget has to outlast it on a loaded worker.
+    await waitFor(() => {
+      const deploy = screen.getByRole('button', { name: 'Deploy' });
+      expect(deploy).not.toBeDisabled();
+      fireEvent.click(deploy);
+      expect(useWizardStore.getState().appendInFlight).toBe(true);
+    }, { timeout: 5000 });
+    expect(screen.getByRole('button', { name: 'Back' })).toBeDisabled();
     expect(screen.getByRole('button', { name: 'Start over' })).toBeDisabled();
     expect(screen.getByRole('button', { name: 'Adding to stack...' })).toBeDisabled();
     expect(screen.getByRole('button', { name: 'Close' })).not.toBeDisabled();
@@ -51,14 +57,16 @@ describe('CreationWizard while a deploy append is in flight', () => {
     await act(async () => { resolveAppend({ success: true, resourceType: 'mcp-server', resourceName: 'db' }); });
     await waitFor(() => expect(screen.getByRole('button', { name: 'Back' })).not.toBeDisabled());
     expect(screen.getByRole('button', { name: 'Start over' })).not.toBeDisabled();
-  });
+  }, 15_000);
 
   it('cannot append twice after closing and reopening during the request', async () => {
     const view = render(<CreationWizard />);
-    const deploy = await screen.findByRole('button', { name: 'Deploy' });
-    await waitFor(() => expect(deploy).not.toBeDisabled());
-    fireEvent.click(deploy);
-    await waitFor(() => expect(useWizardStore.getState().appendInFlight).toBe(true));
+    await waitFor(() => {
+      const deploy = screen.getByRole('button', { name: 'Deploy' });
+      expect(deploy).not.toBeDisabled();
+      fireEvent.click(deploy);
+      expect(useWizardStore.getState().appendInFlight).toBe(true);
+    }, { timeout: 5000 });
 
     fireEvent.click(screen.getByRole('button', { name: 'Close' }));
     expect(useWizardStore.getState().isOpen).toBe(false);
@@ -75,5 +83,5 @@ describe('CreationWizard while a deploy append is in flight', () => {
     expect(await screen.findByRole('button', { name: 'Check deployment' })).toBeInTheDocument();
     expect(useWizardStore.getState().isOpen).toBe(true);
     expect(apiModule.appendToStack).toHaveBeenCalledTimes(1);
-  });
+  }, 15_000);
 });

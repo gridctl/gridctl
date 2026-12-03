@@ -2,10 +2,20 @@ package main
 
 import (
 	"bytes"
+	"context"
 	"encoding/json"
+	"errors"
+	"fmt"
+	"net/http"
+	"net/http/httptest"
 	"os"
+	"path/filepath"
 	"strings"
 	"testing"
+	"time"
+
+	"github.com/gridctl/gridctl/pkg/runtime"
+	"github.com/gridctl/gridctl/pkg/state"
 )
 
 func TestSummarizeDoctor(t *testing.T) {
@@ -127,4 +137,231 @@ func TestDoctorHelpMentionsSecurity(t *testing.T) {
 	if !strings.Contains(doctorCmd.Example, "--source") {
 		t.Fatalf("doctor examples omit --source: %q", doctorCmd.Example)
 	}
+}
+
+func TestCheckRuntimeDetect_NoStatesIsWarning(t *testing.T) {
+	stubDoctorRuntimeDown(t)
+	check := detectRuntime(t)
+	if check.Status != doctorStatusWarn || check.ID != "runtime.detect" {
+		t.Fatalf("check = %+v", check)
+	}
+	if !strings.Contains(check.Message, "not needed") {
+		t.Fatalf("message = %q", check.Message)
+	}
+	report := summarizeDoctor([]doctorCheck{check})
+	if report.ErrorCount != 0 || !report.OK {
+		t.Fatalf("report = %+v", report)
+	}
+	var buf bytes.Buffer
+	if exit := renderDoctorReport(&buf, report, false, false); exit != doctorExitOK {
+		t.Fatalf("exit = %d, want %d", exit, doctorExitOK)
+	}
+}
+
+func TestCheckRuntimeDetect_ContainerFreeIsWarning(t *testing.T) {
+	stubDoctorRuntimeDown(t)
+	home := os.Getenv(state.HomeEnv)
+	path := writeDoctorStack(t, home, "free.yaml", statusExternalStack)
+	saveDoctorState(t, "free", path)
+	check := detectRuntime(t)
+	if check.Status != doctorStatusWarn {
+		t.Fatalf("status = %s, message = %s", check.Status, check.Message)
+	}
+	if !strings.Contains(check.Message, "not needed") {
+		t.Fatalf("message = %q", check.Message)
+	}
+}
+
+func TestCheckRuntimeDetect_ContainerIsFailure(t *testing.T) {
+	stubDoctorRuntimeDown(t)
+	home := os.Getenv(state.HomeEnv)
+	path := writeDoctorStack(t, home, "boxed.yaml", statusImageStack)
+	saveDoctorState(t, "boxed", path)
+	check := detectRuntime(t)
+	if check.Status != doctorStatusFail {
+		t.Fatalf("status = %s, message = %s", check.Status, check.Message)
+	}
+	if !strings.Contains(check.Message, "boxed") || !strings.Contains(check.Message, "required by stack(s)") {
+		t.Fatalf("message = %q", check.Message)
+	}
+	report := summarizeDoctor([]doctorCheck{check})
+	var buf bytes.Buffer
+	if exit := renderDoctorReport(&buf, report, true, false); exit != doctorExitErrors {
+		t.Fatalf("exit = %d, want %d", exit, doctorExitErrors)
+	}
+	var decoded doctorReport
+	if err := json.Unmarshal(buf.Bytes(), &decoded); err != nil {
+		t.Fatal(err)
+	}
+	if decoded.OK || decoded.ErrorCount != 1 || decoded.Checks[0].ID != "runtime.detect" {
+		t.Fatalf("decoded = %+v", decoded)
+	}
+}
+
+func TestCheckRuntimeDetect_ReachedProbe(t *testing.T) {
+	t.Run("override enables parked container", func(t *testing.T) {
+		stubDoctorRuntimeDown(t)
+		home := os.Getenv(state.HomeEnv)
+		path := writeDoctorStack(t, home, "parked.yaml", statusParkedStack)
+		override := writeDoctorStack(t, home, "enable.yaml", "mcp-servers:\n  box:\n    enabled: true\n")
+		srv := doctorStatusServer(t, fmt.Sprintf(`{"override":%q,"mcp-servers":[],"resources":[]}`, override))
+		saveRunningDoctorState(t, "parked", path, testServerPort(t, srv))
+		check := detectRuntime(t)
+		if check.Status != doctorStatusFail || !strings.Contains(check.Message, "parked") || !strings.Contains(check.Message, "required by stack(s)") {
+			t.Fatalf("check = %+v", check)
+		}
+	})
+
+	t.Run("stackless empty is warning", func(t *testing.T) {
+		stubDoctorRuntimeDown(t)
+		srv := doctorStatusServer(t, `{"mcp-servers":[],"resources":[]}`)
+		saveRunningDoctorState(t, "gridctl", "", testServerPort(t, srv))
+		check := detectRuntime(t)
+		if check.Status != doctorStatusWarn || !strings.Contains(check.Message, "not needed") {
+			t.Fatalf("check = %+v", check)
+		}
+		if strings.Contains(check.Message, "could not determine") || strings.Contains(check.Message, "gridctl") {
+			t.Fatalf("message = %q", check.Message)
+		}
+	})
+}
+
+func TestCheckRuntimeDetect_UnreadableStackIsFailure(t *testing.T) {
+	stubDoctorRuntimeDown(t)
+	home := os.Getenv(state.HomeEnv)
+	saveDoctorState(t, "moved", filepath.Join(home, "gone.yaml"))
+	check := detectRuntime(t)
+	if check.Status != doctorStatusFail || !strings.Contains(check.Message, "moved") {
+		t.Fatalf("check = %+v", check)
+	}
+	if !strings.Contains(check.Message, "could not determine") {
+		t.Fatalf("message = %q", check.Message)
+	}
+}
+
+func TestCheckRuntimeDetect_HostMessage(t *testing.T) {
+	cases := []struct {
+		name   string
+		docker bool
+		podman bool
+		want   string
+		absent string
+	}{
+		{name: "neither", want: "install Docker or Podman", absent: "is installed"},
+		{name: "podman", podman: true, want: "podman is installed", absent: "docker is installed"},
+		{name: "docker", docker: true, want: "docker is installed", absent: "podman is installed"},
+		{name: "both", docker: true, podman: true, want: "docker and podman are installed"},
+	}
+	for _, tt := range cases {
+		t.Run(tt.name, func(t *testing.T) {
+			stubDoctorRuntimeDown(t)
+			orig := doctorLookPath
+			doctorLookPath = func(file string) (string, error) {
+				if file == "docker" && tt.docker {
+					return "/usr/bin/docker", nil
+				}
+				if file == "podman" && tt.podman {
+					return "/usr/bin/podman", nil
+				}
+				return "", os.ErrNotExist
+			}
+			t.Cleanup(func() { doctorLookPath = orig })
+			check := detectRuntime(t)
+			if !strings.Contains(check.Message, tt.want) {
+				t.Fatalf("message = %q, want %q", check.Message, tt.want)
+			}
+			if tt.absent != "" && strings.Contains(check.Message, tt.absent) {
+				t.Fatalf("message = %q contains %q", check.Message, tt.absent)
+			}
+		})
+	}
+}
+
+func TestCheckRuntimeDetect_SuccessUntouched(t *testing.T) {
+	orig := doctorDetectRuntime
+	doctorDetectRuntime = func(runtime.DetectOptions) (*runtime.RuntimeInfo, error) {
+		return &runtime.RuntimeInfo{Type: runtime.RuntimeDocker, Version: "24.0.0"}, nil
+	}
+	t.Cleanup(func() { doctorDetectRuntime = orig })
+	var checks []doctorCheck
+	info := checkRuntimeDetect(context.Background(), &checks)
+	if info == nil || len(checks) != 1 || checks[0].Status != doctorStatusOK {
+		t.Fatalf("info=%v checks=%+v", info, checks)
+	}
+	if checks[0].Message != "docker 24.0.0" {
+		t.Fatalf("message = %q", checks[0].Message)
+	}
+}
+
+func stubDoctorRuntimeDown(t *testing.T) {
+	t.Helper()
+	t.Setenv(state.HomeEnv, t.TempDir())
+	origDetect := doctorDetectRuntime
+	doctorDetectRuntime = func(runtime.DetectOptions) (*runtime.RuntimeInfo, error) {
+		return nil, errors.New("no container runtime available")
+	}
+	origLook := doctorLookPath
+	doctorLookPath = func(string) (string, error) { return "", os.ErrNotExist }
+	t.Cleanup(func() {
+		doctorDetectRuntime = origDetect
+		doctorLookPath = origLook
+	})
+}
+
+func detectRuntime(t *testing.T) doctorCheck {
+	t.Helper()
+	var checks []doctorCheck
+	checkRuntimeDetect(context.Background(), &checks)
+	if len(checks) != 1 {
+		t.Fatalf("checks = %+v", checks)
+	}
+	return checks[0]
+}
+
+func writeDoctorStack(t *testing.T, dir, name, body string) string {
+	t.Helper()
+	path := filepath.Join(dir, name)
+	if err := os.WriteFile(path, []byte(body), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	return path
+}
+
+func saveDoctorState(t *testing.T, name, stackFile string) {
+	t.Helper()
+	if err := state.Save(&state.DaemonState{
+		StackName: name,
+		StackFile: stackFile,
+		PID:       0,
+		Port:      9,
+		StartedAt: time.Now(),
+	}); err != nil {
+		t.Fatal(err)
+	}
+}
+
+func saveRunningDoctorState(t *testing.T, name, stackFile string, port int) {
+	t.Helper()
+	if err := state.Save(&state.DaemonState{
+		StackName: name,
+		StackFile: stackFile,
+		PID:       os.Getpid(),
+		Port:      port,
+		StartedAt: time.Now(),
+	}); err != nil {
+		t.Fatal(err)
+	}
+}
+
+func doctorStatusServer(t *testing.T, body string) *httptest.Server {
+	t.Helper()
+	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		if r.URL.Path != "/api/status" {
+			http.NotFound(w, r)
+			return
+		}
+		fmt.Fprint(w, body)
+	}))
+	t.Cleanup(srv.Close)
+	return srv
 }
