@@ -15,23 +15,28 @@ const inputRequiredDownstream = `{"resultType":"input_required","inputRequests":
 
 func TestClassifyRelay_CapturesInputRequests(t *testing.T) {
 	raw := json.RawMessage(inputRequiredDownstream)
-	got := classifyRelay(raw, string(EraStateless))
-	if !got.inputRequired || !got.passThrough {
-		t.Fatalf("input_required classification = inputRequired %v passThrough %v", got.inputRequired, got.passThrough)
-	}
-	if !bytes.Equal(got.raw, raw) {
-		t.Fatalf("raw = %s, want %s", got.raw, raw)
-	}
 	wantRequests := []byte(`{"q":{"method":"elicitation/create","params":{}}}`)
-	if !bytes.Equal(got.inputRequests, wantRequests) {
-		t.Fatalf("inputRequests = %s, want %s", got.inputRequests, wantRequests)
+	// resultType alone selects input_required. A handshake-era
+	// downstream is not expected to emit it, but the capture has no
+	// era condition. The stateless guard keys on that flag.
+	for _, era := range []ProtocolEra{EraStateless, EraHandshake} {
+		got := classifyRelay(raw, string(era))
+		if !got.inputRequired || !got.passThrough {
+			t.Fatalf("%s: input_required classification = inputRequired %v passThrough %v", era, got.inputRequired, got.passThrough)
+		}
+		if !bytes.Equal(got.raw, raw) {
+			t.Fatalf("%s: raw = %s, want %s", era, got.raw, raw)
+		}
+		if !bytes.Equal(got.inputRequests, wantRequests) {
+			t.Fatalf("%s: inputRequests = %s, want %s", era, got.inputRequests, wantRequests)
+		}
 	}
 
 	// A non-input_required result must not capture inputRequests, and
 	// embedding StatelessResultFields must still decode resultType so a
 	// handshake-era complete result stays a pass-through.
 	complete := json.RawMessage(`{"resultType":"complete","ttlMs":5,"cacheScope":"public","inputRequests":{"q":{"method":"elicitation/create","params":{}}}}`)
-	got = classifyRelay(complete, string(EraHandshake))
+	got := classifyRelay(complete, string(EraHandshake))
 	if got.inputRequired || len(got.inputRequests) != 0 || !got.passThrough {
 		t.Fatalf("complete result = inputRequired %v passThrough %v requests %s", got.inputRequired, got.passThrough, got.inputRequests)
 	}
@@ -74,7 +79,7 @@ func statelessBodyWithCapabilities(t *testing.T, id any, method string, params, 
 	return body
 }
 
-func newInputRequiredRelayServer(t *testing.T) *StreamableHTTPServer {
+func newInputRequiredRelayServer(t *testing.T, era ProtocolEra) *StreamableHTTPServer {
 	t.Helper()
 	ft := &fakeTransport{
 		callFn: func(_ context.Context, method string, _ any, result any) error {
@@ -92,7 +97,7 @@ func newInputRequiredRelayServer(t *testing.T) *StreamableHTTPServer {
 		},
 	}
 	client := newFakeRPCClient("docs", ft)
-	client.SetEra(EraStateless)
+	client.SetEra(era)
 	client.SetDownstreamCapabilities(Capabilities{
 		Prompts:   &PromptsCapability{},
 		Resources: &ResourcesCapability{},
@@ -106,7 +111,6 @@ func newInputRequiredRelayServer(t *testing.T) *StreamableHTTPServer {
 }
 
 func TestStateless_InputRequiredCapabilityGuard(t *testing.T) {
-	srv := newInputRequiredRelayServer(t)
 	elicitation := map[string]any{"elicitation": map[string]any{}}
 	tests := []struct {
 		name         string
@@ -114,6 +118,7 @@ func TestStateless_InputRequiredCapabilityGuard(t *testing.T) {
 		params       map[string]any
 		capabilities map[string]any
 		noun         string
+		era          ProtocolEra
 		refuse       bool
 	}{
 		{
@@ -121,6 +126,7 @@ func TestStateless_InputRequiredCapabilityGuard(t *testing.T) {
 			method: "prompts/get",
 			params: map[string]any{"name": "docs__ask"},
 			noun:   "prompt",
+			era:    EraStateless,
 			refuse: true,
 		},
 		{
@@ -128,12 +134,14 @@ func TestStateless_InputRequiredCapabilityGuard(t *testing.T) {
 			method:       "prompts/get",
 			params:       map[string]any{"name": "docs__ask"},
 			capabilities: elicitation,
+			era:          EraStateless,
 		},
 		{
 			name:   "resources/read undeclared",
 			method: "resources/read",
 			params: map[string]any{"uri": "file:///guide.md"},
 			noun:   "resource",
+			era:    EraStateless,
 			refuse: true,
 		},
 		{
@@ -141,10 +149,30 @@ func TestStateless_InputRequiredCapabilityGuard(t *testing.T) {
 			method:       "resources/read",
 			params:       map[string]any{"uri": "file:///guide.md"},
 			capabilities: elicitation,
+			era:          EraStateless,
+		},
+		// A handshake-era downstream answering input_required is still
+		// refused. The guard keys on outcome.inputRequired, not era.
+		{
+			name:   "prompts/get undeclared handshake downstream",
+			method: "prompts/get",
+			params: map[string]any{"name": "docs__ask"},
+			noun:   "prompt",
+			era:    EraHandshake,
+			refuse: true,
+		},
+		{
+			name:   "resources/read undeclared handshake downstream",
+			method: "resources/read",
+			params: map[string]any{"uri": "file:///guide.md"},
+			noun:   "resource",
+			era:    EraHandshake,
+			refuse: true,
 		},
 	}
 	for _, tc := range tests {
 		t.Run(tc.name, func(t *testing.T) {
+			srv := newInputRequiredRelayServer(t, tc.era)
 			body := statelessBodyWithCapabilities(t, 1, tc.method, tc.params, tc.capabilities)
 			w, resp := doStateless(t, srv, statelessRequest(t, body))
 			if tc.refuse {
