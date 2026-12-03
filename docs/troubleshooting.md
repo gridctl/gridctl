@@ -267,7 +267,7 @@ Install Docker or Podman. If your stack only uses external URL or local process 
 
 **Causes:**
 
-- No engine answered auto-detection, `GRIDCTL_RUNTIME` is unset, and `DOCKER_HOST` is unset or a `unix://` value. On Linux and macOS the commands return that error instead of dialing the default socket again. Windows falls back to the default Docker endpoint, as `apply` does.
+- No engine answered auto-detection, `GRIDCTL_RUNTIME` is unset, and `DOCKER_HOST` is unset or a `unix://` value. On Linux and macOS the commands report that detection error instead of dialing the default socket again (a warning for `status`, `destroy`, and `reset`; an error for `logs --server` and for `gridctl pack remove` of a stack that needs a container runtime). Windows falls back to the default Docker endpoint, as `apply` does.
 - `GRIDCTL_RUNTIME` names a runtime that is down. The commands then use the default Docker endpoint, the same fallback `apply` uses. The same fallback runs when detection fails and `DOCKER_HOST` is `tcp://` or `ssh://`, which detection does not probe. A later ping failure is reported as the runtime being unavailable.
 - Two engines are installed, and `destroy` without `--runtime` checked the one that does not hold the stack's containers. The warning is conditional: the command cannot tell a leak from a stack that had none.
 
