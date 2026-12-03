@@ -1106,6 +1106,10 @@ type MCPServerStatus struct {
 	// PinHeld is true while block mode is withholding this server pending
 	// schema approval. Omitted when false. toolCount and tools stay unfiltered.
 	PinHeld bool `json:"pinHeld,omitempty"`
+
+	// StrippedClientCapabilities lists client capabilities withheld from
+	// this server. Sorted. Omitted when empty.
+	StrippedClientCapabilities []string `json:"strippedClientCapabilities,omitempty"`
 }
 
 // MCPServerSourceStatus reports declared source identity plus immutable
@@ -1125,41 +1129,42 @@ func (s *Server) getMCPServerStatuses(ctx context.Context) []MCPServerStatus {
 	statuses := make([]MCPServerStatus, len(mcpStatuses))
 	for i, ms := range mcpStatuses {
 		status := MCPServerStatus{
-			Execution:             ms.Execution,
-			Name:                  ms.Name,
-			Transport:             string(ms.Transport),
-			Endpoint:              ms.Endpoint,
-			ContainerID:           ms.ContainerID,
-			Initialized:           ms.Initialized,
-			ToolCount:             ms.ToolCount,
-			Tools:                 ms.Tools,
-			PromptCount:           ms.PromptCount,
-			MCPResourceCount:      ms.MCPResourceCount,
-			ResourceTemplateCount: ms.ResourceTemplateCount,
-			Capabilities:          ms.Capabilities,
-			ResourceCollisions:    ms.ResourceCollisions,
-			ResourceListError:     ms.ResourceListError,
-			External:              ms.External,
-			LocalProcess:          ms.LocalProcess,
-			SSH:                   ms.SSH,
-			SSHHost:               ms.SSHHost,
-			OpenAPI:               ms.OpenAPI,
-			OpenAPISpec:           ms.OpenAPISpec,
-			OutputFormat:          ms.OutputFormat,
-			Healthy:               ms.Healthy,
-			HealthError:           ms.HealthError,
-			ToolWhitelist:         ms.ToolWhitelist,
-			ProtocolVersion:       ms.ProtocolVersion,
-			ProtocolGeneration:    ms.ProtocolGeneration,
-			RegistrationFailed:    ms.RegistrationFailed,
-			Description:           ms.Description,
-			Replicas:              ms.Replicas,
-			Autoscale:             ms.Autoscale,
-			AuthStatus:            ms.AuthStatus,
-			AuthIssuer:            ms.AuthIssuer,
-			AuthExpiry:            ms.AuthExpiry,
-			SubscriptionStream:    ms.SubscriptionStream,
-			PinHeld:               ms.PinHeld,
+			Execution:                  ms.Execution,
+			Name:                       ms.Name,
+			Transport:                  string(ms.Transport),
+			Endpoint:                   ms.Endpoint,
+			ContainerID:                ms.ContainerID,
+			Initialized:                ms.Initialized,
+			ToolCount:                  ms.ToolCount,
+			Tools:                      ms.Tools,
+			PromptCount:                ms.PromptCount,
+			MCPResourceCount:           ms.MCPResourceCount,
+			ResourceTemplateCount:      ms.ResourceTemplateCount,
+			Capabilities:               ms.Capabilities,
+			ResourceCollisions:         ms.ResourceCollisions,
+			ResourceListError:          ms.ResourceListError,
+			External:                   ms.External,
+			LocalProcess:               ms.LocalProcess,
+			SSH:                        ms.SSH,
+			SSHHost:                    ms.SSHHost,
+			OpenAPI:                    ms.OpenAPI,
+			OpenAPISpec:                ms.OpenAPISpec,
+			OutputFormat:               ms.OutputFormat,
+			Healthy:                    ms.Healthy,
+			HealthError:                ms.HealthError,
+			ToolWhitelist:              ms.ToolWhitelist,
+			ProtocolVersion:            ms.ProtocolVersion,
+			ProtocolGeneration:         ms.ProtocolGeneration,
+			RegistrationFailed:         ms.RegistrationFailed,
+			Description:                ms.Description,
+			Replicas:                   ms.Replicas,
+			Autoscale:                  ms.Autoscale,
+			AuthStatus:                 ms.AuthStatus,
+			AuthIssuer:                 ms.AuthIssuer,
+			AuthExpiry:                 ms.AuthExpiry,
+			SubscriptionStream:         ms.SubscriptionStream,
+			PinHeld:                    ms.PinHeld,
+			StrippedClientCapabilities: ms.StrippedClientCapabilities,
 		}
 		if ms.LastCheck != nil {
 			ts := ms.LastCheck.Format(time.RFC3339)

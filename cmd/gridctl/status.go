@@ -357,6 +357,7 @@ func runStatus(stack string, showReplicas, asJSON, plain bool) error {
 		} else {
 			printer.MCPServers(buildMCPRollup(servers))
 		}
+		printStrippedCapabilities(printer, servers)
 	}
 
 	// Show trace activity summary for each running gateway.
@@ -428,6 +429,11 @@ type mcpServerAPI struct {
 	// when false. The human table has no new column; the STATE cell and the
 	// --replicas suffix carry it.
 	PinHeld bool `json:"pinHeld,omitempty"`
+
+	// StrippedClientCapabilities lists client capabilities withheld from
+	// this server. Omitted when empty. The human table has no new column;
+	// a line after the table names the server and the list.
+	StrippedClientCapabilities []string `json:"strippedClientCapabilities,omitempty"`
 }
 
 // mcpCapabilityAPI is the downstream capability projection on status JSON.
@@ -489,6 +495,24 @@ func queryMCPServers(port int) []mcpServerAPI {
 		return nil
 	}
 	return servers
+}
+
+// printStrippedCapabilities prints one line per server whose stateless
+// downstream requests withheld a client capability. The rollup and
+// --replicas views both call it after the table. A server with an empty
+// list prints nothing. No table column is added.
+func printStrippedCapabilities(printer *output.Printer, servers []mcpServerAPI) {
+	if printer == nil {
+		return
+	}
+	for _, srv := range servers {
+		if len(srv.StrippedClientCapabilities) == 0 {
+			continue
+		}
+		printer.Info("client capabilities not relayed",
+			"server", srv.Name,
+			"capabilities", strings.Join(srv.StrippedClientCapabilities, ", "))
+	}
 }
 
 // buildMCPRollup converts API statuses into the rolled-up table rows shown
