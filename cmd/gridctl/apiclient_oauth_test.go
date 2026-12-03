@@ -64,8 +64,7 @@ func TestDaemonAPI_OAuthCommandDiagnostics(t *testing.T) {
 	t.Run("runs fails with credential hint", func(t *testing.T) {
 		require.EqualError(t, runRunsListLive("json", runs.Filter{}, nil), want)
 	})
-	_, _, _, _, _, warning, _ := queryGatewayStatus(port)
-	require.Equal(t, want, warning)
+	require.Equal(t, want, queryGatewayStatus(port).AuthWarn)
 	for name, call := range map[string]func() error{
 		"groups":   func() error { _, err := fetchGroupsReport(port); return err },
 		"limits":   func() error { _, err := fetchLimitsReport(port); return err },

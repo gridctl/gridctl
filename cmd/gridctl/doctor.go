@@ -136,7 +136,7 @@ func runDoctorChecks(ctx context.Context) doctorReport {
 	var checks []doctorCheck
 
 	checkHome(&checks)
-	info := checkRuntimeDetect(&checks)
+	info := checkRuntimeDetect(ctx, &checks)
 	checkRuntimeSocket(ctx, &checks, info)
 	checkRuntimeVersion(&checks, info)
 	checkGatewayPort(ctx, &checks)
@@ -155,6 +155,11 @@ func runDoctorChecks(ctx context.Context) doctorReport {
 }
 
 var doctorLookPath = exec.LookPath
+
+// doctorDetectRuntime is the detection seam. Tests return an error so the
+// runtime.detect verdict does not depend on the host's sockets. A --runtime
+// failure is classified like auto-detection: this command has no flag sentinel.
+var doctorDetectRuntime = runtime.DetectRuntime
 
 func checkUvx(checks *[]doctorCheck) {
 	if _, err := doctorLookPath("uvx"); err == nil {
@@ -183,14 +188,10 @@ func summarizeDoctor(checks []doctorCheck) doctorReport {
 	return report
 }
 
-func checkRuntimeDetect(checks *[]doctorCheck) *runtime.RuntimeInfo {
-	info, err := runtime.DetectRuntime(runtime.DetectOptions{Explicit: runtimeFlag})
+func checkRuntimeDetect(ctx context.Context, checks *[]doctorCheck) *runtime.RuntimeInfo {
+	info, err := doctorDetectRuntime(runtime.DetectOptions{Explicit: runtimeFlag})
 	if err != nil {
-		*checks = append(*checks, doctorCheck{
-			ID:      "runtime.detect",
-			Status:  doctorStatusFail,
-			Message: "no container runtime detected; install Docker or Podman",
-		})
+		*checks = append(*checks, runtimeDetectFailure(ctx))
 		return nil
 	}
 	msg := info.DisplayName()
@@ -199,6 +200,64 @@ func checkRuntimeDetect(checks *[]doctorCheck) *runtime.RuntimeInfo {
 	}
 	*checks = append(*checks, doctorCheck{ID: "runtime.detect", Status: doctorStatusOK, Message: msg})
 	return info
+}
+
+// runtimeDetectFailure classifies recorded stacks and reports a missing
+// runtime as a failure only when one needs it or cannot be classified.
+// The check ID stays runtime.detect. Socket and version rows are unchanged
+// because this still returns no RuntimeInfo.
+func runtimeDetectFailure(ctx context.Context) doctorCheck {
+	dockerOn := runtimeBinaryPresent("docker")
+	podmanOn := runtimeBinaryPresent("podman")
+	needed, unknown, classErr := classifyRecordedRuntimeNeed(ctx)
+	status := doctorStatusWarn
+	var why string
+	switch {
+	case classErr != nil:
+		status = doctorStatusFail
+		why = "could not determine whether a runtime is needed"
+	default:
+		if len(needed) > 0 || len(unknown) > 0 {
+			status = doctorStatusFail
+		}
+		why = runtimeDetectNeedMessage(needed, unknown)
+	}
+	return doctorCheck{
+		ID:      "runtime.detect",
+		Status:  status,
+		Message: runtimeDetectHostMessage(dockerOn, podmanOn) + "; " + why,
+	}
+}
+
+func runtimeBinaryPresent(name string) bool {
+	_, err := doctorLookPath(name)
+	return err == nil
+}
+
+func runtimeDetectHostMessage(dockerOnPath, podmanOnPath bool) string {
+	switch {
+	case dockerOnPath && podmanOnPath:
+		return "docker and podman are installed but no socket responded; start Docker, start podman with 'podman machine start' or 'systemctl --user start podman.socket', or set DOCKER_HOST"
+	case podmanOnPath:
+		return "podman is installed but no socket responded; start it with 'podman machine start' or 'systemctl --user start podman.socket', or set DOCKER_HOST"
+	case dockerOnPath:
+		return "docker is installed but its daemon did not respond; start Docker, or set DOCKER_HOST"
+	default:
+		return "no container runtime detected; install Docker or Podman to run container workloads"
+	}
+}
+
+func runtimeDetectNeedMessage(needed, unknown []string) string {
+	switch {
+	case len(needed) == 0 && len(unknown) == 0:
+		return "not needed by the stacks on this host"
+	case len(needed) > 0 && len(unknown) > 0:
+		return "required by stack(s): " + strings.Join(needed, ", ") + "; could not determine whether a runtime is needed for: " + strings.Join(unknown, ", ")
+	case len(needed) > 0:
+		return "required by stack(s): " + strings.Join(needed, ", ")
+	default:
+		return "could not determine whether a runtime is needed for: " + strings.Join(unknown, ", ")
+	}
 }
 
 func checkRuntimeSocket(ctx context.Context, checks *[]doctorCheck, info *runtime.RuntimeInfo) {
