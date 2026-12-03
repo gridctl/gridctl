@@ -74,6 +74,54 @@ func decodeCallEnvelope(t *testing.T, rec *httptest.ResponseRecorder) toolsCallE
 	return env
 }
 
+type driftVerifier struct {
+	drifts []mcp.SchemaDrift
+}
+
+func (v driftVerifier) VerifyOrPin(string, []mcp.Tool) ([]mcp.SchemaDrift, error) {
+	return v.drifts, nil
+}
+
+func TestHandleToolsCall_SchemaPinNamesServer(t *testing.T) {
+	stub := &callStubClient{
+		name:  "weather",
+		tools: []mcp.Tool{{Name: "forecast", Description: "Forecast"}},
+	}
+	srv := newCallServer(t, stub)
+	srv.gateway.SetSchemaVerifier(driftVerifier{drifts: []mcp.SchemaDrift{{Name: "forecast"}}}, "block")
+	if err := srv.gateway.ReverifyServerPins(t.Context(), "weather"); err != nil {
+		t.Fatal(err)
+	}
+	if !srv.gateway.ServerPinHeld("weather") {
+		t.Fatal("server was not held")
+	}
+
+	rec := postToolsCall(srv.Handler(), `{"name":"weather__forecast","arguments":{}}`, "application/json")
+	if rec.Code != http.StatusOK {
+		t.Fatalf("status = %d body=%s", rec.Code, rec.Body.String())
+	}
+	env := decodeCallEnvelope(t, rec)
+	if env.SchemaVersion != 1 || env.Client != "cli" || env.Name != "weather__forecast" {
+		t.Fatalf("envelope identity = %+v", env)
+	}
+	if env.Outcome.Disposition != runs.DispositionDenied || env.Outcome.Stage != runs.StagePin || env.Outcome.Reason != runs.ReasonSchemaPin || env.Outcome.Completion != mcp.CompletionNotStarted {
+		t.Fatalf("outcome = %+v", env.Outcome)
+	}
+	if env.Result != nil {
+		t.Fatalf("result = %+v, want null", env.Result)
+	}
+	if env.Error == nil || env.Error.Code != errCodeSchemaPin {
+		t.Fatalf("error = %+v", env.Error)
+	}
+	const want = `server "weather" is blocked pending schema approval; run 'gridctl pins approve weather' to resume`
+	if env.Error.Message != want {
+		t.Fatalf("message = %q, want %q", env.Error.Message, want)
+	}
+	if stub.calls != 0 {
+		t.Fatalf("held server was invoked %d times", stub.calls)
+	}
+}
+
 func TestHandleToolsCall_SuccessAndToolError(t *testing.T) {
 	stub := &callStubClient{
 		name:  "echo",

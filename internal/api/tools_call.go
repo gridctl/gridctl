@@ -3,6 +3,7 @@ package api
 import (
 	"bytes"
 	"encoding/json"
+	"fmt"
 	"io"
 	"net/http"
 	"strings"
@@ -112,9 +113,23 @@ func (s *Server) handleToolsCall(w http.ResponseWriter, r *http.Request) {
 		env.Result = result
 	}
 	if code := outcomeErrorCode(outcome); code != "" {
-		env.Error = &toolsEndpointError{Code: code, Message: safeOutcomeMessage(outcome)}
+		env.Error = &toolsEndpointError{Code: code, Message: toolsCallErrorMessage(name, outcome)}
 	}
 	writeToolsEnvelope(w, env)
+}
+
+// toolsCallErrorMessage is the safe envelope message. A schema-pin hold
+// names the server from the request and the approve command, matching the
+// MCP refusal text. Other reasons stay on the fixed table.
+func toolsCallErrorMessage(name string, outcome mcp.CallOutcome) string {
+	if outcome.Reason != runs.ReasonSchemaPin {
+		return safeOutcomeMessage(outcome)
+	}
+	server, _, ok := splitCanonicalName(name)
+	if !ok {
+		return safeOutcomeMessage(outcome)
+	}
+	return fmt.Sprintf("server %q is blocked pending schema approval; run 'gridctl pins approve %s' to resume", server, server)
 }
 
 func splitCanonicalName(name string) (server, tool string, ok bool) {
