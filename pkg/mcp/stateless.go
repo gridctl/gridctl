@@ -268,6 +268,12 @@ func (s *StreamableHTTPServer) handleStateless(w http.ResponseWriter, r *http.Re
 			writeStatelessRelayError(w, req, err)
 			return
 		}
+		if outcome.inputRequired {
+			if missing := missingInputCapability(outcome.inputRequests, meta.ClientCapabilities); missing != "" {
+				writeStatelessMissingInputCapability(w, req, "prompt", missing)
+				return
+			}
+		}
 		writeStatelessResponse(w, http.StatusOK, jsonrpc.NewSuccessResponse(req.ID, statelessRelayRaw(outcome)))
 	case "resources/list":
 		result, err := s.gateway.HandleResourcesList(ctx)
@@ -293,6 +299,12 @@ func (s *StreamableHTTPServer) handleStateless(w http.ResponseWriter, r *http.Re
 		if err != nil {
 			writeStatelessResourceError(w, req, params.URI, err)
 			return
+		}
+		if outcome.inputRequired {
+			if missing := missingInputCapability(outcome.inputRequests, meta.ClientCapabilities); missing != "" {
+				writeStatelessMissingInputCapability(w, req, "resource", missing)
+				return
+			}
 		}
 		writeStatelessResponse(w, http.StatusOK, jsonrpc.NewSuccessResponse(req.ID, statelessRelayRaw(outcome)))
 	case "tasks/get", "tasks/update", "tasks/cancel":

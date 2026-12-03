@@ -3,6 +3,7 @@ package mcp
 import (
 	"encoding/json"
 	"errors"
+	"fmt"
 	"net/http"
 
 	"github.com/gridctl/gridctl/pkg/jsonrpc"
@@ -13,6 +14,15 @@ func statelessRelayRaw(outcome relayResult) json.RawMessage {
 		return outcome.raw
 	}
 	return mergeStatelessFields(outcome.raw, outcome.fields)
+}
+
+// writeStatelessMissingInputCapability writes the HTTP 400 refusal for
+// a missing client capability. noun is "prompt" or "resource". The
+// status, code, and wording match tools/call, which keeps its own call site.
+func writeStatelessMissingInputCapability(w http.ResponseWriter, req *jsonrpc.Request, noun, capability string) {
+	writeStatelessResponse(w, http.StatusBadRequest, jsonrpc.NewErrorResponse(
+		req.ID, ErrCodeMissingRequiredClientCapability,
+		fmt.Sprintf("%s requires the %q client capability, which the request did not declare", noun, capability)))
 }
 
 func writeStatelessRelayError(w http.ResponseWriter, req *jsonrpc.Request, err error) {
