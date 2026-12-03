@@ -115,7 +115,7 @@ func NewWithPath(dir, stackName string) *PinStore {
 }
 
 // SetScanConfig configures the poisoning scanner: enabled toggles it, ignore
-// suppresses findings by code. Call before the store starts verifying.
+// suppresses findings by code. Safe to call while the store is verifying.
 func (ps *PinStore) SetScanConfig(enabled bool, ignore []string) {
 	ps.mu.Lock()
 	defer ps.mu.Unlock()

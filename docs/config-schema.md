@@ -130,7 +130,7 @@ gateway:
 | `tracing` | object | No | - | Distributed tracing configuration (see [Tracing](#tracing)). Restart-only. A reload that changes it returns `restart_required` and names `gateway.tracing`. Header values are not printed |
 | `metrics` | object | No | - | Optional OTLP metrics export (see [Metrics](#metrics)). Omitted exports nothing and leaves the in-memory token counters unchanged. Restart-only. A reload that changes it returns `restart_required` and names `gateway.metrics` |
 
-`gridctl plan` reports a live gateway change as `output_format: json → toon`, `maxToolResultBytes changed`, `security.schema_pinning.action: block → warn`, `security.schema_pinning.scan: true → false`, or `security.schema_pinning.scan_ignore changed`. A restart-only field also adds `restart required: gateway.<field>`. Header values, API keys, and URLs with userinfo are not printed.
+`gridctl plan` reports a live gateway change as `output_format: json → toon`, `maxToolResultBytes changed`, `security.schema_pinning.action: block → warn`, `security.schema_pinning.scan: true → false`, or `security.schema_pinning.scan_ignore changed`. A restart-only field also adds `restart required: gateway.<field>`. Header values, API keys, and URLs with userinfo are not printed. Stackless initialize does not apply these live fields. They take effect on a later reload that changes them, or at the next startup.
 
 The internal sensitive-call classification bypasses the configured tokenizer and
 format conversion, using local numeric estimates without client attribution.
@@ -273,7 +273,7 @@ Protects against rug pull attacks (CVE-2025-54136 class) by hashing tool definit
 | Field | Type | Required | Default | Description |
 |-------|------|----------|---------|-------------|
 | `enabled` | bool | No | `true` | Enable tool schema pinning globally; does not disable mandatory A2A card trust. Restart-only. A reload that changes it returns `restart_required` and names `gateway.security.schema_pinning.enabled` |
-| `action` | string | No | `"warn"` | Drift response: `"warn"` logs the diff and keeps serving the changed definitions; `"block"` withholds the drifted server's tools, prompts, and resources from every client-facing list and refuses its calls until approved. Hot-reloaded. A change to `block` re-verifies registered servers so an existing drift becomes a hold; a change away from `block` releases every hold |
+| `action` | string | No | `"warn"` | Drift response: `"warn"` logs the diff and keeps serving the changed definitions; `"block"` withholds the drifted server's tools, prompts, and resources from every client-facing list and refuses its calls until approved. Hot-reloaded. A change to `block` re-verifies registered servers so an existing drift becomes a hold; a change away from `block` releases every hold. A reload that leaves the action at `block` does not re-verify |
 | `scan` | bool | No | `true` | Run poisoning heuristics over tool definitions at pin and drift time; findings are advisory and never block anything. Hot-reloaded on the tool, skill, and daemon context-pin stores |
 | `scan_ignore` | string list | No | `[]` | Finding codes to suppress everywhere (e.g. `["P004"]`). Hot-reloaded with `scan` |
 

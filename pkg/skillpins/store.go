@@ -112,9 +112,6 @@ func NewWithPath(dir, stackName string) *Store {
 	return ps
 }
 
-// SetScanConfig configures the advisory poisoning scanner: enabled toggles
-// it, ignore suppresses findings by code. Call before the store starts
-// pinning or verifying.
 // ScanConfig returns the advisory scanner toggle and a copy of the ignore list.
 func (ps *Store) ScanConfig() (bool, []string) {
 	if ps == nil {
@@ -125,6 +122,9 @@ func (ps *Store) ScanConfig() (bool, []string) {
 	return ps.scanEnabled, append([]string(nil), ps.scanIgnore...)
 }
 
+// SetScanConfig configures the advisory poisoning scanner: enabled toggles
+// it, ignore suppresses findings by code. Safe to call while the store is
+// pinning or verifying.
 func (ps *Store) SetScanConfig(enabled bool, ignore []string) {
 	ps.mu.Lock()
 	defer ps.mu.Unlock()
