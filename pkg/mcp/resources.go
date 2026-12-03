@@ -80,6 +80,10 @@ type relayResult struct {
 	raw           json.RawMessage
 	passThrough   bool
 	inputRequired bool
+	// inputRequests is the raw object from an input_required result.
+	// It is empty for every other result. The stateless edge reads
+	// only the method of each entry, the same way tools/call does.
+	inputRequests json.RawMessage
 	fields        StatelessResultFields
 }
 
@@ -564,10 +568,18 @@ func (g *Gateway) relayToServer(ctx context.Context, server, method string, rawP
 }
 
 func classifyRelay(raw json.RawMessage, era string) relayResult {
-	var fields StatelessResultFields
+	var fields struct {
+		StatelessResultFields
+		InputRequests json.RawMessage `json:"inputRequests"`
+	}
 	_ = json.Unmarshal(raw, &fields)
 	if fields.ResultType == ResultTypeInputRequired {
-		return relayResult{raw: raw, passThrough: true, inputRequired: true}
+		return relayResult{
+			raw:           raw,
+			passThrough:   true,
+			inputRequired: true,
+			inputRequests: fields.InputRequests,
+		}
 	}
 	if era == string(EraStateless) || fields.ResultType != "" {
 		return relayResult{raw: raw, passThrough: true}
