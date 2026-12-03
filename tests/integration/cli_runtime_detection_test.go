@@ -206,9 +206,12 @@ func TestCLIRuntimeDetection_ContextSocket(t *testing.T) {
 
 	runChild("logs", stackName, "--server", serverName, "--tail", "1")
 
-	_, destroyErr := runChild("destroy", stackName)
-	if destroyErr != "" && strings.Contains(destroyErr, "/var/run/docker.sock") {
-		t.Fatalf("destroy stderr: %s", destroyErr)
+	// Status runs before Down. If that order flipped, Down would empty the
+	// stack and the following Status would warn that no containers were
+	// found. printer.Warn writes to stdout, so both streams are checked.
+	destroyOut, destroyErr := runChild("destroy", stackName)
+	if strings.Contains(destroyOut+destroyErr, "no containers found for stack") {
+		t.Fatalf("destroy warned about missing containers:\nstdout:\n%s\nstderr:\n%s", destroyOut, destroyErr)
 	}
 	checkCtx, checkCancel := context.WithTimeout(context.Background(), 30*time.Second)
 	defer checkCancel()
