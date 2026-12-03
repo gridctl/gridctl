@@ -342,13 +342,20 @@ func TestGateway_Status_NotCarried(t *testing.T) {
 	const secret = "secret downstream instructions"
 	g := NewGateway()
 	echo := newFakeRPCClient("echo", &fakeTransport{})
-	echo.SetEra(EraStateless)
-	echo.SetInitialized(ServerInfo{Name: "echo"})
-	echo.SetDownstreamInstructions(true)
-	echo.SetDownstreamCapabilities(Capabilities{
-		Resources:  &ResourcesCapability{Subscribe: true, ListChanged: true},
-		Extensions: ext(SkillsExtensionID, "com.example/uploads"),
+	// The secret has to enter through adoption. A setter-only true would
+	// make the status leak check pass even if the text were stored.
+	adopted, err := echo.adoptDiscoverResult(DiscoverResult{
+		ResultType:        ResultTypeComplete,
+		SupportedVersions: []string{StatelessProtocolVersion},
+		Instructions:      secret,
+		Capabilities: Capabilities{
+			Resources:  &ResourcesCapability{Subscribe: true, ListChanged: true},
+			Extensions: ext(SkillsExtensionID, "com.example/uploads"),
+		},
 	})
+	if err != nil || !adopted {
+		t.Fatalf("adopt = %v, %v", adopted, err)
+	}
 	g.Router().AddClient(echo)
 	g.SetServerMeta(MCPServerConfig{Name: "echo", Transport: TransportHTTP})
 
