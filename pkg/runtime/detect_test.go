@@ -529,6 +529,11 @@ func TestAutoDetect_ContainerHost(t *testing.T) {
 	if info.Type != RuntimePodman || info.SocketPath != podmanSock {
 		t.Fatalf("CONTAINER_HOST selected %+v, want podman at %s", info, podmanSock)
 	}
+	// Linux must not set VMBacked. An inverted hostOS check, or setting the
+	// flag for every Podman result, would silence the Linux netavark warnings.
+	if info.VMBacked {
+		t.Fatal("VMBacked = true on linux, want false")
+	}
 
 	t.Setenv("DOCKER_HOST", "unix://"+dockerSock)
 	info, err = autoDetect()
