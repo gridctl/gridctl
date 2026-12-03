@@ -245,7 +245,7 @@ type dockerClientProvider interface {
 // container runtime. Local-process and external servers have no container
 // to read from and get a clear error instead.
 func streamContainerLogs(ctx context.Context, w io.Writer, stack, server string, tail int, follow bool) error {
-	rt, err := runtime.New()
+	rt, err := newCLIRuntimeFn()
 	if err != nil {
 		return fmt.Errorf("container runtime unavailable: %w", err)
 	}

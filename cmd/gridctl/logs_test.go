@@ -3,6 +3,8 @@ package main
 import (
 	"bytes"
 	"context"
+	"errors"
+	"io"
 	"os"
 	"path/filepath"
 	"strings"
@@ -198,5 +200,22 @@ func TestResolveLogsStackLeftoverLogFile(t *testing.T) {
 	}
 	if name != "old" {
 		t.Errorf("name = %q, want old", name)
+	}
+}
+
+func TestStreamContainerLogs_UnknownRuntime(t *testing.T) {
+	orig := runtimeFlag
+	runtimeFlag = "unavailable-test-runtime"
+	t.Cleanup(func() { runtimeFlag = orig })
+
+	err := streamContainerLogs(context.Background(), io.Discard, "stack", "server", 1, false)
+	if !errors.Is(err, errRuntimeFlag) {
+		t.Fatalf("err = %v, want errRuntimeFlag", err)
+	}
+	if err == nil || !strings.Contains(err.Error(), "unknown runtime") {
+		t.Fatalf("err = %v, want unknown runtime", err)
+	}
+	if !strings.Contains(err.Error(), "container runtime unavailable") {
+		t.Fatalf("err = %v, want wrapped unavailable", err)
 	}
 }

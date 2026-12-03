@@ -3,6 +3,7 @@ package main
 import (
 	"context"
 	"encoding/json"
+	"errors"
 	"fmt"
 	"log/slog"
 	"os"
@@ -111,6 +112,16 @@ func init() {
 }
 
 func runStatus(stack string, showReplicas, asJSON, plain bool) error {
+	// Resolve before any table or JSON so a bad --runtime never emits a
+	// partial document. Any other failure still exits 0 with containers: [].
+	rt, rtErr := newCLIRuntimeFn()
+	if errors.Is(rtErr, errRuntimeFlag) {
+		return rtErr
+	}
+	if rt != nil {
+		defer rt.Close()
+	}
+
 	// In JSON mode all human chrome (warnings, hints) moves to stderr so
 	// stdout carries nothing but the document.
 	printer := output.New()
@@ -191,14 +202,14 @@ func runStatus(stack string, showReplicas, asJSON, plain bool) error {
 	// Load pin status for all filtered stacks (best-effort; errors are non-fatal).
 	pinLabels := loadPinLabels(filteredStates)
 
-	// Show container status (graceful degradation when Docker unavailable)
+	// Show container status (graceful degradation when no runtime is reachable).
+	// A fallback client fails at Status, not at construction, and keeps the
+	// ping warning below.
 	var containers []output.ContainerSummary
 	containersJSON := make([]statusContainerJSON, 0)
-	rt, err := runtime.New()
-	if err != nil {
-		printer.Warn("could not initialize runtime — container status unavailable", "error", err)
+	if rtErr != nil {
+		printer.Warn("container runtime unavailable — container status not shown", "error", runtimeErrSummary(rtErr), "hint", "run gridctl info")
 	} else {
-		defer rt.Close()
 		ctx := context.Background()
 		workloadStatuses, statusErr := rt.Status(ctx, stack)
 		if statusErr != nil {

@@ -3,6 +3,7 @@ package main
 import (
 	"bufio"
 	"context"
+	"errors"
 	"fmt"
 	"os"
 	"sort"
@@ -15,7 +16,6 @@ import (
 	"github.com/gridctl/gridctl/pkg/contexts"
 	"github.com/gridctl/gridctl/pkg/output"
 	"github.com/gridctl/gridctl/pkg/resetops"
-	"github.com/gridctl/gridctl/pkg/runtime"
 	"github.com/gridctl/gridctl/pkg/state"
 	"github.com/gridctl/gridctl/pkg/wiring"
 )
@@ -130,9 +130,13 @@ func newResetManagers(printer *output.Printer) (*resetops.Managers, func(), erro
 		m.Missing = append(m.Missing, "service")
 	}
 	cleanup := func() {}
-	if rt, err := runtime.New(); err != nil {
-		printer.Warn("container runtime unavailable; container teardown is skipped", "error", err)
-	} else {
+	rt, rtErr := newCLIRuntimeFn()
+	if errors.Is(rtErr, errRuntimeFlag) {
+		return nil, nil, rtErr
+	}
+	if rtErr != nil {
+		printer.Warn("container runtime unavailable; container teardown is skipped", "error", runtimeErrSummary(rtErr))
+	} else if rt != nil {
 		m.Runtime = rt
 		cleanup = func() { rt.Close() }
 	}
