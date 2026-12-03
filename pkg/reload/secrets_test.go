@@ -2,6 +2,7 @@ package reload
 
 import (
 	"context"
+	"fmt"
 	"os"
 	"path/filepath"
 	"strings"
@@ -312,11 +313,60 @@ func TestReload_NoSecretNeedsAuthStillPublishes(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	if result.Success || !strings.Contains(result.Message, "requires authorization") {
+	if !result.Success || len(result.Errors) != 0 {
+		t.Fatalf("result = %#v", result)
+	}
+	if !containsString(result.Added, "mcp-server:extra") || !containsString(result.NeedsAuth, "mcp-server:extra") {
 		t.Fatalf("result = %#v", result)
 	}
 	if published == nil || !stackHasServer(published, "extra") {
 		t.Fatalf("published = %#v", published)
+	}
+	if st, ok := h.gateway.ServerAuthState("extra"); !ok || st.Status != mcp.AuthStatusNeedsAuth {
+		t.Fatalf("auth state = %+v ok=%v", st, ok)
+	}
+}
+
+func TestReload_NeedsAuthEnabledAndModified(t *testing.T) {
+	path, h, _ := newNoSecretHandler(t, noSecretBody("echo")+"  - name: parked\n    command: [\"true\"]\n    enabled: false\n")
+	h.SetRegisterServerFunc(func(_ context.Context, server config.MCPServer, _ []ReplicaRuntime, _ string) error {
+		if server.Name == "parked" || server.Name == "echo" {
+			return fmt.Errorf("start %s: %w", server.Name, &mcp.NeedsAuthError{Server: server.Name})
+		}
+		return nil
+	})
+	if err := os.WriteFile(path, []byte(noSecretBody("echo")+"  - name: parked\n    command: [\"true\"]\n"), 0o644); err != nil {
+		t.Fatal(err)
+	}
+	enabled, err := h.Reload(context.Background())
+	if err != nil {
+		t.Fatal(err)
+	}
+	if !enabled.Success || len(enabled.Errors) != 0 || !containsString(enabled.Enabled, "mcp-server:parked") || !containsString(enabled.NeedsAuth, "mcp-server:parked") {
+		t.Fatalf("enabled result = %#v", enabled)
+	}
+
+	// A command edit of echo is the modified loop. Parked is unchanged
+	// after the enable, so only echo is modified.
+	h.SetRegisterServerFunc(func(_ context.Context, server config.MCPServer, _ []ReplicaRuntime, _ string) error {
+		if server.Name == "echo" {
+			return fmt.Errorf("reload %s: %w", server.Name, &mcp.NeedsAuthError{Server: server.Name})
+		}
+		return nil
+	})
+	if err := os.WriteFile(path, []byte("version: \"1\"\nname: demo\nmcp-servers:\n  - name: echo\n    command: [\"/bin/false\"]\n    execution:\n      mode: local\n  - name: parked\n    command: [\"true\"]\n"), 0o644); err != nil {
+		t.Fatal(err)
+	}
+	modified, err := h.Reload(context.Background())
+	if err != nil {
+		t.Fatal(err)
+	}
+	if !modified.Success || len(modified.Errors) != 0 || !containsString(modified.Modified, "mcp-server:echo") || !containsString(modified.NeedsAuth, "mcp-server:echo") {
+		t.Fatalf("modified result = %#v", modified)
+	}
+	report := h.gateway.ExecutionFailure("echo")
+	if report == nil || report.Outcome != "pending" {
+		t.Fatalf("execution report = %#v, want the desired pending report", report)
 	}
 }
 

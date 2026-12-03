@@ -2,6 +2,7 @@ package reload
 
 import (
 	"context"
+	"errors"
 	"fmt"
 	"log/slog"
 	"path/filepath"
@@ -29,7 +30,10 @@ type ReloadResult struct {
 	// flipped. Dormant edits are applied to currentCfg only and are not listed.
 	Disabled []string `json:"disabled,omitempty"`
 	Enabled  []string `json:"enabled,omitempty"`
-	Errors   []string `json:"errors,omitempty"`
+	// NeedsAuth names servers that were added, enabled, or modified and are
+	// waiting on authorization. They are not failures.
+	NeedsAuth []string `json:"needs_auth,omitempty"`
+	Errors    []string `json:"errors,omitempty"`
 }
 
 // Handler manages hot reload for a running stack.
@@ -66,6 +70,10 @@ type Handler struct {
 	// per-server diffs have applied. Used by gateway_builder to refresh
 	// telemetry persistence wiring without rebuilding the gateway.
 	onConfigApplied func(*config.Stack)
+
+	// codeModeFromFlag is set when the daemon was started with --code-mode.
+	// A gateway.code_mode edit then has no effect and is not refused.
+	codeModeFromFlag bool
 }
 
 // ReplicaRuntime carries runtime handles for one replica that the reload
@@ -129,6 +137,12 @@ func (h *Handler) OverridePath() string {
 // SetRegisterServerFunc sets the callback for registering MCP servers.
 func (h *Handler) SetRegisterServerFunc(fn func(ctx context.Context, server config.MCPServer, replicas []ReplicaRuntime, stackPath string) error) {
 	h.registerServer = fn
+}
+
+// SetCodeModeFromFlag records that --code-mode selected code mode at startup.
+// A later gateway.code_mode edit is not a restart refusal.
+func (h *Handler) SetCodeModeFromFlag(on bool) {
+	h.codeModeFromFlag = on
 }
 
 // SetOnConfigApplied registers a hook fired after a successful reload swaps
@@ -204,10 +218,24 @@ func (h *Handler) reload(ctx context.Context, stackPath string, initialize bool)
 		}
 	}
 
+	// Restart-only gateway fields are read at startup. Refuse after the
+	// security preflight and before any apply. The initial pass, including
+	// stackless Initialize, keeps today's behavior.
+	isInitial := initialize || h.currentCfg == nil
+	if !isInitial {
+		if fields := restartOnlyGatewayFields(h.currentCfg, literal, h.codeModeFromFlag); len(fields) != 0 {
+			return &ReloadResult{
+				Success:       false,
+				Code:          "restart_required",
+				ChangedFields: fields,
+				Message:       "restart required: these gateway settings are read at startup; restart the gateway to apply them; the saved file is retained and running workloads are unchanged",
+			}, nil
+		}
+	}
+
 	// Compute diff; treat a nil currentCfg as an empty stack (initial load).
 	// Diff uses the literal stacks. Rotation and recovery run before the
 	// empty return so an unchanged file with a new provider value still applies.
-	isInitial := initialize || h.currentCfg == nil
 	prevCfg := h.currentCfg
 	if isInitial {
 		prevCfg = &config.Stack{}
@@ -513,6 +541,15 @@ func (h *Handler) applyMCPServerChanges(ctx context.Context, diff MCPServerDiff,
 
 		// Start new server
 		if err := h.startMCPServer(ctx, change.New, newCfg, desiredImage); err != nil {
+			if needsAuth(err) {
+				// Keep the execution report. RecordRegistrationFailure would
+				// drop it, and a later enable of the same server would not
+				// restore the desired intent recorded here.
+				h.recordExecutionFailure(change.New, err)
+				result.Modified = append(result.Modified, "mcp-server:"+change.Name)
+				noteNeedsAuth(result, change.Name)
+				continue
+			}
 			result.Errors = append(result.Errors, fmt.Sprintf("failed to reload %s: %v", change.Name, err))
 			// The old server was already unregistered; record the failure so
 			// the server surfaces as failed instead of silently vanishing.
@@ -535,6 +572,12 @@ func (h *Handler) applyMCPServerChanges(ctx context.Context, diff MCPServerDiff,
 		}
 
 		if err := h.startMCPServer(ctx, server, newCfg, desiredImage); err != nil {
+			if needsAuth(err) {
+				h.gateway.RecordRegistrationFailure(server.Name, err)
+				result.Added = append(result.Added, "mcp-server:"+server.Name)
+				noteNeedsAuth(result, server.Name)
+				continue
+			}
 			result.Errors = append(result.Errors, fmt.Sprintf("failed to add %s: %v", server.Name, err))
 			h.gateway.RecordRegistrationFailure(server.Name, err)
 			continue
@@ -559,6 +602,12 @@ func (h *Handler) applyMCPServerChanges(ctx context.Context, diff MCPServerDiff,
 			continue
 		}
 		if err := h.startMCPServer(ctx, server, newCfg, desiredImage); err != nil {
+			if needsAuth(err) {
+				h.gateway.RecordRegistrationFailure(server.Name, err)
+				result.Enabled = append(result.Enabled, "mcp-server:"+server.Name)
+				noteNeedsAuth(result, server.Name)
+				continue
+			}
 			result.Errors = append(result.Errors, fmt.Sprintf("failed to enable %s: %v", server.Name, err))
 			h.gateway.RecordRegistrationFailure(server.Name, err)
 			continue
@@ -757,6 +806,15 @@ func (h *Handler) prepareMCPServer(ctx context.Context, server config.MCPServer,
 		return "", fmt.Errorf("container runtime unavailable (Docker/Podman not detected); load the stack via 'gridctl apply' instead")
 	}
 	return h.runtime.PrepareMCPServer(ctx, stack.Name, &server, false)
+}
+
+func needsAuth(err error) bool {
+	var needs *mcp.NeedsAuthError
+	return errors.As(err, &needs)
+}
+
+func noteNeedsAuth(result *ReloadResult, name string) {
+	result.NeedsAuth = append(result.NeedsAuth, "mcp-server:"+name)
 }
 
 func (h *Handler) recordExecutionFailure(server config.MCPServer, failure error) {

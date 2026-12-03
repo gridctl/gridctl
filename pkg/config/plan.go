@@ -2,6 +2,7 @@ package config
 
 import (
 	"fmt"
+	"reflect"
 	"slices"
 	"strings"
 )
@@ -246,31 +247,189 @@ func diffGateway(diff *PlanDiff, proposed, current *GatewayConfig) {
 	if proposed == nil && current == nil {
 		return
 	}
-	if proposed == nil && current != nil {
-		diff.Items = append(diff.Items, DiffItem{Action: DiffRemove, Kind: "gateway", Name: "gateway"})
-		return
+	cur, prop := current, proposed
+	if cur == nil {
+		cur = &GatewayConfig{}
 	}
-	if proposed != nil && current == nil {
-		diff.Items = append(diff.Items, DiffItem{Action: DiffAdd, Kind: "gateway", Name: "gateway"})
-		return
+	if prop == nil {
+		prop = &GatewayConfig{}
 	}
-
-	var details []string
-	if proposed.OutputFormat != current.OutputFormat {
-		details = append(details, fmt.Sprintf("output_format: %s → %s", current.OutputFormat, proposed.OutputFormat))
-	}
-	if proposed.CodeMode != current.CodeMode {
-		details = append(details, fmt.Sprintf("code_mode: %s → %s", current.CodeMode, proposed.CodeMode))
-	}
+	details := gatewayFieldDetails(cur, prop)
 	if toolDiscoveryMode(proposed) != toolDiscoveryMode(current) {
 		details = append(details, fmt.Sprintf("tool_discovery.mode: %s → %s", toolDiscoveryMode(current), toolDiscoveryMode(proposed)))
 	}
 	if !slices.Equal(toolDiscoveryPins(proposed), toolDiscoveryPins(current)) {
 		details = append(details, "tool_discovery.always_expose changed")
 	}
-	if len(details) > 0 {
+	switch {
+	case proposed == nil:
+		diff.Items = append(diff.Items, DiffItem{Action: DiffRemove, Kind: "gateway", Name: "gateway", Details: details})
+	case current == nil:
+		diff.Items = append(diff.Items, DiffItem{Action: DiffAdd, Kind: "gateway", Name: "gateway", Details: details})
+	case len(details) > 0:
 		diff.Items = append(diff.Items, DiffItem{Action: DiffChange, Kind: "gateway", Name: "gateway", Details: details})
 	}
+}
+
+func gatewayFieldDetails(current, proposed *GatewayConfig) []string {
+	var details []string
+	if gatewayOutput(current) != gatewayOutput(proposed) {
+		details = append(details, fmt.Sprintf("output_format: %s → %s", gatewayOutput(current), gatewayOutput(proposed)))
+	}
+	if current.MaxToolResultBytes != proposed.MaxToolResultBytes {
+		details = append(details, "maxToolResultBytes changed")
+	}
+	if gatewayPinAction(current) != gatewayPinAction(proposed) {
+		details = append(details, fmt.Sprintf("security.schema_pinning.action: %s → %s", gatewayPinAction(current), gatewayPinAction(proposed)))
+	}
+	if gatewayPinScan(current) != gatewayPinScan(proposed) {
+		details = append(details, fmt.Sprintf("security.schema_pinning.scan: %t → %t", gatewayPinScan(current), gatewayPinScan(proposed)))
+	}
+	if !slices.Equal(gatewayPinIgnore(current), gatewayPinIgnore(proposed)) {
+		details = append(details, "security.schema_pinning.scan_ignore changed")
+	}
+	if gatewayCodeMode(current) != gatewayCodeMode(proposed) {
+		details = append(details, fmt.Sprintf("code_mode: %s → %s", gatewayCodeMode(current), gatewayCodeMode(proposed)))
+		details = append(details, "restart required: gateway.code_mode")
+	}
+	if current.CodeModeTimeout != proposed.CodeModeTimeout {
+		details = append(details, "code_mode_timeout changed")
+		details = append(details, "restart required: gateway.code_mode_timeout")
+	}
+	if current.Name != proposed.Name {
+		details = append(details, "name changed")
+		details = append(details, "restart required: gateway.name")
+	}
+	if current.Description != proposed.Description {
+		details = append(details, "description changed")
+		details = append(details, "restart required: gateway.description")
+	}
+	if current.PublicURL != proposed.PublicURL {
+		details = append(details, "public_url changed")
+		details = append(details, "restart required: gateway.public_url")
+	}
+	if !gatewayTracingEqual(current.Tracing, proposed.Tracing) {
+		details = append(details, "tracing changed")
+		details = append(details, "restart required: gateway.tracing")
+	}
+	if !gatewayMetricsEqual(current.Metrics, proposed.Metrics) {
+		details = append(details, "metrics changed")
+		details = append(details, "restart required: gateway.metrics")
+	}
+	if gatewayTokenizer(current) != gatewayTokenizer(proposed) {
+		details = append(details, "tokenizer changed")
+		details = append(details, "restart required: gateway.tokenizer")
+	}
+	if current.TokenizerAPIKey != proposed.TokenizerAPIKey {
+		details = append(details, "tokenizer_api_key changed")
+		details = append(details, "restart required: gateway.tokenizer_api_key")
+	}
+	if gatewayPinEnabled(current) != gatewayPinEnabled(proposed) {
+		details = append(details, "security.schema_pinning.enabled changed")
+		details = append(details, "restart required: gateway.security.schema_pinning.enabled")
+	}
+	return details
+}
+
+func gatewayOutput(g *GatewayConfig) string {
+	if g == nil || g.OutputFormat == "" {
+		return "json"
+	}
+	return g.OutputFormat
+}
+
+func gatewayCodeMode(g *GatewayConfig) string {
+	if g == nil || g.CodeMode == "" {
+		return "off"
+	}
+	return g.CodeMode
+}
+
+func gatewayTokenizer(g *GatewayConfig) string {
+	if g == nil || g.Tokenizer == "" {
+		return "embedded"
+	}
+	return g.Tokenizer
+}
+
+func gatewayPin(g *GatewayConfig) *SchemaPinningConfig {
+	if g == nil || g.Security == nil {
+		return nil
+	}
+	return g.Security.SchemaPinning
+}
+
+func gatewayPinAction(g *GatewayConfig) string {
+	sp := gatewayPin(g)
+	if sp == nil || sp.Action == "" {
+		return "warn"
+	}
+	return sp.Action
+}
+
+func gatewayPinScan(g *GatewayConfig) bool {
+	sp := gatewayPin(g)
+	if sp == nil || sp.Scan == nil {
+		return true
+	}
+	return *sp.Scan
+}
+
+func gatewayPinEnabled(g *GatewayConfig) bool {
+	sp := gatewayPin(g)
+	if sp == nil || sp.Enabled == nil {
+		return true
+	}
+	return *sp.Enabled
+}
+
+func gatewayPinIgnore(g *GatewayConfig) []string {
+	sp := gatewayPin(g)
+	if sp == nil || len(sp.ScanIgnore) == 0 {
+		return nil
+	}
+	out := append([]string(nil), sp.ScanIgnore...)
+	slices.Sort(out)
+	return out
+}
+
+func gatewayTracingEqual(a, b *TracingConfig) bool {
+	return reflect.DeepEqual(normalizePlanTracing(a), normalizePlanTracing(b))
+}
+
+func normalizePlanTracing(in *TracingConfig) TracingConfig {
+	if in == nil {
+		return TracingConfig{Enabled: planBool(true)}
+	}
+	out := *in
+	if out.Enabled == nil {
+		out.Enabled = planBool(true)
+	} else {
+		out.Enabled = planBool(*out.Enabled)
+	}
+	if len(out.Headers) == 0 {
+		out.Headers = nil
+	}
+	return out
+}
+
+func gatewayMetricsEqual(a, b *MetricsConfig) bool {
+	return reflect.DeepEqual(normalizePlanMetrics(a), normalizePlanMetrics(b))
+}
+
+func normalizePlanMetrics(in *MetricsConfig) MetricsConfig {
+	if in == nil || in.OTLP == nil {
+		return MetricsConfig{}
+	}
+	otlp := *in.OTLP
+	if len(otlp.Headers) == 0 {
+		otlp.Headers = nil
+	}
+	return MetricsConfig{OTLP: &otlp}
+}
+
+func planBool(v bool) *bool {
+	return &v
 }
 
 func toolDiscoveryMode(g *GatewayConfig) string {

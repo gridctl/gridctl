@@ -240,6 +240,64 @@ func resolveSchemaPinning(stack *config.Stack) (enabled bool, action string, sca
 	return enabled, action, scan, sp.ScanIgnore
 }
 
+// applyReloadedGatewaySettings applies live gateway settings after a reload.
+// Restart-only fields are refused before this hook runs. The installed
+// schema verifier is kept; only its action changes. A change to block
+// re-verifies each registered server so an existing drift becomes a hold.
+func applyReloadedGatewaySettings(gw *mcp.Gateway, toolPins *pins.PinStore, skillPins *skillpins.Store, apiServer *api.Server, cfg *config.Stack) {
+	if gw == nil {
+		return
+	}
+	format := ""
+	maxBytes := 0
+	action := "warn"
+	scan := true
+	var ignore []string
+	if cfg != nil && cfg.Gateway != nil {
+		if cfg.Gateway.OutputFormat != "" && cfg.Gateway.OutputFormat != "json" {
+			format = cfg.Gateway.OutputFormat
+		}
+		maxBytes = cfg.Gateway.MaxToolResultBytes
+		if cfg.Gateway.Security != nil && cfg.Gateway.Security.SchemaPinning != nil {
+			sp := cfg.Gateway.Security.SchemaPinning
+			if sp.Action != "" {
+				action = sp.Action
+			}
+			if sp.Scan != nil {
+				scan = *sp.Scan
+			}
+			ignore = append([]string(nil), sp.ScanIgnore...)
+		}
+	}
+	gw.SetDefaultOutputFormat(format)
+	gw.SetMaxToolResultBytes(maxBytes)
+	if toolPins != nil {
+		toolPins.SetScanConfig(scan, ignore)
+	}
+	if skillPins != nil {
+		skillPins.SetScanConfig(scan, ignore)
+	}
+	if apiServer != nil {
+		apiServer.RefreshContextPinScan()
+	}
+	sv := gw.SchemaVerifier()
+	if sv == nil {
+		return
+	}
+	gw.SetSchemaVerifier(sv, action)
+	if action != "block" {
+		return
+	}
+	for _, set := range gw.Router().ReplicaSets() {
+		if set == nil {
+			continue
+		}
+		if err := gw.ReverifyServerPins(context.Background(), set.Name()); err != nil {
+			slog.Error("schema pin re-verify failed", "server", set.Name(), "error", err)
+		}
+	}
+}
+
 // installSchemaPinning shares a single pin store between the API server (for
 // read-only inspection at /api/pins) and the gateway's TOFU verifier (for drift
 // detection and the warn/block policy), so the UI reflects exactly what the
@@ -1832,6 +1890,7 @@ func (b *GatewayBuilder) setupHotReload(ctx context.Context, inst *GatewayInstan
 	reloadHandler.SetSecurityPreflight(reload.NewSecurityPreflight(b.listenerStack(), b.config.Bind, b.config.AllowUnauthenticated))
 	reloadHandler.SetLogger(slog.New(handler))
 	reloadHandler.SetNoExpand(b.config.NoExpand)
+	reloadHandler.SetCodeModeFromFlag(b.config.CodeMode)
 	// stackPath is threaded through the callback by the reload handler rather
 	// than captured from b.stackPath: in stackless mode b.stackPath starts
 	// empty and is only populated once POST /api/stack/initialize runs, which
@@ -1882,6 +1941,7 @@ func (b *GatewayBuilder) setupHotReload(ctx context.Context, inst *GatewayInstan
 		inst.SetModelPolicies(newCfg.ModelPolicies())
 		b.applyTelemetryConfig(inst.APIServer, handler)
 		b.applyRuns(inst.Gateway, inst.APIServer, newCfg, slog.New(handler))
+		applyReloadedGatewaySettings(inst.Gateway, b.pinStore, b.skillPinStore, inst.APIServer, newCfg)
 		// Re-stamp projections so a `model_preferences:` edit reaches
 		// disk on EVERY successful reload path, not only under --watch:
 		// manual `gridctl reload` and POST /api/reload end here without

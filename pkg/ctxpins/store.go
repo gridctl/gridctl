@@ -72,6 +72,16 @@ func NewWithPath(dir string) *Store {
 // it; ignore suppresses findings by code. Scanning never affects the hash
 // or status. Nil Scan on a deployed stack means on; callers pass that
 // resolved bool.
+// ScanConfig returns the advisory scanner toggle and a copy of the ignore list.
+func (s *Store) ScanConfig() (bool, []string) {
+	if s == nil {
+		return true, nil
+	}
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	return s.scanEnabled, append([]string(nil), s.scanIgnore...)
+}
+
 func (s *Store) SetScanConfig(enabled bool, ignore []string) {
 	s.mu.Lock()
 	defer s.mu.Unlock()

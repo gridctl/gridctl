@@ -53,6 +53,11 @@ type ConfigDiff struct {
 	// it needs only the in-process recorder swapped via onConfigApplied;
 	// no containers are touched.
 	RunsChanged bool
+	// GatewaySettingsChanged indicates a live gateway setting changed
+	// (output format, result size, or schema-pin action and scan). The
+	// onConfigApplied hook applies it. Restart-only gateway fields are
+	// refused before this diff is applied.
+	GatewaySettingsChanged bool
 }
 
 // MCPServerDiff contains changes to MCP servers.
@@ -127,7 +132,8 @@ func (d *ConfigDiff) IsEmpty() bool {
 		!d.ExperimentalChanged &&
 		!d.SkillsPolicyChanged &&
 		!d.ModelPreferencesChanged &&
-		!d.RunsChanged
+		!d.RunsChanged &&
+		!d.GatewaySettingsChanged
 }
 
 // ComputeDiff computes the differences between two stack configurations.
@@ -168,6 +174,8 @@ func ComputeDiff(old, new *config.Stack) *ConfigDiff {
 	diff.ModelPreferencesChanged = modelPreferencesChanged(old, new)
 
 	diff.RunsChanged = runsChanged(old, new)
+
+	diff.GatewaySettingsChanged = gatewaySettingsChanged(old, new)
 
 	return diff
 }

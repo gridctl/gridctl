@@ -1,6 +1,7 @@
 package config
 
 import (
+	"strings"
 	"testing"
 
 	"github.com/stretchr/testify/assert"
@@ -210,6 +211,47 @@ func TestComputePlan_GatewayChange(t *testing.T) {
 	assert.True(t, diff.HasChanges)
 	assert.Equal(t, "gateway", diff.Items[0].Kind)
 	assert.Equal(t, DiffChange, diff.Items[0].Action)
+}
+
+func TestComputePlan_GatewayRestartAndLiveDetails(t *testing.T) {
+	current := &Stack{Name: "test", Network: Network{Name: "test-net"}, Gateway: &GatewayConfig{}}
+	off := false
+	proposed := &Stack{Name: "test", Network: Network{Name: "test-net"}, Gateway: &GatewayConfig{
+		CodeMode:        "on",
+		PublicURL:       "https://user:secret@example.com",
+		TokenizerAPIKey: "sk-secret",
+		Tracing:         &TracingConfig{Headers: map[string]string{"Authorization": "Bearer header-secret"}},
+		Security:        &GatewaySecurityConfig{SchemaPinning: &SchemaPinningConfig{Action: "block", Enabled: &off}},
+	}}
+	diff := ComputePlan(proposed, current)
+	var details []string
+	for _, item := range diff.Items {
+		if item.Kind == "gateway" {
+			details = append(details, item.Details...)
+		}
+	}
+	joined := strings.Join(details, "\n")
+	for _, want := range []string{
+		"code_mode: off → on",
+		"restart required: gateway.code_mode",
+		"public_url changed",
+		"restart required: gateway.public_url",
+		"tracing changed",
+		"restart required: gateway.tracing",
+		"tokenizer_api_key changed",
+		"restart required: gateway.tokenizer_api_key",
+		"security.schema_pinning.action: warn → block",
+		"restart required: gateway.security.schema_pinning.enabled",
+	} {
+		if !strings.Contains(joined, want) {
+			t.Errorf("missing %q in %q", want, joined)
+		}
+	}
+	for _, secret := range []string{"header-secret", "sk-secret", "user:secret"} {
+		if strings.Contains(joined, secret) {
+			t.Errorf("plan printed secret %q in %q", secret, joined)
+		}
+	}
 }
 
 func TestComputePlan_NetworkChange(t *testing.T) {
