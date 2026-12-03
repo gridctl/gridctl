@@ -209,6 +209,8 @@ gridctl apply stack.yaml --runtime podman
 GRIDCTL_RUNTIME=podman gridctl apply stack.yaml
 ```
 
+`status`, `destroy`, `logs --server`, `reset`, and stopping a pack-carried stack use the same detection. An unusable `--runtime` on those commands is an error.
+
 ### Using Podman
 
 ```bash
