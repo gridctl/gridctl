@@ -8,7 +8,9 @@ import { createServer } from 'vite';
 // It checks the Stack canvas server grid with 20 and 60 servers in compact and
 // full card modes: no two server cards intersect, attention-state servers fill
 // the first grid slots in bucket order, and in full mode each card's rendered
-// height is within the layout's estimate. It prints the fit zoom per case.
+// height is within the layout's estimate. Gateway-to-server edge samples must
+// miss every non-target card, and the check fails if it does not sample one
+// such edge per server card. It prints the fit zoom per case.
 // CHROMIUM_EXECUTABLE optionally names a browser binary when the Playwright
 // browser cache does not match the installed Playwright version.
 const { chromium } = await import(pathToFileURL(resolve(process.argv[2])).href);
@@ -156,7 +158,9 @@ async function measure() {
 }
 
 // Sample each gateway-to-server path. A sample inside a non-target server or
-// resource card, inset by 2 px, is a crossing.
+// resource card, inset by 2 px, is a crossing. sampled counts edges that were
+// actually walked. Callers fail when it does not equal the server count, so a
+// missing id, path, or screen transform cannot pass.
 async function edgeHits() {
   const inset = 2;
   const cards = [...document.querySelectorAll('.react-flow__node')]
@@ -166,14 +170,15 @@ async function edgeHits() {
       return { id: el.dataset.id, left: r.left + inset, top: r.top + inset, right: r.right - inset, bottom: r.bottom - inset };
     });
   const hits = [];
+  let sampled = 0;
   for (const edge of document.querySelectorAll('.react-flow__edge')) {
     const id = edge.getAttribute('data-id') || '';
     if (!id.startsWith('edge-gateway-mcp-')) continue;
     const target = `mcp-${id.slice('edge-gateway-mcp-'.length)}`;
     const path = edge.querySelector('path');
-    if (!path || typeof path.getTotalLength !== 'function') continue;
-    const ctm = path.getScreenCTM();
-    if (!ctm) continue;
+    const ctm = path && typeof path.getTotalLength === 'function' ? path.getScreenCTM() : null;
+    if (!path || !ctm) continue;
+    sampled++;
     const len = path.getTotalLength();
     const samples = Math.max(8, Math.ceil(len / 8));
     for (let i = 0; i <= samples; i++) {
@@ -189,7 +194,7 @@ async function edgeHits() {
       }
     }
   }
-  return hits;
+  return { hits, sampled };
 }
 
 function check(cond, message, data) {
@@ -281,8 +286,9 @@ try {
           check(card.estimate - rendered <= 24, `${where}: ${card.id} estimate is more than 24 px above the render`, card);
         }
       }
-      const hits = await page.evaluate(edgeHits);
-      check(hits.length === 0, `${where}: gateway-to-server edge crosses a card`, hits);
+      const edges = await page.evaluate(edgeHits);
+      check(edges.sampled === wrapServers.length, `${where}: sampled ${edges.sampled} gateway-to-server edges, want ${wrapServers.length}`, edges);
+      check(edges.hits.length === 0, `${where}: gateway-to-server edge crosses a card`, edges.hits);
       summary.push(`${where}: ${new Set(m.cards.map((c) => Math.round(c.left))).size} columns, fit zoom ${m.zoom.toFixed(3)}`);
     }
     await page.close();
@@ -330,8 +336,9 @@ try {
         { expected: EXPECTED_FIRST, actual: order.slice(0, EXPECTED_FIRST.length + 2) },
       );
       const columns = new Set(m.cards.map((c) => round(c.left))).size;
-      const hits = await page.evaluate(edgeHits);
-      check(hits.length === 0, `${where}: gateway-to-server edge crosses a card`, hits);
+      const edges = await page.evaluate(edgeHits);
+      check(edges.sampled === size, `${where}: sampled ${edges.sampled} gateway-to-server edges, want ${size}`, edges);
+      check(edges.hits.length === 0, `${where}: gateway-to-server edge crosses a card`, edges.hits);
 
       let worst = 0;
       if (!compact) {
