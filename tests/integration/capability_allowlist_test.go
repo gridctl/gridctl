@@ -36,7 +36,8 @@ func TestCapabilityAllowlist_TasksStripped(t *testing.T) {
 
 	direct := postAllowlistCall(t, mockURL+"/mcp", "echo", "hello")
 	directResult, _ := direct["result"].(map[string]any)
-	if directResult["resultType"] != "task" || directResult["taskId"] == "" {
+	taskID, _ := directResult["taskId"].(string)
+	if directResult["resultType"] != "task" || taskID == "" {
 		t.Fatalf("fixture did not return a task when asked directly: %v", direct)
 	}
 
