@@ -78,6 +78,8 @@ go run . -port 9001 -protocol 2026-07-28 -list-changed
 
 With `-protocol 2026-07-28 -list-changed`, `server/discover` declares `tools.listChanged` and `subscriptions/listen` stays open until the client disconnects. `mutate_tools` emits a tagged `notifications/tools/list_changed` to each parked listener. Without `-list-changed`, that method is `-32601`. Handshake mode is unchanged: `-list-changed` still emits the notification on the POST SSE stream.
 
+`-tasks` is stateless-only. `server/discover` then declares `extensions["io.modelcontextprotocol/tasks"]`, and `tools/call` returns a SEP-2663 task result (`resultType: "task"`, `taskId`, `status: "working"`, `createdAt`, `lastUpdatedAt`, `ttlMs`, `pollIntervalMs`) when the request's client capabilities declare that extension. Otherwise the ordinary result is returned. Tool counts are unchanged. `GET /debug/last-capabilities` returns the raw `clientCapabilities` object from the most recent `tools/call`, or `{}` before any call. Handshake mode ignores `-tasks`.
+
 ### OAuth Flags
 
 The server can simulate an OAuth 2.1 protected resource for exercising `auth.type: oauth` brokering:
