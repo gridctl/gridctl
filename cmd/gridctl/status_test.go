@@ -3,11 +3,14 @@ package main
 import (
 	"bytes"
 	"encoding/json"
+	"errors"
 	"strings"
 	"testing"
 	"time"
 
 	"github.com/gridctl/gridctl/pkg/mcp"
+	"github.com/gridctl/gridctl/pkg/runtime"
+	"github.com/gridctl/gridctl/pkg/state"
 )
 
 func TestBuildMCPRollup_HealthyServers(t *testing.T) {
@@ -268,5 +271,69 @@ func TestBuildReplicaDetails_UnhealthyShowsDash(t *testing.T) {
 	rows := buildReplicaDetails(servers)
 	if rows[0].Uptime != "—" {
 		t.Errorf("unhealthy replica uptime = %q, want —", rows[0].Uptime)
+	}
+}
+
+func TestRunStatus_UnknownRuntime(t *testing.T) {
+	orig := runtimeFlag
+	runtimeFlag = "unavailable-test-runtime"
+	t.Cleanup(func() { runtimeFlag = orig })
+	t.Setenv("GRIDCTL_RUNTIME", "docker")
+
+	var runErr error
+	stdout, stderr := captureStdStreams(t, func() {
+		runErr = runStatus("", false, true, false)
+	})
+	if !errors.Is(runErr, errRuntimeFlag) {
+		t.Fatalf("err = %v, want errRuntimeFlag", runErr)
+	}
+	if runErr == nil || !strings.Contains(runErr.Error(), "unknown runtime") {
+		t.Fatalf("err = %v, want unknown runtime", runErr)
+	}
+	if stdout != "" || stderr != "" {
+		t.Fatalf("flag error printed output stdout=%q stderr=%q", stdout, stderr)
+	}
+}
+
+func TestRunStatus_NoRuntimeKeepsJSONShape(t *testing.T) {
+	t.Setenv(state.HomeEnv, t.TempDir())
+	origFn := newCLIRuntimeFn
+	newCLIRuntimeFn = func() (*runtime.Orchestrator, error) {
+		return nil, errors.New("no container runtime available\n\nSockets checked:\n  - /var/run/docker.sock\n\nrun 'docker context inspect'")
+	}
+	t.Cleanup(func() { newCLIRuntimeFn = origFn })
+	orig := runtimeFlag
+	runtimeFlag = ""
+	t.Cleanup(func() { runtimeFlag = orig })
+
+	var runErr error
+	stdout, stderr := captureStdStreams(t, func() {
+		runErr = runStatus("", false, true, false)
+	})
+	if runErr != nil {
+		t.Fatalf("runStatus err = %v, want nil", runErr)
+	}
+	trimmed := strings.TrimSpace(stderr)
+	if trimmed == "" || strings.Contains(trimmed, "\n") {
+		t.Fatalf("warning is not one line:\n%s", stderr)
+	}
+	if strings.Contains(stderr, "/var/run/docker.sock") || strings.Contains(stderr, "docker context inspect") {
+		t.Fatalf("warning leaked detection detail:\n%s", stderr)
+	}
+	if !strings.Contains(stderr, "container runtime unavailable") || !strings.Contains(stderr, "gridctl info") {
+		t.Fatalf("warning = %q", stderr)
+	}
+
+	var raw map[string]json.RawMessage
+	if err := json.Unmarshal([]byte(stdout), &raw); err != nil {
+		t.Fatalf("json: %v\n%s", err, stdout)
+	}
+	for _, key := range []string{"gateways", "containers", "mcp_servers"} {
+		if _, ok := raw[key]; !ok {
+			t.Errorf("missing %q in %s", key, stdout)
+		}
+	}
+	if string(raw["containers"]) != "[]" {
+		t.Fatalf("containers = %s, want []", raw["containers"])
 	}
 }

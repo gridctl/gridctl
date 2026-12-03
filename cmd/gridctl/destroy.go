@@ -139,6 +139,17 @@ func runDestroy(target string) error {
 		return err
 	}
 
+	// Resolve before any stop or state delete. A bad --runtime must leave
+	// the daemon running and the state file in place. A non-flag failure
+	// still follows the graceful path below.
+	rt, rtErr := newCLIRuntimeFn()
+	if errors.Is(rtErr, errRuntimeFlag) {
+		return rtErr
+	}
+	if rt != nil {
+		defer rt.Close()
+	}
+
 	printer.Info("Stopping stack", "name", name)
 
 	// A PID the supervisor owns is stopped through the supervisor.
@@ -154,12 +165,16 @@ func runDestroy(target string) error {
 		fmt.Printf("Stopped %s %s; it stays enabled and starts again at the next user-manager start (login, or boot when linger is enabled). Run 'gridctl service uninstall %s' to remove it.\n", stop.kind, stop.path, name)
 	}
 
-	// Check for running daemon (with lock to prevent races with deploy)
+	// Check for running daemon (with lock to prevent races with deploy).
+	// hadState is recorded before Delete so a second destroy, or a stack
+	// that was never started, does not warn about missing containers.
+	var hadState bool
 	err = state.WithLock(name, 5*time.Second, func() error {
 		st, loadErr := state.Load(name)
 		if loadErr != nil || st == nil {
 			return nil // No state file, nothing to kill
 		}
+		hadState = true
 
 		// Reload after the supervisor stop. Kill a recorded PID the
 		// supervisor did not own; leave an owned PID alone.
@@ -183,16 +198,20 @@ func runDestroy(target string) error {
 	// Without a loaded spec (destroy by name with a moved stack file) we
 	// cannot tell whether the stack needed a container runtime; warn anyway.
 	needsRuntime := stack == nil || stack.NeedsContainerRuntime()
+	specNeedsRuntime := stack != nil && stack.NeedsContainerRuntime()
 
-	// Stop containers (best-effort when Docker is unavailable)
-	rt, err := runtime.New()
-	if err != nil {
+	// Stop containers (best-effort when the runtime is unavailable).
+	if rt == nil {
 		if needsRuntime {
-			printer.Warn("could not initialize runtime — container cleanup skipped", "error", err)
+			printer.Warn("could not initialize runtime — container cleanup skipped", "error", runtimeErrSummary(rtErr))
 		}
 	} else {
-		defer rt.Close()
 		ctx := context.Background()
+		statuses, statusErr := rt.Status(ctx, name)
+		if destroyWarnsNoWorkloads(hadState, specNeedsRuntime, len(statuses), statusErr) {
+			info := rt.RuntimeInfo()
+			printer.Warn(destroyNoContainersWarning(name, info))
+		}
 		if err := rt.Down(ctx, name); err != nil {
 			if needsRuntime {
 				printer.Warn("container runtime unavailable — could not remove containers", "error", err)
@@ -207,6 +226,26 @@ func runDestroy(target string) error {
 	printer.Info("Stack stopped", "name", name)
 	printer.Hint("Verify with 'gridctl status'")
 	return nil
+}
+
+// destroyWarnsNoWorkloads reports whether destroy should warn that the
+// resolved runtime answered with no containers. A missing state file, a
+// stack that does not declare container workloads, and a status error
+// (a ping failure) do not warn.
+func destroyWarnsNoWorkloads(hadState, specNeedsRuntime bool, workloads int, statusErr error) bool {
+	return hadState && specNeedsRuntime && statusErr == nil && workloads == 0
+}
+
+// destroyNoContainersWarning names the runtime and socket that answered
+// with no containers. The wording stays conditional: the command cannot
+// tell a leak from a stack that had none. A nil info is the runtime.New
+// fallback, which has no detected socket.
+func destroyNoContainersWarning(name string, info *runtime.RuntimeInfo) string {
+	where := "the default Docker endpoint"
+	if info != nil {
+		where = fmt.Sprintf("%s (%s)", info.DisplayName(), info.SocketPath)
+	}
+	return fmt.Sprintf("no containers found for stack %q on %s; if the stack was applied with a different runtime, rerun with --runtime <docker|podman>", name, where)
 }
 
 // unlinkDeclaredClients removes the destroyed stack's declared link:

@@ -33,11 +33,13 @@ func NewDockerClientWithHost(host string) (dockerclient.DockerClient, error) {
 	return cli, nil
 }
 
-// Ping checks if the Docker daemon is accessible.
+// Ping checks whether the container runtime answers. The same call serves
+// clients built by runtime detection and clients built from environment
+// defaults, so the error does not claim that this endpoint was detected.
 func Ping(ctx context.Context, cli dockerclient.DockerClient) error {
 	_, err := cli.Ping(ctx)
 	if err != nil {
-		return fmt.Errorf("docker daemon not accessible: %w\n(if Docker runs via a CLI context like OrbStack or Colima, run 'docker context inspect' to verify the endpoint, or set DOCKER_HOST=unix://... to override)", err)
+		return fmt.Errorf("container runtime not accessible: %w\n(run 'gridctl info' to check which container runtimes and sockets gridctl can find, and select one with --runtime, GRIDCTL_RUNTIME, or DOCKER_HOST)", err)
 	}
 	return nil
 }

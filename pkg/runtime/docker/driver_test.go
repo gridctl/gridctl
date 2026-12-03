@@ -3,6 +3,7 @@ package docker
 import (
 	"context"
 	"fmt"
+	"strings"
 	"testing"
 
 	"github.com/gridctl/gridctl/pkg/logging"
@@ -59,6 +60,27 @@ func TestDockerRuntime_Ping_Error(t *testing.T) {
 	err := rt.Ping(context.Background())
 	if err == nil {
 		t.Fatal("expected error, got nil")
+	}
+}
+
+func TestPing_ErrorDoesNotClaimDetection(t *testing.T) {
+	err := Ping(context.Background(), &MockDockerClient{PingError: fmt.Errorf("daemon unavailable")})
+	if err == nil {
+		t.Fatal("expected error")
+	}
+	msg := err.Error()
+	if !strings.Contains(msg, "container runtime not accessible") {
+		t.Fatalf("missing prefix: %s", msg)
+	}
+	if !strings.Contains(msg, "daemon unavailable") {
+		t.Fatalf("wrapped error lost: %s", msg)
+	}
+	if !strings.Contains(msg, "gridctl info") || !strings.Contains(msg, "--runtime") || !strings.Contains(msg, "GRIDCTL_RUNTIME") || !strings.Contains(msg, "DOCKER_HOST") {
+		t.Fatalf("hint missing: %s", msg)
+	}
+	lower := strings.ToLower(msg)
+	if strings.Contains(msg, "docker context inspect") || strings.Contains(lower, "detected") {
+		t.Fatalf("ping error claims detection or names docker context inspect: %s", msg)
 	}
 }
 

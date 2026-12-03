@@ -14,8 +14,11 @@ var NewFunc func() (*Orchestrator, error)
 // with runtime info (for explicit runtime selection or auto-detection).
 var NewWithInfoFunc func(info *RuntimeInfo) (*Orchestrator, error)
 
-// New creates a new Orchestrator with a DockerRuntime.
-// This is the backward-compatible constructor that delegates to the registered factory.
+// New creates an Orchestrator from the Docker client's environment defaults.
+// It honors DOCKER_HOST only and skips runtime detection, so it does not
+// read --runtime, GRIDCTL_RUNTIME, Docker CLI contexts, or Podman sockets.
+// New callers should use DetectRuntime with NewWithInfo. This constructor
+// stays for the controller's detection fallback and for existing callers.
 func New() (*Orchestrator, error) {
 	if NewFunc == nil {
 		panic("runtime.New called but no factory registered - import github.com/gridctl/gridctl/pkg/runtime/docker")

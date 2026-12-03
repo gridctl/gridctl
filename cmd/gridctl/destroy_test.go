@@ -1,12 +1,15 @@
 package main
 
 import (
+	"context"
+	"errors"
 	"os"
 	"path/filepath"
 	"strings"
 	"testing"
 	"time"
 
+	"github.com/gridctl/gridctl/pkg/runtime"
 	"github.com/gridctl/gridctl/pkg/state"
 )
 
@@ -93,5 +96,89 @@ func TestResolveDestroyTargetUnknownListsKnown(t *testing.T) {
 	}
 	if !strings.Contains(err.Error(), "not found") || !strings.Contains(err.Error(), "known") {
 		t.Errorf("error should mention known stacks, got %q", err)
+	}
+}
+
+func TestRunDestroy_UnknownRuntimeLeavesState(t *testing.T) {
+	t.Setenv(state.HomeEnv, t.TempDir())
+	orig := runtimeFlag
+	runtimeFlag = "unavailable-test-runtime"
+	t.Cleanup(func() { runtimeFlag = orig })
+
+	st := &state.DaemonState{StackName: "keep", StackFile: "/moved.yaml", PID: 0, Port: 9, StartedAt: time.Now()}
+	if err := state.Save(st); err != nil {
+		t.Fatal(err)
+	}
+	origStop := stopSupervisedService
+	stopSupervisedService = func(context.Context, string) (supervisedStop, error) {
+		t.Error("stopSupervisedService called before the flag error returned")
+		return supervisedStop{}, nil
+	}
+	t.Cleanup(func() { stopSupervisedService = origStop })
+	origKill := killDaemonForDestroy
+	killDaemonForDestroy = func(*state.DaemonState) error {
+		t.Error("killDaemonForDestroy called before the flag error returned")
+		return nil
+	}
+	t.Cleanup(func() { killDaemonForDestroy = origKill })
+
+	err := runDestroy("keep")
+	if !errors.Is(err, errRuntimeFlag) {
+		t.Fatalf("err = %v, want errRuntimeFlag", err)
+	}
+	if err == nil || !strings.Contains(err.Error(), "unknown runtime") {
+		t.Fatalf("err = %v, want unknown runtime", err)
+	}
+	if _, loadErr := state.Load("keep"); loadErr != nil {
+		t.Fatalf("state file was removed or unreadable: %v", loadErr)
+	}
+}
+
+func TestDestroyWarnsNoWorkloads(t *testing.T) {
+	pingErr := errors.New("ping failed")
+	tests := []struct {
+		name             string
+		hadState         bool
+		specNeedsRuntime bool
+		workloads        int
+		statusErr        error
+		want             bool
+	}{
+		{name: "state spec empty", hadState: true, specNeedsRuntime: true, workloads: 0, want: true},
+		{name: "workloads present", hadState: true, specNeedsRuntime: true, workloads: 2, want: false},
+		{name: "no state", hadState: false, specNeedsRuntime: true, workloads: 0, want: false},
+		{name: "spec does not need runtime", hadState: true, specNeedsRuntime: false, workloads: 0, want: false},
+		{name: "status error", hadState: true, specNeedsRuntime: true, workloads: 0, statusErr: pingErr, want: false},
+		{name: "status error with workloads", hadState: true, specNeedsRuntime: true, workloads: 1, statusErr: pingErr, want: false},
+		{name: "nothing", want: false},
+	}
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			got := destroyWarnsNoWorkloads(tt.hadState, tt.specNeedsRuntime, tt.workloads, tt.statusErr)
+			if got != tt.want {
+				t.Fatalf("destroyWarnsNoWorkloads() = %v, want %v", got, tt.want)
+			}
+		})
+	}
+}
+
+func TestDestroyNoContainersWarning(t *testing.T) {
+	named := destroyNoContainersWarning("demo", &runtime.RuntimeInfo{Type: runtime.RuntimePodman, SocketPath: "/run/podman/podman.sock"})
+	if !strings.Contains(named, "podman") || !strings.Contains(named, "/run/podman/podman.sock") {
+		t.Fatalf("warning = %q, want runtime and socket", named)
+	}
+	if !strings.Contains(named, "no containers found") || !strings.Contains(named, "if the stack was applied with a different runtime") {
+		t.Fatalf("warning = %q, want conditional wording", named)
+	}
+	if !strings.Contains(named, "--runtime <docker|podman>") {
+		t.Fatalf("warning = %q, want rerun hint", named)
+	}
+	if strings.Contains(strings.ToLower(named), "leak") {
+		t.Fatalf("warning claims a leak: %q", named)
+	}
+
+	fallback := destroyNoContainersWarning("demo", nil)
+	if !strings.Contains(fallback, "the default Docker endpoint") {
+		t.Fatalf("nil info warning = %q", fallback)
 	}
 }

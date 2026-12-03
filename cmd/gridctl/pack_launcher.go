@@ -2,6 +2,7 @@ package main
 
 import (
 	"context"
+	"errors"
 	"fmt"
 	"io"
 	"net/http"
@@ -12,7 +13,6 @@ import (
 	"github.com/gridctl/gridctl/pkg/config"
 	"github.com/gridctl/gridctl/pkg/controller"
 	"github.com/gridctl/gridctl/pkg/packops"
-	"github.com/gridctl/gridctl/pkg/runtime"
 	"github.com/gridctl/gridctl/pkg/state"
 )
 
@@ -90,6 +90,19 @@ func (packStackLauncher) Reload(ctx context.Context, stackName string) error {
 }
 
 func (packStackLauncher) Stop(ctx context.Context, stackName string) error {
+	// Resolve before the lock. A bad --runtime returns with the daemon
+	// still running and the state file in place. Any other failure still
+	// stops the daemon: returning early would leave a container stack's
+	// daemon running, and would fail pack remove of a container-free stack
+	// on a host with no engine.
+	rt, rtErr := newCLIRuntimeFn()
+	if errors.Is(rtErr, errRuntimeFlag) {
+		return rtErr
+	}
+	if rt != nil {
+		defer rt.Close()
+	}
+
 	needsRuntime := true
 	var stackFile string
 	err := state.WithLock(stackName, 5*time.Second, func() error {
@@ -114,14 +127,15 @@ func (packStackLauncher) Stop(ctx context.Context, stackName string) error {
 			needsRuntime = stack.NeedsContainerRuntime()
 		}
 	}
-	rt, rtErr := runtime.New()
 	if rtErr != nil {
 		if needsRuntime {
 			return rtErr
 		}
 		return nil
 	}
-	defer rt.Close()
+	if rt == nil {
+		return nil
+	}
 	if downErr := rt.Down(ctx, stackName); downErr != nil && needsRuntime {
 		return downErr
 	}
