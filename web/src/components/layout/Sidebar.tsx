@@ -169,6 +169,11 @@ export function Sidebar() {
     requestInspectorLeave(() => navigate(`/vault?filter=server:${encodeURIComponent(data.name)}`));
   };
 
+  // Live auth status follows the polled store, falling back to the node
+  // snapshot, so Authorization and Restart agree after a login completes.
+  const liveServer = isServer ? mcpServers.find((server) => server.name === data.name) : undefined;
+  const authStatus = liveServer?.authStatus ?? serverData?.authStatus;
+
   return (
     <div
       className={cn(
@@ -345,30 +350,23 @@ export function Sidebar() {
           </div>
         </InspectorSection>
 
-        {/* Downstream Authorization Section (OAuth-brokered servers only).
-            Reads the live store entry so the section tracks poll refreshes
-            after a login completes, not the selection-time node snapshot. */}
-        {isServer && (() => {
-          const liveServer = mcpServers.find((s) => s.name === data.name);
-          const authStatus = liveServer?.authStatus ?? serverData?.authStatus;
-          if (!authStatus) return null;
-          return (
-            <InspectorSection
-              key={data.name}
-              title="Authorization"
-              icon={KeyRound}
-              defaultOpen={authStatus === 'needs_auth'}
-              autoOpen={authStatus === 'needs_auth'}
-            >
-              <ServerAuthSection
-                serverName={data.name}
-                authStatus={authStatus}
-                authIssuer={liveServer?.authIssuer ?? serverData?.authIssuer}
-                authExpiry={liveServer?.authExpiry ?? serverData?.authExpiry}
-              />
-            </InspectorSection>
-          );
-        })()}
+        {/* Downstream Authorization Section (OAuth-brokered servers only). */}
+        {isServer && authStatus && (
+          <InspectorSection
+            key={data.name}
+            title="Authorization"
+            icon={KeyRound}
+            defaultOpen={authStatus === 'needs_auth'}
+            autoOpen={authStatus === 'needs_auth'}
+          >
+            <ServerAuthSection
+              serverName={data.name}
+              authStatus={authStatus}
+              authIssuer={liveServer?.authIssuer ?? serverData?.authIssuer}
+              authExpiry={liveServer?.authExpiry ?? serverData?.authExpiry}
+            />
+          </InspectorSection>
+        )}
 
         {/* Access Scope Section (clients only) */}
         {isClient && clientData && (() => {
@@ -464,7 +462,7 @@ export function Sidebar() {
         {/* Controls Section (not for clients - they aren't containers) */}
         {!isClient && (
           <InspectorSection title="Actions" icon={Terminal} defaultOpen>
-            {isServer && !serverDisabled && (
+            {isServer && !serverDisabled && authStatus !== 'needs_auth' && (
               <div className="mb-3">
                 <ControlBar key={data.name} name={data.name} />
               </div>
