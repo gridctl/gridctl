@@ -419,10 +419,14 @@ func TestStateless_TasksProxyRelaysToSingleCapableServer(t *testing.T) {
 	if !strings.Contains(string(resp.Result), `"echoedMethod":"tasks/get"`) {
 		t.Fatalf("result not relayed verbatim: %s", resp.Result)
 	}
-	// The single capable server also surfaces the extension in discover.
 	_, resp = doStateless(t, srv, statelessRequest(t, statelessBody(t, 2, "server/discover", nil)))
-	if !strings.Contains(string(resp.Result), TasksExtensionID) {
-		t.Errorf("discover must advertise the tasks extension: %s", resp.Result)
+	if strings.Contains(string(resp.Result), TasksExtensionID) {
+		t.Errorf("discover must not advertise the tasks extension: %s", resp.Result)
+	}
+	for _, ext := range g.DeclaredExtensions() {
+		if ext == TasksExtensionID {
+			t.Fatalf("DeclaredExtensions = %v, want Tasks absent", g.DeclaredExtensions())
+		}
 	}
 }
 
@@ -436,10 +440,9 @@ func TestStateless_TasksAmbiguousWithTwoCapableServers(t *testing.T) {
 	if w.Code != http.StatusOK || resp.Error == nil || !strings.Contains(resp.Error.Message, "multiple servers") {
 		t.Fatalf("expected ambiguity error, got %d %+v", w.Code, resp.Error)
 	}
-	// Ambiguity also suppresses the discover advertisement.
 	_, resp = doStateless(t, srv, statelessRequest(t, statelessBody(t, 2, "server/discover", nil)))
 	if strings.Contains(string(resp.Result), TasksExtensionID) {
-		t.Errorf("ambiguous tasks fleet must not advertise the extension: %s", resp.Result)
+		t.Errorf("discover must not advertise the tasks extension: %s", resp.Result)
 	}
 }
 
@@ -867,13 +870,21 @@ func TestStateless_TaskRelayUsesPrincipalAlias(t *testing.T) {
 	}
 }
 
-func TestStateless_TaskDiscoverAndStatusStayUnfiltered(t *testing.T) {
+func TestStateless_TaskDiscoverOmitsTasks(t *testing.T) {
 	g := NewGateway()
 	g.Router().AddClient(taskCapableFake("tasky"))
 	srv := NewStreamableHTTPServer(g, nil)
 
 	_, openDiscover := statelessRaw(t, srv, statelessRequest(t, statelessBody(t, 1, "server/discover", nil)))
 	openExtensions := append([]string(nil), g.DeclaredExtensions()...)
+	if strings.Contains(openDiscover, TasksExtensionID) {
+		t.Fatalf("discover advertised tasks: %s", openDiscover)
+	}
+	for _, ext := range openExtensions {
+		if ext == TasksExtensionID {
+			t.Fatalf("DeclaredExtensions = %v, want Tasks absent", openExtensions)
+		}
+	}
 
 	g.SetClientAccessPolicy(NewClientAccessPolicy(&ClientAccessSpec{Default: "deny"}))
 	outsider := statelessRequest(t, statelessBody(t, 1, "server/discover", nil))
@@ -882,8 +893,8 @@ func TestStateless_TaskDiscoverAndStatusStayUnfiltered(t *testing.T) {
 	if deniedDiscover != openDiscover {
 		t.Fatalf("server/discover changed for a caller who cannot see the task server:\n got %s\nwant %s", deniedDiscover, openDiscover)
 	}
-	if !strings.Contains(deniedDiscover, TasksExtensionID) {
-		t.Fatalf("discover dropped the tasks advertisement: %s", deniedDiscover)
+	if strings.Contains(deniedDiscover, TasksExtensionID) {
+		t.Fatalf("discover advertised tasks: %s", deniedDiscover)
 	}
 	deniedExtensions := g.DeclaredExtensions()
 	if len(deniedExtensions) != len(openExtensions) {
@@ -893,13 +904,6 @@ func TestStateless_TaskDiscoverAndStatusStayUnfiltered(t *testing.T) {
 		if deniedExtensions[i] != openExtensions[i] {
 			t.Fatalf("DeclaredExtensions = %v, want %v", deniedExtensions, openExtensions)
 		}
-	}
-	if g.taskCapableServerName(nil) != "tasky" {
-		t.Fatal("unfiltered name lookup changed")
-	}
-	hidden := WithClientAccessID(context.Background(), "outsider")
-	if name := g.taskCapableServerName(func(n string) bool { return g.serverVisible(hidden, n) }); name != "" {
-		t.Fatalf("scoped name lookup returned %q for a hidden server", name)
 	}
 }
 

@@ -480,8 +480,10 @@ func missingInputCapability(inputRequests, clientCapabilities json.RawMessage) s
 	return missing
 }
 
-// handleStatelessTask proxies a tasks-extension method. gridctl does no
-// task bookkeeping: the request is relayed verbatim to the one stateless
+// handleStatelessTask proxies a tasks-extension method. The extension is
+// not declared in either direction until the raw tools/call relay lands,
+// so a compliant server refuses these methods. gridctl does no task
+// bookkeeping: the request is relayed verbatim to the one stateless
 // downstream server visible to the caller that declares the tasks
 // extension. A caller who cannot see that server gets the same error as
 // a gateway with no declaring server, and nothing is sent downstream.
@@ -516,12 +518,9 @@ func (s *StreamableHTTPServer) handleStatelessTask(ctx context.Context, w http.R
 // the downstream fleet.
 func (g *Gateway) HandleServerDiscover(ctx context.Context) *DiscoverResult {
 	caps := g.advertisedCapabilities(EraStateless)
-	if name := g.taskCapableServerName(nil); name != "" {
-		if caps.Extensions == nil {
-			caps.Extensions = make(map[string]json.RawMessage)
-		}
-		caps.Extensions[TasksExtensionID] = json.RawMessage(`{}`)
-	}
+	// Tasks is not declared while tools/call truncates CreateTaskResult.
+	// The raw-relay item restores it, scoped to the caller, and no other
+	// change may put it back.
 
 	info := g.ServerInfo()
 	if group := GroupFromContext(ctx); group != "" {
@@ -692,20 +691,6 @@ func (g *Gateway) resolveTaskCapableServer(visible func(server string) bool) (na
 		}
 	}
 	return name, relay, count
-}
-
-// taskCapableServerName returns the name of the single counted
-// stateless-era server declaring the tasks extension, or "". A nil
-// visible counts every declaring server. Callers without a request
-// context (server/discover and DeclaredExtensions) pass nil so the
-// advertisement stays unfiltered. A non-nil predicate is the
-// caller-scoped name lookup.
-func (g *Gateway) taskCapableServerName(visible func(server string) bool) string {
-	name, _, count := g.resolveTaskCapableServer(visible)
-	if count != 1 {
-		return ""
-	}
-	return name
 }
 
 // taskCapableClient resolves the single downstream client visible to the

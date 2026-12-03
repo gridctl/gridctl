@@ -35,11 +35,14 @@ var (
 	serverCard       bool
 	serverCardOrigin string
 	destructiveTool  bool
+	tasksMode        bool
 	requiredHeaders  headerFlags
 	callMu           sync.Mutex
 	callCounts       = map[string]int{}
 	lastHeaderMu     sync.Mutex
 	lastHeaderNames  []string
+	lastCapsMu       sync.Mutex
+	lastCapabilities json.RawMessage
 	addedSeq         int
 	toolsMu          sync.Mutex
 	listenMu         sync.Mutex
@@ -64,6 +67,7 @@ func init() {
 	flag.BoolVar(&listChanged, "list-changed", false, "Declare tools.listChanged and add mutate_tools; handshake mode emits the notification on the POST SSE stream, modern mode serves subscriptions/listen")
 	flag.BoolVar(&serverCard, "server-card", false, "Serve /mcp/server-card and /.well-known/ai-catalog.json without the bearer check")
 	flag.BoolVar(&destructiveTool, "destructive-tool", false, "Append a purge tool with destructiveHint true; existing fixtures keep their tool counts without this flag")
+	flag.BoolVar(&tasksMode, "tasks", false, "In stateless mode, declare the tasks extension and return a task from tools/call when the client declares it")
 	flag.StringVar(&serverCardOrigin, "server-card-origin", "", "Emit this URL as the card remote instead of this process's /mcp URL")
 	flag.Var(&requiredHeaders, "require-header", "Require NAME=VALUE on /mcp (repeatable); 401 when missing or wrong")
 }
@@ -107,7 +111,8 @@ type ServerInfo struct {
 }
 
 type Capabilities struct {
-	Tools *ToolsCapability `json:"tools,omitempty"`
+	Tools      *ToolsCapability           `json:"tools,omitempty"`
+	Extensions map[string]json.RawMessage `json:"extensions,omitempty"`
 }
 
 type ToolsCapability struct {
@@ -490,7 +495,7 @@ func handleModernMCP(w http.ResponseWriter, req Request) {
 		sendResult(w, req.ID, DiscoverResult{
 			ResultType:        "complete",
 			SupportedVersions: []string{"2026-07-28"},
-			Capabilities:      Capabilities{Tools: &ToolsCapability{ListChanged: listChanged}},
+			Capabilities:      discoverCapabilities(),
 			TTLMs:             60000,
 			CacheScope:        "public",
 			Meta: map[string]any{
@@ -507,12 +512,25 @@ func handleModernMCP(w http.ResponseWriter, req Request) {
 		})
 
 	case "tools/call":
+		caps := noteLastCapabilities(req.Params)
 		var params ToolCallParams
 		if err := json.Unmarshal(req.Params, &params); err != nil {
 			sendError(w, req.ID, -32602, "Invalid params")
 			return
 		}
 		recordToolCall(params.Name)
+		if tasksMode && declaresTasks(caps) {
+			sendResult(w, req.ID, createTaskResult{
+				ResultType:     "task",
+				TaskID:         "task-1",
+				Status:         "working",
+				CreatedAt:      "2026-12-02T00:00:00Z",
+				LastUpdatedAt:  "2026-12-02T00:00:00Z",
+				TTLMs:          60000,
+				PollIntervalMs: 1000,
+			})
+			return
+		}
 		if params.Name == "ask_secret" {
 			sendResult(w, req.ID, handleAskSecret(params))
 			return
@@ -684,6 +702,75 @@ func sendSSE(w http.ResponseWriter, resp Response) {
 	fmt.Fprintf(w, "data: %s\n\n", data)
 }
 
+// createTaskResult is the SEP-2663 shape returned when -tasks is set
+// and the request declares the tasks extension. An ordinary tools/call
+// result is returned otherwise.
+type createTaskResult struct {
+	ResultType     string `json:"resultType"`
+	TaskID         string `json:"taskId"`
+	Status         string `json:"status"`
+	CreatedAt      string `json:"createdAt"`
+	LastUpdatedAt  string `json:"lastUpdatedAt"`
+	TTLMs          int64  `json:"ttlMs"`
+	PollIntervalMs int64  `json:"pollIntervalMs"`
+}
+
+func discoverCapabilities() Capabilities {
+	caps := Capabilities{Tools: &ToolsCapability{ListChanged: listChanged}}
+	if tasksMode {
+		caps.Extensions = map[string]json.RawMessage{
+			"io.modelcontextprotocol/tasks": json.RawMessage(`{}`),
+		}
+	}
+	return caps
+}
+
+// noteLastCapabilities stores the raw clientCapabilities object from a
+// tools/call and returns those bytes. Missing or malformed meta becomes {}.
+func noteLastCapabilities(params json.RawMessage) json.RawMessage {
+	caps := json.RawMessage(`{}`)
+	var envelope struct {
+		Meta map[string]json.RawMessage `json:"_meta"`
+	}
+	if err := json.Unmarshal(params, &envelope); err == nil && envelope.Meta != nil {
+		if raw := envelope.Meta["io.modelcontextprotocol/clientCapabilities"]; len(raw) > 0 {
+			caps = append(json.RawMessage(nil), raw...)
+		}
+	}
+	lastCapsMu.Lock()
+	lastCapabilities = append(json.RawMessage(nil), caps...)
+	lastCapsMu.Unlock()
+	return caps
+}
+
+func declaresTasks(caps json.RawMessage) bool {
+	var obj map[string]json.RawMessage
+	if err := json.Unmarshal(caps, &obj); err != nil || obj == nil {
+		return false
+	}
+	ext, ok := obj["extensions"]
+	if !ok {
+		return false
+	}
+	var extensions map[string]json.RawMessage
+	if err := json.Unmarshal(ext, &extensions); err != nil || extensions == nil {
+		return false
+	}
+	_, ok = extensions["io.modelcontextprotocol/tasks"]
+	return ok
+}
+
+func handleLastCapabilities(w http.ResponseWriter, _ *http.Request) {
+	lastCapsMu.Lock()
+	raw := append(json.RawMessage(nil), lastCapabilities...)
+	lastCapsMu.Unlock()
+	if len(raw) == 0 {
+		raw = json.RawMessage(`{}`)
+	}
+	w.Header().Set("Content-Type", "application/json")
+	_, _ = w.Write(raw)
+}
+
 func recordToolCall(name string) {
 	callMu.Lock()
 	callCounts[name]++
@@ -771,6 +858,7 @@ func main() {
 	}
 	mux.HandleFunc("/mcp", requireBearer(requireHeaders(handleMCP)))
 	mux.HandleFunc("/debug/last-headers", handleLastHeaders)
+	mux.HandleFunc("/debug/last-capabilities", handleLastCapabilities)
 	mux.HandleFunc("/debug/calls", handleCalls)
 	mux.HandleFunc("/debug/listeners", handleListeners)
 	mux.HandleFunc("/health", handleHealth)

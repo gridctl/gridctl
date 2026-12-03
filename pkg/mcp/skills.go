@@ -29,15 +29,13 @@ func (g *Gateway) skillProvider() SkillProvider {
 }
 
 // DeclaredExtensions reports the extensions available to stateless clients.
-// The tasks entry uses the unfiltered lookup. This method has no caller
-// context, and a deny-default policy must not drop Tasks from status.
+// Tasks is absent: tools/call truncates CreateTaskResult, so the gateway
+// does not declare the extension. The raw-relay item restores it, scoped
+// to the caller, and no other change may put it back.
 func (g *Gateway) DeclaredExtensions() []string {
 	var extensions []string
 	if g.skillProvider() != nil {
 		extensions = append(extensions, SkillsExtensionID)
-	}
-	if g.taskCapableServerName(nil) != "" {
-		extensions = append(extensions, TasksExtensionID)
 	}
 	sort.Strings(extensions)
 	return extensions

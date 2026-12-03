@@ -323,6 +323,14 @@ type Gateway struct {
 	downstreamTimers   map[string]*time.Timer
 	downstreamClosed   bool
 	downstreamDebounce time.Duration
+
+	// stripMu guards stripped and stripEpochs. The transport request path
+	// records names here and must not take mu. The entry outlives replica
+	// restarts and scale-to-zero. Unregister retires the epoch so a call
+	// still inside the stamp cannot recreate the entry.
+	stripMu     sync.Mutex
+	stripped    map[string]*strippedCapabilitySet
+	stripEpochs map[string]uint64
 }
 
 // NewGateway creates a new MCP gateway.
@@ -2129,6 +2137,18 @@ func (g *Gateway) buildAgentClient(ctx context.Context, cfg MCPServerConfig) (re
 			g.scheduleDownstreamToolRefresh(name)
 		})
 	}
+	// Install before the executionClient wrap. That wrapper embeds
+	// AgentClient and does not forward this unexported setter. The
+	// epoch is this registration. A later retire bumps it, so a call
+	// still inside the stamp cannot recreate the entry, including
+	// after the name is registered again.
+	if hook, ok := agentClient.(interface{ setCapabilityStripHandler(func([]string)) }); ok {
+		name := cfg.Name
+		epoch := g.stripEpochFor(name)
+		hook.setCapabilityStripHandler(func(stripped []string) {
+			g.recordStrippedForEpoch(name, epoch, stripped)
+		})
+	}
 	if hook, ok := agentClient.(interface{ setPromptsChangedHandler(func()) }); ok {
 		name := cfg.Name
 		hook.setPromptsChangedHandler(func() {
@@ -2228,6 +2248,7 @@ func (g *Gateway) UnregisterMCPServerContext(ctx context.Context, name string) e
 	g.mu.Lock()
 	delete(g.serverMeta, name)
 	g.mu.Unlock()
+	g.retireStripEpoch(name)
 	g.ClearRegistrationFailure(name)
 	// Auth state follows the same lifecycle as registration failures:
 	// without this, a removed server would keep a ghost needs-auth row in
@@ -2276,10 +2297,12 @@ func (g *Gateway) UnregisterMCPServerContext(ctx context.Context, name string) e
 					cleanupErrors = append(cleanupErrors, err)
 				}
 			case <-ctx.Done():
+				g.clearStrippedCapabilities(name)
 				return errors.Join(append(cleanupErrors, ctx.Err())...)
 			}
 		}
 	}
+	g.clearStrippedCapabilities(name)
 	return errors.Join(cleanupErrors...)
 }
 
@@ -3772,6 +3795,12 @@ type MCPServerStatus struct {
 	// prompts, and resources pending schema approval. Omitted when false.
 	// toolCount and tools stay the full inventory.
 	PinHeld bool `json:"pinHeld,omitempty"`
+
+	// StrippedClientCapabilities lists client capabilities withheld from
+	// this server because the gateway cannot relay them. Sorted. Omitted
+	// when empty. The list survives a replica restart and is removed
+	// with the server.
+	StrippedClientCapabilities []string `json:"strippedClientCapabilities,omitempty"`
 }
 
 // ReplicaStatus reports the live state of a single replica within a
@@ -4149,8 +4178,150 @@ func (g *Gateway) Status() []MCPServerStatus {
 		})
 	}
 
+	for i := range statuses {
+		statuses[i].StrippedClientCapabilities = g.strippedClientCapabilities(statuses[i].Name)
+	}
 	sort.Slice(statuses, func(i, j int) bool { return statuses[i].Name < statuses[j].Name })
 	return statuses
+}
+
+// strippedCapabilitySet is the bounded per-server record of client
+// capabilities the gateway did not relay. names holds at most
+// maxStrippedCapabilityNames bounded names. more is the overflow
+// marker, stored separately so it does not consume one of those slots.
+type strippedCapabilitySet struct {
+	names map[string]struct{}
+	more  bool
+}
+
+// recordStrippedCapabilities stores newly seen names for the current
+// registration of server. It does not take mu. A name longer than the
+// bound, or outside printable ASCII, is stored as invalidStripName.
+// Once the set is full, further new names set more and are not stored.
+func (g *Gateway) recordStrippedCapabilities(server string, names []string) {
+	g.recordStrippedForEpoch(server, g.stripEpochFor(server), names)
+}
+
+// recordStrippedForEpoch is the request-path entry. A report whose
+// epoch was retired is ignored, so a call still inside the stamp after
+// unregister cannot recreate the entry for a later registration of the
+// same name. The check and the store update share stripMu.
+func (g *Gateway) recordStrippedForEpoch(server string, epoch uint64, names []string) {
+	if g == nil || server == "" || epoch == 0 || len(names) == 0 {
+		return
+	}
+	var fresh []string
+	g.stripMu.Lock()
+	if g.stripEpochs[server] != epoch {
+		g.stripMu.Unlock()
+		return
+	}
+	if g.stripped == nil {
+		g.stripped = make(map[string]*strippedCapabilitySet)
+	}
+	set := g.stripped[server]
+	if set == nil {
+		set = &strippedCapabilitySet{names: make(map[string]struct{})}
+		g.stripped[server] = set
+	}
+	for _, raw := range names {
+		bounded := boundStripName(raw)
+		if _, ok := set.names[bounded]; ok {
+			continue
+		}
+		if len(set.names) >= maxStrippedCapabilityNames {
+			if !set.more {
+				set.more = true
+				fresh = append(fresh, moreStripName)
+			}
+			continue
+		}
+		set.names[bounded] = struct{}{}
+		fresh = append(fresh, bounded)
+	}
+	g.stripMu.Unlock()
+	if g.logger == nil {
+		return
+	}
+	for _, name := range fresh {
+		g.logger.Warn(strippedCapabilityLogMessage, "server", server, "capability", name)
+	}
+}
+
+// stripEpochFor returns the epoch for server, allocating one when the
+// name has none. Replica rebuilds reuse it, so the strip list survives
+// a restart. retireStripEpoch bumps it; the counter is not reused.
+func (g *Gateway) stripEpochFor(server string) uint64 {
+	if g == nil || server == "" {
+		return 0
+	}
+	g.stripMu.Lock()
+	defer g.stripMu.Unlock()
+	if g.stripEpochs == nil {
+		g.stripEpochs = make(map[string]uint64)
+	}
+	epoch := g.stripEpochs[server]
+	if epoch == 0 {
+		epoch = 1
+		g.stripEpochs[server] = epoch
+	}
+	return epoch
+}
+
+// retireStripEpoch drops server's strip list and bumps its epoch so
+// hooks from the retired registration cannot record again. The later
+// name-only clears in unregister do not bump: pendingMu is already
+// released, and a new registration may own the epoch by then.
+func (g *Gateway) retireStripEpoch(server string) {
+	if g == nil || server == "" {
+		return
+	}
+	g.stripMu.Lock()
+	delete(g.stripped, server)
+	if g.stripEpochs == nil {
+		g.stripEpochs = make(map[string]uint64)
+	}
+	next := g.stripEpochs[server] + 1
+	if next == 0 {
+		next = 1
+	}
+	g.stripEpochs[server] = next
+	g.stripMu.Unlock()
+}
+
+// clearStrippedCapabilities drops server's strip list without retiring
+// the epoch. Unregister calls it after close, which can overlap a new
+// registration of the same name.
+func (g *Gateway) clearStrippedCapabilities(server string) {
+	if g == nil || server == "" {
+		return
+	}
+	g.stripMu.Lock()
+	delete(g.stripped, server)
+	g.stripMu.Unlock()
+}
+
+func (g *Gateway) strippedClientCapabilities(server string) []string {
+	if g == nil || server == "" {
+		return nil
+	}
+	g.stripMu.Lock()
+	defer g.stripMu.Unlock()
+	set := g.stripped[server]
+	if set == nil || (len(set.names) == 0 && !set.more) {
+		return nil
+	}
+	out := make([]string, 0, len(set.names)+1)
+	for name := range set.names {
+		out = append(out, name)
+	}
+	if set.more {
+		if _, ok := set.names[moreStripName]; !ok {
+			out = append(out, moreStripName)
+		}
+	}
+	sort.Strings(out)
+	return out
 }
 
 // applyAuthRowKind fills kind fields on an auth-state row that has no

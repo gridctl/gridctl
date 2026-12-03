@@ -1,6 +1,7 @@
 package mcp
 
 import (
+	"bytes"
 	"context"
 	"encoding/json"
 	"strings"
@@ -273,7 +274,7 @@ func TestStatelessClientStampsMetaOnEveryCall(t *testing.T) {
 	if !sawToolsList {
 		t.Fatal("tools/list not sent")
 	}
-	stamped := stampStatelessMeta(context.Background(), json.RawMessage(`{"name":"x","_meta":{"traceparent":"00-a-b-01"}}`), StatelessProtocolVersion, nil)
+	stamped := stampStatelessMeta(context.Background(), json.RawMessage(`{"name":"x","_meta":{"traceparent":"00-a-b-01"}}`), StatelessProtocolVersion, nil, nil)
 	meta, modern := parseRequestMeta(stamped)
 	if !modern || meta.ProtocolVersion != StatelessProtocolVersion {
 		t.Fatalf("stamped params not modern: %s", stamped)
@@ -302,11 +303,78 @@ func TestStatelessMetaMapUIExtension(t *testing.T) {
 	}
 }
 
+func TestStampStatelessMetaFiltersUpstreamCapabilities(t *testing.T) {
+	params := json.RawMessage(`{"name":"t","arguments":{"big_id":9007199254740993},"_meta":{"traceparent":"00-a-b-01"}}`)
+	caps := json.RawMessage(`{"elicitation":{"form":{}},"extensions":{"` + TasksExtensionID + `":{}}}`)
+	ctx := withUpstreamClientCapabilities(context.Background(), caps)
+	var reported []string
+	stamped := stampStatelessMeta(ctx, params, StatelessProtocolVersion, nil, func(names []string) {
+		reported = append(reported, names...)
+	})
+	if !strings.Contains(string(stamped), "9007199254740993") || !strings.Contains(string(stamped), "traceparent") {
+		t.Fatalf("stamping clobbered siblings: %s", stamped)
+	}
+	meta := stampedMeta(t, stamped)
+	gotCaps := meta[metaKeyClientCapabilities]
+	if string(gotCaps) != `{"elicitation":{"form":{}}}` {
+		t.Fatalf("clientCapabilities = %s", gotCaps)
+	}
+	if bytes.Contains(gotCaps, []byte(TasksExtensionID)) {
+		t.Fatalf("tasks survived the filter: %s", gotCaps)
+	}
+	if len(reported) != 1 || reported[0] != "extensions/"+TasksExtensionID {
+		t.Fatalf("reported = %v", reported)
+	}
+
+	// No upstream declaration: the synthesized object is unchanged, and
+	// nothing is reported. Existing stamp tests cover that path's bytes.
+	var called bool
+	plain := stampStatelessMeta(context.Background(), params, StatelessProtocolVersion, nil, func([]string) {
+		called = true
+	})
+	if called {
+		t.Fatal("strip reported without an upstream declaration")
+	}
+	plainMeta := stampedMeta(t, plain)
+	if _, ok := plainMeta[metaKeyClientCapabilities]; !ok {
+		t.Fatalf("synthesized meta dropped clientCapabilities: %s", plain)
+	}
+}
+
+func TestStampStatelessMetaMalformedCapabilities(t *testing.T) {
+	params := json.RawMessage(`{"name":"t"}`)
+	for _, caps := range []string{`null`, `[]`, `"x"`} {
+		ctx := withUpstreamClientCapabilities(context.Background(), json.RawMessage(caps))
+		stamped := stampStatelessMeta(ctx, params, StatelessProtocolVersion, nil, nil)
+		meta := stampedMeta(t, stamped)
+		got, ok := meta[metaKeyClientCapabilities]
+		if !ok {
+			t.Fatalf("%s dropped clientCapabilities: %s", caps, stamped)
+		}
+		if string(got) != "{}" {
+			t.Fatalf("%s clientCapabilities = %s, want {}", caps, got)
+		}
+	}
+}
+
+func stampedMeta(t *testing.T, params json.RawMessage) map[string]json.RawMessage {
+	t.Helper()
+	var obj map[string]json.RawMessage
+	if err := json.Unmarshal(params, &obj); err != nil {
+		t.Fatal(err)
+	}
+	var meta map[string]json.RawMessage
+	if err := json.Unmarshal(obj["_meta"], &meta); err != nil {
+		t.Fatalf("meta: %v (%s)", err, params)
+	}
+	return meta
+}
+
 func TestStampStatelessMetaPreservesSiblingBytes(t *testing.T) {
 	// Sibling values must pass through byte-exact: a decode through
 	// map[string]any would rewrite 2^53+1 as a float64 and corrupt it.
 	params := json.RawMessage(`{"name":"t","arguments":{"big_id":9007199254740993,"exp":1e2,"s":"x"}}`)
-	stamped := stampStatelessMeta(context.Background(), params, StatelessProtocolVersion, nil)
+	stamped := stampStatelessMeta(context.Background(), params, StatelessProtocolVersion, nil, nil)
 	for _, literal := range []string{"9007199254740993", "1e2"} {
 		if !strings.Contains(string(stamped), literal) {
 			t.Errorf("stamping corrupted sibling value %s: %s", literal, stamped)
