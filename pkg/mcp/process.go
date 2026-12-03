@@ -399,7 +399,7 @@ func (c *ProcessClient) call(ctx context.Context, method string, params any, res
 	// Stateless-era servers require version, capabilities, and identity
 	// in _meta on every request.
 	if c.Era() == EraStateless {
-		paramsBytes = stampStatelessMeta(ctx, paramsBytes, c.ProtocolVersion(), c.copyProtocolExtensions())
+		paramsBytes = stampStatelessMeta(ctx, paramsBytes, c.ProtocolVersion(), c.copyProtocolExtensions(), c.notifyCapabilityStrip)
 	}
 
 	req := jsonrpc.Request{

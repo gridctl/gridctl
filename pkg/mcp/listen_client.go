@@ -162,7 +162,7 @@ func (c *Client) openListen(ctx context.Context, kinds listenKinds) (*listenStre
 	}
 	params := json.RawMessage(`{"notifications":` + string(notes) + `}`)
 	if c.Era() == EraStateless {
-		params = stampStatelessMeta(ctx, params, c.ProtocolVersion(), c.copyProtocolExtensions())
+		params = stampStatelessMeta(ctx, params, c.ProtocolVersion(), c.copyProtocolExtensions(), c.notifyCapabilityStrip)
 	}
 	req := jsonrpc.Request{
 		JSONRPC: "2.0",

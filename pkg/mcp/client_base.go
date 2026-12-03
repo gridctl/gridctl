@@ -67,6 +67,10 @@ type ClientBase struct {
 	listChangedHandler      func()
 	promptsChangedHandler   func()
 	resourcesChangedHandler func()
+
+	// capabilityStripHandler reports client capabilities withheld on a
+	// stateless downstream request. It must not take the gateway lock.
+	capabilityStripHandler func([]string)
 }
 
 // Tools returns the cached tool list filtered by the whitelist, if any.
@@ -196,6 +200,24 @@ func (b *ClientBase) hasUIExtension() bool {
 		}
 	}
 	return false
+}
+
+func (b *ClientBase) setCapabilityStripHandler(fn func([]string)) {
+	b.mu.Lock()
+	b.capabilityStripHandler = fn
+	b.mu.Unlock()
+}
+
+func (b *ClientBase) notifyCapabilityStrip(names []string) {
+	if len(names) == 0 {
+		return
+	}
+	b.mu.RLock()
+	fn := b.capabilityStripHandler
+	b.mu.RUnlock()
+	if fn != nil {
+		fn(names)
+	}
 }
 
 func (b *ClientBase) setListChangedHandler(fn func()) {

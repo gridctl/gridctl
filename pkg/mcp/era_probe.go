@@ -304,11 +304,14 @@ func serverInfoFromMeta(meta map[string]any) ServerInfo {
 // sibling values pass through as raw bytes: a decode through
 // map[string]any would rewrite every number as float64 and corrupt
 // large integer tool arguments. When the request context carries an
-// upstream client's declared capabilities, those are relayed as the
-// clientCapabilities value so modern servers know what input requests
-// the far end can actually fulfill. Returns params unchanged when they
-// are not a JSON object.
-func stampStatelessMeta(ctx context.Context, paramsBytes json.RawMessage, version string, extensions []string) json.RawMessage {
+// upstream client's declared capabilities, those replace the
+// synthesized clientCapabilities value after the allowlist filter, so
+// a server is told only what this hop can relay. onStrip receives the
+// names removed from that declaration. A malformed declaration becomes
+// {}. Returns params unchanged when they are not a JSON object or when
+// a later marshal fails; that path does not report a strip and does
+// not send the unfiltered declaration.
+func stampStatelessMeta(ctx context.Context, paramsBytes json.RawMessage, version string, extensions []string, onStrip func([]string)) json.RawMessage {
 	var obj map[string]json.RawMessage
 	if len(paramsBytes) > 0 {
 		if err := json.Unmarshal(paramsBytes, &obj); err != nil {
@@ -332,8 +335,14 @@ func stampStatelessMeta(ctx context.Context, paramsBytes json.RawMessage, versio
 		}
 		meta[k] = raw
 	}
+	var stripped []string
 	if caps := upstreamClientCapabilitiesFromContext(ctx); len(caps) > 0 {
-		meta[metaKeyClientCapabilities] = caps
+		filtered, removed := filterClientCapabilities(caps)
+		if len(filtered) == 0 {
+			filtered = json.RawMessage(`{}`)
+		}
+		meta[metaKeyClientCapabilities] = filtered
+		stripped = removed
 	}
 	metaRaw, err := json.Marshal(meta)
 	if err != nil {
@@ -344,6 +353,9 @@ func stampStatelessMeta(ctx context.Context, paramsBytes json.RawMessage, versio
 	result, err := json.Marshal(obj)
 	if err != nil {
 		return paramsBytes
+	}
+	if onStrip != nil && len(stripped) > 0 {
+		onStrip(stripped)
 	}
 	return result
 }

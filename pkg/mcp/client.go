@@ -133,7 +133,7 @@ func (c *Client) call(ctx context.Context, method string, params any, result any
 	// object afterwards so the stateless keys and the W3C keys coexist.
 	// Handshake requests skip the stamp and still receive _meta injection.
 	if c.Era() == EraStateless {
-		paramsBytes = stampStatelessMeta(ctx, paramsBytes, c.ProtocolVersion(), c.copyProtocolExtensions())
+		paramsBytes = stampStatelessMeta(ctx, paramsBytes, c.ProtocolVersion(), c.copyProtocolExtensions(), c.notifyCapabilityStrip)
 	}
 	paramsBytes = injectMetaTraceparent(ctx, paramsBytes)
 
