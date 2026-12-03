@@ -255,19 +255,19 @@ The error also lists which workloads need a container runtime and which can run 
 
 **Resolution:**
 
-Install Docker or Podman. If your stack only uses external URL or local process servers, no container runtime is needed - check your `stack.yaml` for servers that require containers (those with `image:` or `source:`).
+Install Docker or Podman. If your stack only uses external URL or local process servers, no container runtime is needed - check your `stack.yaml` for servers that require containers (those with `image:` or `source:`). `gridctl status` and `gridctl doctor` no longer flag a missing runtime for container-free stacks.
 
 ### Status omits containers, or destroy finds none
 
 **Symptoms:**
 
-`gridctl status` exits 0. When auto-detection finds nothing, `--runtime` is not set, and the command does not fall back to the default Docker endpoint, it warns that container status is not shown and says to run `gridctl info`. `--json` still has `containers: []`.
+`gridctl status` exits 0. When auto-detection finds nothing, `--runtime` is not set, and the command does not fall back to the default Docker endpoint, it warns that container status is not shown only when a recorded stack in scope needs a runtime or cannot be classified. The warning names those stacks and says to run `gridctl doctor`. A container-free stack produces no warning. `--json` still has `containers: []`.
 
 `gridctl destroy` exits 0. When a state file existed, the stack declares container workloads, and the resolved runtime reports no containers, it warns that none were found on that runtime and socket (or on the default Docker endpoint) and says to rerun with `--runtime docker` or `--runtime podman` if the stack was applied on a different engine. `gridctl destroy stack.yaml` with no state file does not print that warning.
 
 **Causes:**
 
-- No engine answered auto-detection, `GRIDCTL_RUNTIME` is unset, and `DOCKER_HOST` is unset or a `unix://` value. On Linux and macOS the commands report that detection error instead of dialing the default socket again (a warning for `status`, `destroy`, and `reset`; an error for `logs --server` and for `gridctl pack remove` of a stack that needs a container runtime). Windows falls back to the default Docker endpoint, as `apply` does.
+- No engine answered auto-detection, `GRIDCTL_RUNTIME` is unset, and `DOCKER_HOST` is unset or a `unix://` value. On Linux and macOS the commands report that detection error instead of dialing the default socket again (a warning for `status` when a stack in scope needs a runtime or cannot be classified, and for `destroy` and `reset`; an error for `logs --server` and for `gridctl pack remove` of a stack that needs a container runtime). Windows falls back to the default Docker endpoint, as `apply` does.
 - `GRIDCTL_RUNTIME` names a runtime that is down. The commands then use the default Docker endpoint, the same fallback `apply` uses. The same fallback runs when detection fails and `DOCKER_HOST` is `tcp://` or `ssh://`, which detection does not probe. A later ping failure is reported as the runtime being unavailable.
 - Two engines are installed, and `destroy` without `--runtime` checked the one that does not hold the stack's containers. The warning is conditional: the command cannot tell a leak from a stack that had none.
 
@@ -275,7 +275,7 @@ Install Docker or Podman. If your stack only uses external URL or local process 
 
 1. Run `gridctl info`.
 2. Select a runtime with `--runtime`, `GRIDCTL_RUNTIME`, or `DOCKER_HOST`, and rerun the command.
-3. A ping failure is a different warning. Status repeats the container-status warning without the `gridctl info` hint. Destroy keeps `container runtime unavailable — could not remove containers`. The underlying ping text is `container runtime not accessible`. Fix the engine that was selected. Do not read it as a sign to try the other runtime.
+3. A ping failure uses the same one-line status warning, still only when a stack in scope needs a runtime or cannot be classified. Destroy keeps its container-removal warning. The underlying ping text is `container runtime not accessible`. Fix the engine that was selected. Do not read it as a sign to try the other runtime.
 
 ---
 
