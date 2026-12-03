@@ -13,6 +13,7 @@ import (
 	"path/filepath"
 	"regexp"
 	"runtime"
+	"sort"
 	"strconv"
 	"strings"
 	"time"
@@ -23,6 +24,19 @@ import (
 // only so the regression test can simulate a dangling default symlink without
 // touching the real /var/run/docker.sock.
 var defaultDockerSocketPath = "/var/run/docker.sock"
+
+// hostOS is the operating system runtime detection runs on. Exposed as a var
+// only so tests can simulate a macOS Podman machine without a Darwin host.
+var hostOS = runtime.GOOS
+
+// rootfulPodmanSocketPath is the rootful Podman socket. Exposed as a var only
+// so tests can point it at a missing path without touching the host socket.
+var rootfulPodmanSocketPath = "/run/podman/podman.sock"
+
+const (
+	defaultPodmanMachineSocket = "podman-machine-default-api.sock"
+	podmanMachineStartHint     = "On macOS, start the Podman machine with 'podman machine start', or set CONTAINER_HOST=unix://$(podman machine inspect --format '{{.ConnectionInfo.PodmanSocket.Path}}')."
+)
 
 // RuntimeType identifies the container runtime.
 type RuntimeType string
@@ -41,6 +55,7 @@ type RuntimeInfo struct {
 	SELinux        bool   // Whether SELinux is enforcing
 	HasNetavark    bool   // Whether netavark is available (rootless inter-container networking)
 	HasAardvarkDNS bool   // Whether aardvark-dns is available (inter-container DNS resolution)
+	VMBacked       bool   // Podman reached through a machine VM; host-side networking binaries are not observable
 }
 
 // DetectOptions configures runtime detection.
@@ -49,7 +64,10 @@ type DetectOptions struct {
 }
 
 // DetectRuntime probes for an available container runtime.
-// Priority: explicit selection > DOCKER_HOST > Docker socket > Podman sockets.
+// An explicit selection (--runtime or GRIDCTL_RUNTIME) wins. Otherwise the
+// order is DOCKER_HOST, CONTAINER_HOST, the active Docker CLI context, the
+// default Docker socket, and Podman sockets. Explicit Podman tries
+// CONTAINER_HOST first, then the Podman sockets.
 func DetectRuntime(opts DetectOptions) (*RuntimeInfo, error) {
 	// Explicit selection via --runtime flag or GRIDCTL_RUNTIME env var
 	if opts.Explicit != "" {
@@ -86,13 +104,17 @@ func resolveExplicit(requested string) (*RuntimeInfo, error) {
 		return nil, fmt.Errorf("docker runtime requested but Docker socket not found or not responding\n\nChecked:\n  - %s\n\nInstall Docker: https://docs.docker.com/get-docker/", defaultDockerSocketPath)
 
 	case RuntimePodman:
+		// CONTAINER_HOST first. Non-unix schemes and dead sockets fall through.
+		if socketPath := containerHostSocket(); socketPath != "" {
+			return buildRuntimeInfo(RuntimePodman, socketPath)
+		}
 		sockets := podmanSockets()
 		for _, s := range sockets {
 			if probeSocket(s) {
 				return buildRuntimeInfo(RuntimePodman, s)
 			}
 		}
-		return nil, fmt.Errorf("podman runtime requested but Podman socket not found or not responding\n\nChecked:\n%s\n\nInstall Podman: https://podman.io/getting-started/installation", formatCheckedSockets(sockets))
+		return nil, explicitPodmanError()
 
 	default:
 		return nil, fmt.Errorf("unknown runtime %q: must be 'docker' or 'podman'", requested)
@@ -101,11 +123,12 @@ func resolveExplicit(requested string) (*RuntimeInfo, error) {
 
 // autoDetect probes sockets in priority order:
 //  1. DOCKER_HOST env var (if set)
-//  2. Active Docker CLI context (unix endpoint only)
-//  3. Default Docker socket (/var/run/docker.sock)
-//  4. Podman sockets
+//  2. CONTAINER_HOST env var (unix endpoint only, treated as Podman)
+//  3. Active Docker CLI context (unix endpoint only)
+//  4. Default Docker socket (/var/run/docker.sock)
+//  5. Podman sockets (on macOS, machine API sockets under the temp directory first)
 //
-// This mirrors the Docker CLI's own resolution order so gridctl works on
+// Step three mirrors the Docker CLI's own resolution order so gridctl works on
 // context-based setups like OrbStack, Colima, and Rancher Desktop without the
 // user having to export DOCKER_HOST.
 func autoDetect() (*RuntimeInfo, error) {
@@ -118,18 +141,25 @@ func autoDetect() (*RuntimeInfo, error) {
 		}
 	}
 
-	// 2. Active Docker CLI context
+	// 2. CONTAINER_HOST (unix endpoint only). Non-unix schemes and dead
+	// sockets fall through, as DOCKER_HOST does. The endpoint is Podman
+	// by source; the version response is not inspected.
+	if socketPath := containerHostSocket(); socketPath != "" {
+		return buildRuntimeInfo(RuntimePodman, socketPath)
+	}
+
+	// 3. Active Docker CLI context
 	if ctxSocket, _ := resolveDockerContext(); ctxSocket != "" && probeSocket(ctxSocket) {
 		rt := detectTypeFromSocket(ctxSocket)
 		return buildRuntimeInfo(rt, ctxSocket)
 	}
 
-	// 3. Docker default socket
+	// 4. Docker default socket
 	if probeSocket(defaultDockerSocketPath) {
 		return buildRuntimeInfo(RuntimeDocker, defaultDockerSocketPath)
 	}
 
-	// 4. Podman sockets
+	// 5. Podman sockets
 	for _, s := range podmanSockets() {
 		if probeSocket(s) {
 			return buildRuntimeInfo(RuntimePodman, s)
@@ -139,11 +169,28 @@ func autoDetect() (*RuntimeInfo, error) {
 	return nil, buildNoRuntimeError()
 }
 
+// containerHostSocket returns a live unix socket from CONTAINER_HOST.
+// Non-unix schemes and dead sockets return "" so detection falls through.
+func containerHostSocket() string {
+	host := os.Getenv("CONTAINER_HOST")
+	if host == "" {
+		return ""
+	}
+	socketPath := extractSocketPath(host)
+	if socketPath != "" && probeSocket(socketPath) {
+		return socketPath
+	}
+	return ""
+}
+
 // podmanSockets returns Podman socket paths to check.
 func podmanSockets() []string {
 	var sockets []string
+	if hostOS == "darwin" {
+		sockets = append(sockets, podmanMachineSockets()...)
+	}
 	// Rootful Podman
-	sockets = append(sockets, "/run/podman/podman.sock")
+	sockets = append(sockets, rootfulPodmanSocketPath)
 	// Rootless Podman (user socket)
 	if xdg := os.Getenv("XDG_RUNTIME_DIR"); xdg != "" {
 		sockets = append(sockets, xdg+"/podman/podman.sock")
@@ -152,6 +199,40 @@ func podmanSockets() []string {
 		sockets = append(sockets, fmt.Sprintf("/run/user/%d/podman/podman.sock", os.Getuid()))
 	}
 	return sockets
+}
+
+// podmanMachineSocketPattern is the macOS Podman machine API socket glob.
+// filepath.Join cleans a trailing slash on TMPDIR.
+func podmanMachineSocketPattern() string {
+	return filepath.Join(os.TempDir(), "podman", "*-api.sock")
+}
+
+// podmanMachineSockets returns Podman machine API sockets in the temp
+// directory on darwin, and nil on every other OS. A glob error is treated
+// as no candidates. The default machine is ordered first; the rest stay sorted.
+func podmanMachineSockets() []string {
+	if hostOS != "darwin" {
+		return nil
+	}
+	matches, err := filepath.Glob(podmanMachineSocketPattern())
+	if err != nil || len(matches) == 0 {
+		return nil
+	}
+	sort.Strings(matches)
+	for i, match := range matches {
+		if filepath.Base(match) != defaultPodmanMachineSocket {
+			continue
+		}
+		if i == 0 {
+			return matches
+		}
+		ordered := make([]string, 0, len(matches))
+		ordered = append(ordered, match)
+		ordered = append(ordered, matches[:i]...)
+		ordered = append(ordered, matches[i+1:]...)
+		return ordered
+	}
+	return matches
 }
 
 // probeSocket checks if a Unix socket exists and responds to HTTP pings.
@@ -313,8 +394,11 @@ func buildRuntimeInfo(rt RuntimeType, socketPath string) (*RuntimeInfo, error) {
 		info.SELinux = detectSELinux()
 	}
 
-	// Detect netavark/aardvark-dns for rootless Podman
-	if rt == RuntimePodman && info.IsRootless() {
+	// A non-Linux Podman socket is a machine VM. The networking binaries
+	// live in the guest, so a host probe would report them missing.
+	if rt == RuntimePodman && hostOS != "linux" {
+		info.VMBacked = true
+	} else if rt == RuntimePodman && info.IsRootless() {
 		info.HasNetavark = detectNetavark()
 		info.HasAardvarkDNS = detectAardvarkDNS()
 	}
@@ -507,40 +591,126 @@ func (info *RuntimeInfo) IsRootless() bool {
 func buildNoRuntimeError() error {
 	var checked []string
 	if host := os.Getenv("DOCKER_HOST"); host != "" {
-		if sp := extractSocketPath(host); sp != "" {
-			checked = append(checked, fmt.Sprintf("  - %s (from DOCKER_HOST: %s)", sp, socketStatus(sp)))
-		} else {
-			checked = append(checked, "  - "+host+" (from DOCKER_HOST: non-unix scheme, unsupported)")
-		}
+		checked = append(checked, hostCheckedLine("DOCKER_HOST", host))
+	}
+	if host := os.Getenv("CONTAINER_HOST"); host != "" {
+		checked = append(checked, hostCheckedLine("CONTAINER_HOST", host))
 	}
 	if ctxSocket, _ := resolveDockerContext(); ctxSocket != "" {
 		checked = append(checked, fmt.Sprintf("  - %s (from Docker context: %s)", ctxSocket, socketStatus(ctxSocket)))
 	}
 	checked = append(checked, fmt.Sprintf("  - %s (%s)", defaultDockerSocketPath, socketStatus(defaultDockerSocketPath)))
+	if line, ok := podmanMachineAbsentLine(); ok {
+		checked = append(checked, line)
+	}
 	for _, s := range podmanSockets() {
 		checked = append(checked, fmt.Sprintf("  - %s (%s)", s, socketStatus(s)))
 	}
 
-	// Check if binaries are in PATH
-	var hints []string
-	if _, err := exec.LookPath("docker"); err != nil {
-		hints = append(hints, "  - 'docker' not found in PATH")
-	} else {
-		hints = append(hints, "  - 'docker' found in PATH but socket not responding")
-	}
-	if _, err := exec.LookPath("podman"); err != nil {
-		hints = append(hints, "  - 'podman' not found in PATH")
-	} else {
-		hints = append(hints, "  - 'podman' found in PATH but socket not responding")
+	hints := []string{
+		binarySocketHint("docker", checkedDockerSockets()),
+		binarySocketHint("podman", checkedPodmanSockets()),
 	}
 
 	msg := "no container runtime available\n\n"
 	msg += "Sockets checked:\n" + strings.Join(checked, "\n") + "\n\n"
-	msg += "Diagnostics:\n" + strings.Join(hints, "\n") + "\n\n"
+	msg += "Diagnostics:\n" + strings.Join(hints, "\n")
+	if hostOS == "darwin" {
+		if _, err := exec.LookPath("podman"); err == nil {
+			msg += "\n\n" + podmanMachineStartHint
+		}
+	}
+	msg += "\n\n"
 	msg += "Install Docker: https://docs.docker.com/get-docker/\n"
 	msg += "Install Podman: https://podman.io/getting-started/installation"
 
 	return fmt.Errorf("%s", msg)
+}
+
+// explicitPodmanError is the --runtime podman failure. Linux text without
+// CONTAINER_HOST matches the previous checked list. Darwin adds the
+// machine-start hint, and the machine location when the glob is empty.
+func explicitPodmanError() error {
+	var checked []string
+	if host := os.Getenv("CONTAINER_HOST"); host != "" {
+		checked = append(checked, hostCheckedLine("CONTAINER_HOST", host))
+	}
+	if line, ok := podmanMachineAbsentLine(); ok {
+		checked = append(checked, line)
+	}
+	if formatted := formatCheckedSockets(podmanSockets()); formatted != "" {
+		checked = append(checked, formatted)
+	}
+	msg := "podman runtime requested but Podman socket not found or not responding\n\nChecked:\n"
+	msg += strings.Join(checked, "\n")
+	if hostOS == "darwin" {
+		msg += "\n\n" + podmanMachineStartHint
+	}
+	msg += "\n\nInstall Podman: https://podman.io/getting-started/installation"
+	return fmt.Errorf("%s", msg)
+}
+
+// hostCheckedLine formats a DOCKER_HOST or CONTAINER_HOST value for the
+// sockets-checked list.
+func hostCheckedLine(envName, host string) string {
+	if sp := extractSocketPath(host); sp != "" {
+		return fmt.Sprintf("  - %s (from %s: %s)", sp, envName, socketStatus(sp))
+	}
+	return "  - " + host + " (from " + envName + ": non-unix scheme, unsupported)"
+}
+
+// podmanMachineAbsentLine names the macOS machine-socket location when the
+// glob matches nothing. A match is already listed by podmanSockets.
+func podmanMachineAbsentLine() (string, bool) {
+	if hostOS != "darwin" || len(podmanMachineSockets()) > 0 {
+		return "", false
+	}
+	return fmt.Sprintf("  - %s (no Podman machine socket found)", podmanMachineSocketPattern()), true
+}
+
+// checkedDockerSockets is the Docker socket paths already listed in the
+// no-runtime error. A non-unix DOCKER_HOST is not a socket path.
+func checkedDockerSockets() []string {
+	var sockets []string
+	if sp := extractSocketPath(os.Getenv("DOCKER_HOST")); sp != "" {
+		sockets = append(sockets, sp)
+	}
+	if ctxSocket, _ := resolveDockerContext(); ctxSocket != "" {
+		sockets = append(sockets, ctxSocket)
+	}
+	sockets = append(sockets, defaultDockerSocketPath)
+	return sockets
+}
+
+// checkedPodmanSockets is the Podman socket paths already listed in the
+// no-runtime error, including a unix CONTAINER_HOST.
+func checkedPodmanSockets() []string {
+	var sockets []string
+	if sp := extractSocketPath(os.Getenv("CONTAINER_HOST")); sp != "" {
+		sockets = append(sockets, sp)
+	}
+	return append(sockets, podmanSockets()...)
+}
+
+// binarySocketHint distinguishes a missing API socket from one that exists
+// but did not answer. "not responding" is reserved for a path present on disk.
+func binarySocketHint(name string, sockets []string) string {
+	if _, err := exec.LookPath(name); err != nil {
+		return fmt.Sprintf("  - '%s' not found in PATH", name)
+	}
+	if anySocketPresent(sockets) {
+		return fmt.Sprintf("  - '%s' found in PATH but socket not responding", name)
+	}
+	return fmt.Sprintf("  - '%s' found in PATH but no API socket found at the checked locations", name)
+}
+
+func anySocketPresent(sockets []string) bool {
+	for _, path := range sockets {
+		if _, err := os.Lstat(path); err == nil {
+			return true
+		}
+	}
+	return false
 }
 
 // formatCheckedSockets formats socket paths for error messages.
