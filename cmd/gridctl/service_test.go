@@ -7,6 +7,7 @@ import (
 	"os"
 	"os/exec"
 	"path/filepath"
+	"runtime"
 	"strings"
 	"testing"
 	"time"
@@ -57,6 +58,16 @@ func (f *cmdFakeSupervisor) DaemonReload(context.Context) error { return nil }
 func (f *cmdFakeSupervisor) Restart(_ context.Context, spec service.Spec) error {
 	f.restarted = append(f.restarted, spec.Name)
 	return f.restartErr
+}
+
+// skipServiceUnlessLinux skips tests that assume the systemd backend.
+// service.HostPlatform follows runtime.GOOS, so these cases fail on darwin
+// where the host platform is launchd even when serviceGOOS is pinned.
+func skipServiceUnlessLinux(t *testing.T) {
+	t.Helper()
+	if runtime.GOOS != "linux" {
+		t.Skip("systemd backend assumed; service.HostPlatform is launchd on darwin")
+	}
 }
 
 func serviceTestHome(t *testing.T) string {
@@ -177,6 +188,7 @@ func TestServiceInstall_VaultNeedsRefusal(t *testing.T) {
 }
 
 func TestServiceInstall_EnableFailureKeepsRecord(t *testing.T) {
+	skipServiceUnlessLinux(t)
 	home := serviceTestHome(t)
 	resetServiceFlags(t)
 	fake := &cmdFakeSupervisor{enableErr: errString("systemctl failed")}
@@ -614,6 +626,7 @@ func TestServiceInstall_PackGateAndNewerLock(t *testing.T) {
 }
 
 func TestLogs_ServiceRedirectsWhenFileExists(t *testing.T) {
+	skipServiceUnlessLinux(t)
 	home := serviceTestHome(t)
 	installNetops(t, home)
 	path, err := state.LogPath("netops")
@@ -679,6 +692,7 @@ func TestReload_PrintsSupervisedMessage(t *testing.T) {
 }
 
 func TestDoctor_ServiceRows(t *testing.T) {
+	skipServiceUnlessLinux(t)
 	home := serviceTestHome(t)
 	resetServiceFlags(t)
 	var checks []doctorCheck
