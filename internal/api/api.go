@@ -3,6 +3,7 @@ package api
 import (
 	"context"
 	"encoding/json"
+	"errors"
 	"io/fs"
 	"log/slog"
 	"mime"
@@ -1382,12 +1383,21 @@ func (s *Server) handleMCPServerLogs(w http.ResponseWriter, r *http.Request) {
 }
 
 // handleMCPServerRestart restarts an individual MCP server connection.
+// A name the gateway has no state for is 404. A declared server that is
+// not registered and not being retried is 409, with the gateway's message
+// and no prefix. Any other failure, including a failed attempt on a
+// retrying server, is 500.
 func (s *Server) handleMCPServerRestart(w http.ResponseWriter, r *http.Request) {
 	serverName := r.PathValue("name")
 
 	if err := s.gateway.RestartMCPServer(r.Context(), serverName); err != nil {
-		if strings.Contains(err.Error(), "unknown MCP server") {
+		if errors.Is(err, mcp.ErrUnknownMCPServer) {
 			writeJSONError(w, err.Error(), http.StatusNotFound)
+			return
+		}
+		var notReg *mcp.ServerNotRegisteredError
+		if errors.As(err, &notReg) {
+			writeJSONError(w, notReg.Error(), http.StatusConflict)
 			return
 		}
 		writeJSONError(w, "Restart failed: "+err.Error(), http.StatusInternalServerError)
