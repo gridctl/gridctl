@@ -486,8 +486,14 @@ func buildMCPRollup(servers []mcpServerAPI) []output.MCPServerRollup {
 				continue
 			}
 			// A server waiting on downstream authorization is actionable,
-			// not failed: point at the fix instead of an error.
+			// not failed: point at the fix instead of an error. A row
+			// with no kind flag and no transport is an older daemon;
+			// show the same dash as a registration failure instead of
+			// container.
 			if srv.AuthStatus == "needs_auth" {
+				if !srv.External && !srv.LocalProcess && !srv.SSH && !srv.OpenAPI && !srv.A2A && srv.Transport == "" {
+					row.Type = "—"
+				}
 				row.State = fmt.Sprintf("needs auth (run 'gridctl auth login %s')", srv.Name)
 				rows = append(rows, row)
 				continue
