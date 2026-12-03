@@ -130,6 +130,8 @@ gateway:
 | `tracing` | object | No | - | Distributed tracing configuration (see [Tracing](#tracing)). Restart-only. A reload that changes it returns `restart_required` and names `gateway.tracing`. Header values are not printed |
 | `metrics` | object | No | - | Optional OTLP metrics export (see [Metrics](#metrics)). Omitted exports nothing and leaves the in-memory token counters unchanged. Restart-only. A reload that changes it returns `restart_required` and names `gateway.metrics` |
 
+`gridctl plan` reports a live gateway change as `output_format: json → toon`, `maxToolResultBytes changed`, `security.schema_pinning.action: block → warn`, `security.schema_pinning.scan: true → false`, or `security.schema_pinning.scan_ignore changed`. A restart-only field also adds `restart required: gateway.<field>`. Header values, API keys, and URLs with userinfo are not printed.
+
 The internal sensitive-call classification bypasses the configured tokenizer and
 format conversion, using local numeric estimates without client attribution.
 The A2A adapter selects it through trusted construction metadata, not a separate
@@ -335,7 +337,7 @@ gateway:
 > Set `headers` with a `${var:KEY}` reference, or use an OTel Collector as a proxy.
 > Do not put a literal secret in `stack.yaml`.
 
-`gateway.tracing`, including `headers` and `endpoint`, is read at startup. A change requires a restart. `gridctl validate` and `gridctl apply` reject a non-absolute endpoint, a scheme other than `http` or `https`, and userinfo, and name `gateway.tracing.endpoint`. An unexpanded reference skips that check.
+`gateway.tracing`, including `headers` and `endpoint`, is read at startup. A reload that changes it returns `restart_required`, applies nothing, and names `gateway.tracing`. Header values are not printed. `gridctl validate` and `gridctl apply` reject a non-absolute endpoint, a scheme other than `http` or `https`, and userinfo, and name `gateway.tracing.endpoint`. An unexpanded reference skips that check.
 
 **Example - header from the variable store:**
 
@@ -352,7 +354,7 @@ gateway:
 
 Optional OTLP metrics export. When the block is omitted, no metrics are exported and the in-memory token counters are unchanged. HTTP/protobuf only. There is no `protocol` field and no Prometheus scrape endpoint.
 
-The block is read at startup, the same as tracing. A change requires a restart. An unreachable collector does not block startup or tool calls.
+The block is read at startup, the same as tracing. A reload that changes it returns `restart_required`, applies nothing, and names `gateway.metrics`. An unreachable collector does not block startup or tool calls.
 
 ```yaml
 gateway:
@@ -885,7 +887,7 @@ added, edited, or enabled by hot reload, with no daemon restart and no
 second reload. A login for a name with no enabled server in the applied
 stack logs a warning and does not register. The redirect is
 `http://localhost:<port>/oauth/callback` unless [`gateway.public_url`](#gateway)
-is set, in which case it is `<public_url>/oauth/callback`. Tokens are stored
+is set, in which case it is `<public_url>/oauth/callback`. Changing `public_url` is restart-only: a reload returns `restart_required` and leaves the callback on the startup value until the daemon is restarted. Tokens are stored
 encrypted under `~/.gridctl/oauth/` keyed by the server URL, refresh
 automatically, and survive daemon restarts. This replaces the `npx mcp-remote`
 bridge for OAuth-protected servers. See `gridctl auth --help`.
