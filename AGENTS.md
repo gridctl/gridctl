@@ -184,6 +184,7 @@ pkg/mcp/            MCP protocol: gateway (router, tool aggregation, downstream 
                     sensitive.go supplies
                     payload-free observations, safe errors, and shared code-mode sensitivity. Trusted construction
                     metadata selects this path; raw observers, configured counters, and format conversion are skipped.
+                    capability_allowlist.go filters upstream client capabilities on stateless downstream requests and withholds extensions the gateway cannot carry, including Tasks.
 pkg/a2aclient/      Bounded outbound A2A 1.0/0.3 JSON-RPC codecs, card compatibility, origin/redirect policy,
                     and registration-local freshness with a 30-second cap. AgentClient lives in pkg/mcp; no SDK dependency.
                     Versioned SDK reference fixtures and attribution live in testdata/.
