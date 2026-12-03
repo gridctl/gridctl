@@ -194,12 +194,14 @@ The opt-in hardened MCP execution profile has a narrower evidence requirement: a
 Gridctl auto-detects your runtime by probing sockets in this order:
 
 1. `$DOCKER_HOST` (if set)
-2. The active Docker CLI context (unix endpoints only)
-3. `/var/run/docker.sock` (Docker)
-4. `/run/podman/podman.sock` (Podman rootful)
-5. `$XDG_RUNTIME_DIR/podman/podman.sock` (Podman rootless)
+2. `$CONTAINER_HOST` (unix endpoints only, treated as Podman)
+3. The active Docker CLI context (unix endpoints only)
+4. `/var/run/docker.sock` (Docker)
+5. `$TMPDIR/podman/*-api.sock` (Podman machine, macOS only)
+6. `/run/podman/podman.sock` (Podman rootful)
+7. `$XDG_RUNTIME_DIR/podman/podman.sock` (Podman rootless)
 
-Step two mirrors the Docker CLI's own resolution, so context-based setups like OrbStack, Colima, and Rancher Desktop work without exporting `DOCKER_HOST`.
+Step three mirrors the Docker CLI's own resolution, so context-based setups like OrbStack, Colima, and Rancher Desktop work without exporting `DOCKER_HOST`.
 
 Override detection with the `--runtime` flag or `GRIDCTL_RUNTIME` environment variable:
 
@@ -229,6 +231,8 @@ systemctl --user enable --now podman.socket
 # Verify gridctl detects Podman
 gridctl info
 ```
+
+On macOS, gridctl finds the running machine's API socket in the temp directory (`$TMPDIR/podman/*-api.sock`). When the environment has a different `TMPDIR` (some sandboxed shells), set `CONTAINER_HOST`.
 
 Podman 4.0+ is required for rootless multi-container networking (netavark + aardvark-dns). Podman 4.7+ is recommended for full `host.containers.internal` support. Older versions fall back to the Docker-compatible `host.docker.internal` alias. SELinux volume labels (`:Z`) are applied automatically when Podman is running on an SELinux-enforcing system.
 

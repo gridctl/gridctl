@@ -239,6 +239,33 @@ Checked:
    export DOCKER_HOST=unix://$XDG_RUNTIME_DIR/podman/podman.sock
    ```
 
+**On macOS:**
+
+Podman runs in a machine VM. The Linux socket paths above are inside that VM, not on the host. The checked list then also names `$TMPDIR/podman/*-api.sock` when no machine socket is present, and the error suggests starting the machine:
+
+```
+podman runtime requested but Podman socket not found or not responding
+
+Checked:
+  - /var/folders/.../T/podman/*-api.sock (no Podman machine socket found)
+  - /run/podman/podman.sock
+  - /run/user/<uid>/podman/podman.sock
+
+On macOS, start the Podman machine with 'podman machine start', or set CONTAINER_HOST=unix://$(podman machine inspect --format '{{.ConnectionInfo.PodmanSocket.Path}}').
+```
+
+Start the machine:
+
+```bash
+podman machine start
+```
+
+gridctl then probes `$TMPDIR/podman/*-api.sock`. If the shell's temp directory differs from the one the machine used (some sandboxed shells), set `CONTAINER_HOST`:
+
+```bash
+export CONTAINER_HOST=unix://$(podman machine inspect --format '{{.ConnectionInfo.PodmanSocket.Path}}')
+```
+
 ### No container runtime available
 
 **Symptoms:**
@@ -252,6 +279,13 @@ Sockets checked:
 ```
 
 The error also lists which workloads need a container runtime and which can run without one (external URL, local process, SSH, OpenAPI, and A2A sources). A2A registration failures concern card discovery, compatibility, or trust; installing a container runtime does not resolve them.
+
+On macOS the same error names `$TMPDIR/podman/*-api.sock` when no machine socket is present. Start the machine, then point gridctl at it if the shell temp directory differs:
+
+```bash
+podman machine start
+export CONTAINER_HOST=unix://$(podman machine inspect --format '{{.ConnectionInfo.PodmanSocket.Path}}')
+```
 
 **Resolution:**
 
