@@ -234,10 +234,39 @@ Checked:
    podman info --format '{{.Host.RemoteSocket.Path}}'
    ```
 
-3. If using a custom socket path, set `DOCKER_HOST`:
+3. If the socket is not at one of the paths above, set `CONTAINER_HOST`:
    ```bash
-   export DOCKER_HOST=unix://$XDG_RUNTIME_DIR/podman/podman.sock
+   export CONTAINER_HOST=unix://$XDG_RUNTIME_DIR/podman/podman.sock
    ```
+
+   This error reads `CONTAINER_HOST` and does not read `DOCKER_HOST`. When `CONTAINER_HOST` is set, the checked list names it first, on every OS. A non-unix scheme is labeled `non-unix scheme, unsupported`.
+
+**On macOS:**
+
+Podman runs in a machine VM. The Linux socket paths above are inside that VM, not on the host. The checked list then also names `$TMPDIR/podman/*-api.sock` when no machine socket is present, and the error suggests starting the machine:
+
+```
+podman runtime requested but Podman socket not found or not responding
+
+Checked:
+  - /var/folders/.../T/podman/*-api.sock (no Podman machine socket found)
+  - /run/podman/podman.sock
+  - /run/user/<uid>/podman/podman.sock
+
+On macOS, start the Podman machine with 'podman machine start', or set CONTAINER_HOST=unix://$(podman machine inspect --format '{{.ConnectionInfo.PodmanSocket.Path}}').
+```
+
+Start the machine:
+
+```bash
+podman machine start
+```
+
+gridctl then probes `$TMPDIR/podman/*-api.sock`. If the shell's temp directory differs from the one the machine used (some sandboxed shells), set `CONTAINER_HOST`:
+
+```bash
+export CONTAINER_HOST=unix://$(podman machine inspect --format '{{.ConnectionInfo.PodmanSocket.Path}}')
+```
 
 ### No container runtime available
 
@@ -251,7 +280,14 @@ Sockets checked:
   - /run/podman/podman.sock
 ```
 
-The error also lists which workloads need a container runtime and which can run without one (external URL, local process, SSH, OpenAPI, and A2A sources). A2A registration failures concern card discovery, compatibility, or trust; installing a container runtime does not resolve them.
+That detection error does not list workloads. A later `gridctl apply` ping failure does: `A container runtime is required but not available` names workloads that need a runtime and those that can run without one (external URL, local process, SSH, OpenAPI, and A2A sources). A2A registration failures concern card discovery, compatibility, or trust; installing a container runtime does not resolve them.
+
+On macOS the same error names `$TMPDIR/podman/*-api.sock` when no machine socket is present. When `CONTAINER_HOST` is set, the sockets list names it. A non-unix scheme is labeled `non-unix scheme, unsupported`. Start the machine, then point gridctl at it if the shell temp directory differs:
+
+```bash
+podman machine start
+export CONTAINER_HOST=unix://$(podman machine inspect --format '{{.ConnectionInfo.PodmanSocket.Path}}')
+```
 
 **Resolution:**
 
@@ -274,7 +310,7 @@ Install Docker or Podman. If your stack only uses external URL or local process 
 **Resolution:**
 
 1. Run `gridctl info`.
-2. Select a runtime with `--runtime`, `GRIDCTL_RUNTIME`, or `DOCKER_HOST`, and rerun the command.
+2. Select a runtime with `--runtime`, `GRIDCTL_RUNTIME`, `DOCKER_HOST`, or a unix `CONTAINER_HOST`, and rerun the command.
 3. A ping failure uses the same one-line status warning, still only when a stack in scope needs a runtime or cannot be classified, or when state files cannot be read. Destroy keeps its container-removal warning. The underlying ping text is `container runtime not accessible`. Fix the engine that was selected. Do not read it as a sign to try the other runtime.
 
 ---
@@ -929,9 +965,9 @@ Containers cannot resolve each other by name in rootless Podman mode (DNS resolu
 
 **Causes:**
 
-Rootless Podman inter-container DNS requires `netavark` (the network backend) and `aardvark-dns` (the DNS resolver). These are separate from `pasta`/`slirp4netns`, which are egress transports used only for container-to-internet traffic, not container-to-container communication.
+On Linux, rootless Podman inter-container DNS requires `netavark` (the network backend) and `aardvark-dns` (the DNS resolver). These are separate from `pasta`/`slirp4netns`, which are egress transports used only for container-to-internet traffic, not container-to-container communication. A Podman machine does not use this host check. gridctl does not warn about missing host netavark or aardvark-dns for a machine.
 
-Gridctl automatically creates named netavark bridge networks (`gridctl apply` calls `EnsureNetwork` before starting containers). If `netavark` or `aardvark-dns` is missing, container name resolution will fail even though containers start successfully.
+Gridctl automatically creates named netavark bridge networks (`gridctl apply` calls `EnsureNetwork` before starting containers). On Linux, if `netavark` or `aardvark-dns` is missing on the host, container name resolution will fail even though containers start successfully.
 
 **Resolution:**
 

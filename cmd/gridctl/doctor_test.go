@@ -365,3 +365,48 @@ func doctorStatusServer(t *testing.T, body string) *httptest.Server {
 	t.Cleanup(srv.Close)
 	return srv
 }
+
+func TestCheckRuntimeVersion_VMBacked(t *testing.T) {
+	vm := &runtime.RuntimeInfo{
+		Type:        runtime.RuntimePodman,
+		SocketPath:  "/var/folders/xx/T/podman/podman-machine-default-api.sock",
+		Version:     "5.0.0",
+		VMBacked:    true,
+		HasNetavark: false,
+	}
+	var checks []doctorCheck
+	checkRuntimeVersion(&checks, vm)
+	if len(checks) != 1 || checks[0].ID != "runtime.version" || checks[0].Status != doctorStatusOK {
+		t.Fatalf("VM-backed 5.0.0: %+v", checks)
+	}
+	if strings.Contains(checks[0].Message, "netavark") {
+		t.Fatalf("VM-backed warning mentions netavark: %+v", checks)
+	}
+
+	vm.Version = "3.4.0"
+	checks = nil
+	checkRuntimeVersion(&checks, vm)
+	if len(checks) != 1 || checks[0].Status != doctorStatusWarn || !strings.Contains(checks[0].Message, "below 4.0") {
+		t.Fatalf("VM-backed 3.4.0: %+v", checks)
+	}
+
+	vm.Version = ""
+	checks = nil
+	checkRuntimeVersion(&checks, vm)
+	if len(checks) != 1 || checks[0].Status != doctorStatusWarn || !strings.Contains(checks[0].Message, "below 4.0") {
+		t.Fatalf("VM-backed empty version: %+v", checks)
+	}
+
+	linux := &runtime.RuntimeInfo{
+		Type:        runtime.RuntimePodman,
+		SocketPath:  "/run/user/1000/podman/podman.sock",
+		Version:     "5.0.0",
+		VMBacked:    false,
+		HasNetavark: false,
+	}
+	checks = nil
+	checkRuntimeVersion(&checks, linux)
+	if len(checks) != 1 || checks[0].Status != doctorStatusWarn || checks[0].Message != "rootless podman without netavark; install netavark and aardvark-dns for inter-container networking" {
+		t.Fatalf("linux rootless: %+v", checks)
+	}
+}

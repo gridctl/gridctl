@@ -475,19 +475,8 @@ func (sc *StackController) Deploy(ctx context.Context) error {
 	if printer != nil {
 		if info := rt.RuntimeInfo(); info != nil {
 			printer.Info("Runtime detected", "runtime", info.DisplayName())
-			if info.IsRootless() {
-				if !info.IsSupportedPodmanVersion() {
-					printer.Warn(fmt.Sprintf("Podman %s detected — upgrade to 4.0+ for multi-container networking support", info.Version))
-				}
-				if !info.HasNetavark {
-					printer.Warn("netavark not found — rootless multi-container networking requires netavark",
-						"install_fedora_rhel", "sudo dnf install netavark aardvark-dns",
-						"install_debian_ubuntu", "sudo apt install netavark")
-				} else if !info.HasAardvarkDNS {
-					printer.Warn("aardvark-dns not found — inter-container DNS requires aardvark-dns",
-						"install_fedora_rhel", "sudo dnf install aardvark-dns",
-						"install_debian_ubuntu", "sudo apt install aardvark-dns")
-				}
+			for _, w := range runtimeWarnings(info) {
+				printer.Warn(w.message, w.keyvals...)
 			}
 		}
 	}
@@ -804,6 +793,48 @@ func loadPinStore(ps *pins.PinStore, stackName string) (*pins.PinStore, error) {
 		return nil, err
 	}
 	return ps, nil
+}
+
+// runtimeWarning is one apply-time warning for a detected runtime.
+type runtimeWarning struct {
+	message string
+	keyvals []any
+}
+
+// runtimeWarnings returns apply-time warnings for a detected runtime.
+// VM-backed Podman skips host-side netavark and aardvark-dns warnings.
+// The version warning is unchanged. Other runtimes keep the previous text.
+func runtimeWarnings(info *runtime.RuntimeInfo) []runtimeWarning {
+	if info == nil || !info.IsRootless() {
+		return nil
+	}
+	var warnings []runtimeWarning
+	if !info.IsSupportedPodmanVersion() {
+		warnings = append(warnings, runtimeWarning{
+			message: fmt.Sprintf("Podman %s detected — upgrade to 4.0+ for multi-container networking support", info.Version),
+		})
+	}
+	if info.VMBacked {
+		return warnings
+	}
+	if !info.HasNetavark {
+		warnings = append(warnings, runtimeWarning{
+			message: "netavark not found — rootless multi-container networking requires netavark",
+			keyvals: []any{
+				"install_fedora_rhel", "sudo dnf install netavark aardvark-dns",
+				"install_debian_ubuntu", "sudo apt install netavark",
+			},
+		})
+	} else if !info.HasAardvarkDNS {
+		warnings = append(warnings, runtimeWarning{
+			message: "aardvark-dns not found — inter-container DNS requires aardvark-dns",
+			keyvals: []any{
+				"install_fedora_rhel", "sudo dnf install aardvark-dns",
+				"install_debian_ubuntu", "sudo apt install aardvark-dns",
+			},
+		})
+	}
+	return warnings
 }
 
 // DeniedActiveSkillWarnings loads the registry read-only and names every

@@ -3,10 +3,12 @@ package runtime
 import (
 	"crypto/sha256"
 	"encoding/hex"
+	"fmt"
 	"net"
 	"net/http"
 	"os"
 	"path/filepath"
+	"strings"
 	"testing"
 	"time"
 )
@@ -327,6 +329,7 @@ func TestResolveDockerContext_UnixEndpoint(t *testing.T) {
 // live unix socket. autoDetect must use the context endpoint.
 func TestAutoDetect_ContextWinsOverDanglingDefault(t *testing.T) {
 	t.Setenv("DOCKER_HOST", "")
+	t.Setenv("CONTAINER_HOST", "")
 
 	// Live unix socket serving /_ping and /version.
 	sock := filepath.Join(shortTempDir(t), "s")
@@ -356,5 +359,438 @@ func TestAutoDetect_ContextWinsOverDanglingDefault(t *testing.T) {
 	}
 	if info.Type != RuntimeDocker {
 		t.Fatalf("Type = %q, want %q", info.Type, RuntimeDocker)
+	}
+}
+
+// setHostOS overrides the OS detection consults. The caller must not use t.Parallel.
+func setHostOS(t *testing.T, goos string) {
+	t.Helper()
+	prev := hostOS
+	hostOS = goos
+	t.Cleanup(func() { hostOS = prev })
+}
+
+// neutralizeDetection clears ambient runtime selection so a test reaches the
+// probe it cares about. The caller must not use t.Parallel.
+func neutralizeDetection(t *testing.T) {
+	t.Helper()
+	t.Setenv("DOCKER_HOST", "")
+	t.Setenv("CONTAINER_HOST", "")
+	t.Setenv("GRIDCTL_RUNTIME", "")
+	t.Setenv("DOCKER_CONFIG", t.TempDir())
+	t.Setenv("XDG_RUNTIME_DIR", shortTempDir(t))
+	prevDocker := defaultDockerSocketPath
+	prevRootful := rootfulPodmanSocketPath
+	missing := shortTempDir(t)
+	defaultDockerSocketPath = filepath.Join(missing, "docker.sock")
+	rootfulPodmanSocketPath = filepath.Join(missing, "podman.sock")
+	t.Cleanup(func() {
+		defaultDockerSocketPath = prevDocker
+		rootfulPodmanSocketPath = prevRootful
+	})
+}
+
+func assertStringSlice(t *testing.T, got, want []string) {
+	t.Helper()
+	if len(got) != len(want) {
+		t.Fatalf("len = %d, want %d\ngot  %q\nwant %q", len(got), len(want), got, want)
+	}
+	for i := range want {
+		if got[i] != want[i] {
+			t.Fatalf("socket[%d] = %q, want %q\ngot  %q\nwant %q", i, got[i], want[i], got, want)
+		}
+	}
+}
+
+func writeExecutable(t *testing.T, dir, name string) {
+	t.Helper()
+	path := filepath.Join(dir, name)
+	if err := os.WriteFile(path, []byte("#!/bin/sh\nexit 0\n"), 0o755); err != nil {
+		t.Fatalf("write %s: %v", name, err)
+	}
+}
+
+func TestPodmanSockets_DarwinMachineSocket(t *testing.T) {
+	setHostOS(t, "darwin")
+	dir := shortTempDir(t)
+	// A trailing slash is what macOS TMPDIR looks like. Join must still match.
+	t.Setenv("TMPDIR", dir+"/")
+	podmanDir := filepath.Join(dir, "podman")
+	if err := os.MkdirAll(podmanDir, 0o755); err != nil {
+		t.Fatal(err)
+	}
+	for _, name := range []string{"zeta-api.sock", "podman-machine-default-api.sock", "ignore.sock"} {
+		if err := os.WriteFile(filepath.Join(podmanDir, name), nil, 0o600); err != nil {
+			t.Fatal(err)
+		}
+	}
+	xdg := shortTempDir(t)
+	t.Setenv("XDG_RUNTIME_DIR", xdg)
+
+	got := podmanSockets()
+	want := []string{
+		filepath.Join(dir, "podman", "podman-machine-default-api.sock"),
+		filepath.Join(dir, "podman", "zeta-api.sock"),
+		"/run/podman/podman.sock",
+		xdg + "/podman/podman.sock",
+	}
+	assertStringSlice(t, got, want)
+}
+
+func TestPodmanSockets_LinuxUnchanged(t *testing.T) {
+	setHostOS(t, "linux")
+	dir := shortTempDir(t)
+	t.Setenv("TMPDIR", dir)
+	podmanDir := filepath.Join(dir, "podman")
+	if err := os.MkdirAll(podmanDir, 0o755); err != nil {
+		t.Fatal(err)
+	}
+	for _, name := range []string{"zeta-api.sock", "podman-machine-default-api.sock"} {
+		if err := os.WriteFile(filepath.Join(podmanDir, name), nil, 0o600); err != nil {
+			t.Fatal(err)
+		}
+	}
+	xdg := shortTempDir(t)
+	t.Setenv("XDG_RUNTIME_DIR", xdg)
+
+	got := podmanSockets()
+	want := []string{"/run/podman/podman.sock", xdg + "/podman/podman.sock"}
+	assertStringSlice(t, got, want)
+
+	t.Setenv("XDG_RUNTIME_DIR", "")
+	got = podmanSockets()
+	want = []string{
+		"/run/podman/podman.sock",
+		fmt.Sprintf("/run/user/%d/podman/podman.sock", os.Getuid()),
+	}
+	assertStringSlice(t, got, want)
+}
+
+func TestAutoDetect_DarwinPodmanMachine(t *testing.T) {
+	neutralizeDetection(t)
+	setHostOS(t, "darwin")
+	dir := shortTempDir(t)
+	t.Setenv("TMPDIR", dir)
+	sock := filepath.Join(dir, "podman", "podman-machine-default-api.sock")
+	if err := os.MkdirAll(filepath.Dir(sock), 0o755); err != nil {
+		t.Fatal(err)
+	}
+	serveUnixSocket(t, sock)
+
+	assertPodmanSocket := func(t *testing.T, info *RuntimeInfo, err error) {
+		t.Helper()
+		if err != nil {
+			t.Fatalf("detect: %v", err)
+		}
+		if info.SocketPath != sock {
+			t.Fatalf("SocketPath = %q, want %q", info.SocketPath, sock)
+		}
+		if info.Type != RuntimePodman {
+			t.Fatalf("Type = %q, want %q", info.Type, RuntimePodman)
+		}
+		if !info.VMBacked {
+			t.Fatal("VMBacked = false, want true")
+		}
+		if info.HasNetavark {
+			t.Fatal("HasNetavark = true, want false")
+		}
+	}
+
+	info, err := autoDetect()
+	assertPodmanSocket(t, info, err)
+
+	info, err = resolveExplicit("podman")
+	assertPodmanSocket(t, info, err)
+
+	info, err = DetectRuntime(DetectOptions{Explicit: "podman"})
+	assertPodmanSocket(t, info, err)
+
+	t.Setenv("GRIDCTL_RUNTIME", "podman")
+	info, err = DetectRuntime(DetectOptions{})
+	assertPodmanSocket(t, info, err)
+}
+
+func TestAutoDetect_ContainerHost(t *testing.T) {
+	neutralizeDetection(t)
+	setHostOS(t, "linux")
+	dir := shortTempDir(t)
+	podmanSock := filepath.Join(dir, "podman.sock")
+	dockerSock := filepath.Join(dir, "docker.sock")
+	ctxSock := filepath.Join(dir, "ctx.sock")
+	serveUnixSocket(t, podmanSock)
+	serveUnixSocket(t, dockerSock)
+	serveUnixSocket(t, ctxSock)
+
+	t.Setenv("CONTAINER_HOST", "unix://"+podmanSock)
+	info, err := autoDetect()
+	if err != nil {
+		t.Fatalf("CONTAINER_HOST: %v", err)
+	}
+	if info.Type != RuntimePodman || info.SocketPath != podmanSock {
+		t.Fatalf("CONTAINER_HOST selected %+v, want podman at %s", info, podmanSock)
+	}
+	// Linux must not set VMBacked. An inverted hostOS check, or setting the
+	// flag for every Podman result, would silence the Linux netavark warnings.
+	if info.VMBacked {
+		t.Fatal("VMBacked = true on linux, want false")
+	}
+
+	t.Setenv("DOCKER_HOST", "unix://"+dockerSock)
+	info, err = autoDetect()
+	if err != nil {
+		t.Fatalf("DOCKER_HOST: %v", err)
+	}
+	if info.SocketPath != dockerSock {
+		t.Fatalf("DOCKER_HOST SocketPath = %q, want %q", info.SocketPath, dockerSock)
+	}
+
+	t.Setenv("DOCKER_HOST", "")
+	dockerCfg := filepath.Join(t.TempDir(), ".docker")
+	t.Setenv("DOCKER_CONFIG", dockerCfg)
+	writeDockerContext(t, dockerCfg, "orb", "unix://"+ctxSock)
+	info, err = autoDetect()
+	if err != nil {
+		t.Fatalf("CONTAINER_HOST over context: %v", err)
+	}
+	if info.Type != RuntimePodman || info.SocketPath != podmanSock {
+		t.Fatalf("context beat CONTAINER_HOST: %+v", info)
+	}
+
+	t.Setenv("CONTAINER_HOST", "ssh://core@127.0.0.1:1/run/user/501/podman/podman.sock")
+	t.Setenv("DOCKER_CONFIG", t.TempDir())
+	info, err = autoDetect()
+	if err == nil {
+		t.Fatalf("ssh CONTAINER_HOST selected a runtime: %+v", info)
+	}
+	if !strings.Contains(err.Error(), "no container runtime available") {
+		t.Fatalf("ssh CONTAINER_HOST should fall through, got %v", err)
+	}
+}
+
+func TestResolveExplicit_PodmanContainerHost(t *testing.T) {
+	neutralizeDetection(t)
+	dir := shortTempDir(t)
+	hostSock := filepath.Join(dir, "host.sock")
+	machineSock := filepath.Join(dir, "podman", "podman-machine-default-api.sock")
+	serveUnixSocket(t, hostSock)
+	if err := os.MkdirAll(filepath.Dir(machineSock), 0o755); err != nil {
+		t.Fatal(err)
+	}
+	serveUnixSocket(t, machineSock)
+	setHostOS(t, "darwin")
+	t.Setenv("TMPDIR", dir)
+	t.Setenv("CONTAINER_HOST", "unix://"+hostSock)
+
+	info, err := resolveExplicit("podman")
+	if err != nil {
+		t.Fatalf("resolveExplicit podman: %v", err)
+	}
+	if info.Type != RuntimePodman || info.SocketPath != hostSock {
+		t.Fatalf("podman selected %+v, want %s", info, hostSock)
+	}
+
+	info, err = resolveExplicit("docker")
+	if err == nil {
+		t.Fatalf("docker resolved %s; CONTAINER_HOST must be ignored", info.SocketPath)
+	}
+	if strings.Contains(err.Error(), hostSock) || strings.Contains(err.Error(), "CONTAINER_HOST") {
+		t.Fatalf("docker error mentions CONTAINER_HOST: %v", err)
+	}
+}
+
+func TestBuildNoRuntimeError_Darwin(t *testing.T) {
+	setHostOS(t, "darwin")
+	tmp := shortTempDir(t)
+	t.Setenv("TMPDIR", tmp)
+	t.Setenv("DOCKER_HOST", "")
+	t.Setenv("CONTAINER_HOST", "")
+	t.Setenv("DOCKER_CONFIG", t.TempDir())
+	t.Setenv("XDG_RUNTIME_DIR", shortTempDir(t))
+	prevDocker := defaultDockerSocketPath
+	prevRootful := rootfulPodmanSocketPath
+	missing := shortTempDir(t)
+	defaultDockerSocketPath = filepath.Join(missing, "docker.sock")
+	rootfulPodmanSocketPath = filepath.Join(missing, "podman.sock")
+	t.Cleanup(func() {
+		defaultDockerSocketPath = prevDocker
+		rootfulPodmanSocketPath = prevRootful
+	})
+
+	binDir := t.TempDir()
+	writeExecutable(t, binDir, "podman")
+	writeExecutable(t, binDir, "docker")
+	t.Setenv("PATH", binDir)
+
+	err := buildNoRuntimeError()
+	if err == nil {
+		t.Fatal("expected error")
+	}
+	msg := err.Error()
+	if !strings.HasPrefix(msg, "no container runtime available\n") {
+		t.Fatalf("first line changed: %q", msg)
+	}
+	if !strings.Contains(msg, filepath.Join(tmp, "podman")) {
+		t.Fatalf("missing machine location: %s", msg)
+	}
+	if !strings.Contains(msg, "no Podman machine socket found") {
+		t.Fatalf("missing empty-glob status: %s", msg)
+	}
+	if !strings.Contains(msg, "podman machine start") {
+		t.Fatalf("missing machine hint: %s", msg)
+	}
+	if !strings.Contains(msg, "'podman' found in PATH but no API socket found at the checked locations") {
+		t.Fatalf("missing absent-socket podman hint: %s", msg)
+	}
+	if strings.Contains(msg, "'podman' found in PATH but socket not responding") {
+		t.Fatalf("absent podman socket reported as not responding: %s", msg)
+	}
+	if !strings.Contains(msg, "'docker' found in PATH but no API socket found at the checked locations") {
+		t.Fatalf("missing absent-socket docker hint: %s", msg)
+	}
+
+	// A present file, even one that is not a socket, is "not responding".
+	if err := os.WriteFile(rootfulPodmanSocketPath, []byte("stale"), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	msg = buildNoRuntimeError().Error()
+	if !strings.Contains(msg, "'podman' found in PATH but socket not responding") {
+		t.Fatalf("present podman socket should be not responding: %s", msg)
+	}
+	if strings.Contains(msg, "'podman' found in PATH but no API socket found") {
+		t.Fatalf("present podman socket reported as absent: %s", msg)
+	}
+}
+
+func TestBuildNoRuntimeError_LinuxNoMachineHint(t *testing.T) {
+	setHostOS(t, "linux")
+	t.Setenv("CONTAINER_HOST", "")
+	t.Setenv("DOCKER_HOST", "")
+	msg := buildNoRuntimeError().Error()
+	if strings.Contains(msg, "podman machine start") {
+		t.Fatalf("linux error includes macOS hint: %s", msg)
+	}
+	if strings.Contains(msg, "no Podman machine socket found") {
+		t.Fatalf("linux error names a machine socket: %s", msg)
+	}
+	if !strings.HasPrefix(msg, "no container runtime available\n") {
+		t.Fatalf("first line changed: %q", msg)
+	}
+
+	t.Setenv("DOCKER_HOST", "unix:///tmp/docker.sock")
+	t.Setenv("CONTAINER_HOST", "unix:///tmp/podman.sock")
+	msg = buildNoRuntimeError().Error()
+	dockerAt := strings.Index(msg, "from DOCKER_HOST:")
+	containerAt := strings.Index(msg, "from CONTAINER_HOST:")
+	if dockerAt < 0 || containerAt < 0 || dockerAt > containerAt {
+		t.Fatalf("CONTAINER_HOST should follow DOCKER_HOST:\n%s", msg)
+	}
+	if !strings.Contains(msg, "  - /tmp/podman.sock (from CONTAINER_HOST:") {
+		t.Fatalf("missing CONTAINER_HOST line: %s", msg)
+	}
+	if strings.Contains(msg, "podman machine start") {
+		t.Fatalf("linux error includes macOS hint: %s", msg)
+	}
+
+	t.Setenv("CONTAINER_HOST", "ssh://core@127.0.0.1:1/run/user/501/podman/podman.sock")
+	msg = buildNoRuntimeError().Error()
+	if !strings.Contains(msg, "ssh://core@127.0.0.1:1/run/user/501/podman/podman.sock (from CONTAINER_HOST: non-unix scheme, unsupported)") {
+		t.Fatalf("missing non-unix CONTAINER_HOST line: %s", msg)
+	}
+}
+
+func TestResolveExplicit_PodmanDarwinError(t *testing.T) {
+	setHostOS(t, "darwin")
+	tmp := shortTempDir(t)
+	t.Setenv("TMPDIR", tmp)
+	t.Setenv("CONTAINER_HOST", "ssh://core@127.0.0.1:1/run/user/501/podman/podman.sock")
+	t.Setenv("XDG_RUNTIME_DIR", shortTempDir(t))
+	prev := rootfulPodmanSocketPath
+	rootfulPodmanSocketPath = filepath.Join(shortTempDir(t), "missing.sock")
+	t.Cleanup(func() { rootfulPodmanSocketPath = prev })
+
+	_, err := resolveExplicit("podman")
+	if err == nil {
+		t.Fatal("expected error")
+	}
+	msg := err.Error()
+	if !strings.HasPrefix(msg, "podman runtime requested but Podman socket not found or not responding\n") {
+		t.Fatalf("first line changed: %q", msg)
+	}
+	if !strings.Contains(msg, filepath.Join(tmp, "podman")) {
+		t.Fatalf("missing machine location: %s", msg)
+	}
+	if !strings.Contains(msg, "podman machine start") {
+		t.Fatalf("missing machine hint: %s", msg)
+	}
+	if !strings.Contains(msg, "from CONTAINER_HOST: non-unix scheme, unsupported") {
+		t.Fatalf("missing CONTAINER_HOST line: %s", msg)
+	}
+}
+
+func TestResolveExplicit_PodmanLinuxErrorUnchanged(t *testing.T) {
+	setHostOS(t, "linux")
+	t.Setenv("CONTAINER_HOST", "")
+	xdg := shortTempDir(t)
+	t.Setenv("XDG_RUNTIME_DIR", xdg)
+	prev := rootfulPodmanSocketPath
+	rootfulPodmanSocketPath = filepath.Join(shortTempDir(t), "missing.sock")
+	t.Cleanup(func() { rootfulPodmanSocketPath = prev })
+
+	_, err := resolveExplicit("podman")
+	want := "podman runtime requested but Podman socket not found or not responding\n\nChecked:\n  - " +
+		rootfulPodmanSocketPath + "\n  - " + xdg + "/podman/podman.sock\n\nInstall Podman: https://podman.io/getting-started/installation"
+	if err == nil || err.Error() != want {
+		t.Fatalf("got %v\nwant %s", err, want)
+	}
+}
+
+func TestAutoDetect_DarwinStaleDefaultMachineSocket(t *testing.T) {
+	neutralizeDetection(t)
+	setHostOS(t, "darwin")
+	dir := shortTempDir(t)
+	t.Setenv("TMPDIR", dir)
+	podmanDir := filepath.Join(dir, "podman")
+	if err := os.MkdirAll(podmanDir, 0o755); err != nil {
+		t.Fatal(err)
+	}
+	stale := filepath.Join(podmanDir, "podman-machine-default-api.sock")
+	leaveUnresponsiveSocket(t, stale)
+	if probeSocket(stale) {
+		t.Fatal("stale default socket answered /_ping")
+	}
+	zeta := filepath.Join(podmanDir, "zeta-api.sock")
+	serveUnixSocket(t, zeta)
+
+	info, err := autoDetect()
+	if err != nil {
+		t.Fatalf("autoDetect: %v", err)
+	}
+	if info.SocketPath != zeta || info.Type != RuntimePodman {
+		t.Fatalf("autoDetect = %+v, want podman at %s", info, zeta)
+	}
+	info, err = resolveExplicit("podman")
+	if err != nil {
+		t.Fatalf("resolveExplicit: %v", err)
+	}
+	if info.SocketPath != zeta || info.Type != RuntimePodman {
+		t.Fatalf("resolveExplicit = %+v, want podman at %s", info, zeta)
+	}
+}
+
+// leaveUnresponsiveSocket leaves a socket file that does not answer /_ping.
+// If closing the listener removes the file, a regular file is left instead.
+func leaveUnresponsiveSocket(t *testing.T, path string) {
+	t.Helper()
+	ln, err := net.Listen("unix", path)
+	if err != nil {
+		t.Fatalf("listen %s: %v", path, err)
+	}
+	if err := ln.Close(); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := os.Stat(path); err != nil {
+		if err := os.WriteFile(path, []byte("stale"), 0o600); err != nil {
+			t.Fatal(err)
+		}
 	}
 }

@@ -2,6 +2,7 @@ package main
 
 import (
 	"fmt"
+	"io"
 	"os"
 
 	"github.com/gridctl/gridctl/pkg/output"
@@ -75,37 +76,51 @@ func runInfo(asJSON bool) error {
 	}
 
 	if asJSON {
-		doc := infoJSON{
-			Runtime:  info.DisplayName(),
-			Socket:   info.SocketPath,
-			Version:  info.Version,
-			Host:     info.HostAliasHostname(),
-			SELinux:  info.SELinux,
-			Rootless: info.IsRootless(),
-			Schemas:  schemas,
-		}
-		if info.IsRootless() {
-			doc.Network = rootlessNetworkStack(info)
-		}
-		return output.EncodeJSON(os.Stdout, doc)
+		return output.EncodeJSON(os.Stdout, infoDocument(info, schemas))
 	}
+	writeInfoText(os.Stdout, info, schemas)
+	return nil
+}
 
-	fmt.Printf("Runtime:  %s\n", info.DisplayName())
-	fmt.Printf("Socket:   %s\n", info.SocketPath)
-	if info.Version != "" {
-		fmt.Printf("Version:  %s\n", info.Version)
-	}
-	fmt.Printf("Host:     %s\n", info.HostAliasHostname())
-	if info.SELinux {
-		fmt.Println("SELinux:  enforcing")
+// infoDocument builds the machine-readable info document. network stays set
+// wherever it was set before; only a VM-backed value differs.
+func infoDocument(info *runtime.RuntimeInfo, schemas *infoSchemas) infoJSON {
+	doc := infoJSON{
+		Runtime:  info.DisplayName(),
+		Socket:   info.SocketPath,
+		Version:  info.Version,
+		Host:     info.HostAliasHostname(),
+		SELinux:  info.SELinux,
+		Rootless: info.IsRootless(),
+		Schemas:  schemas,
 	}
 	if info.IsRootless() {
-		fmt.Printf("Mode:     rootless\n")
-		fmt.Printf("Network:  %s\n", rootlessNetworkStack(info))
+		doc.Network = rootlessNetworkStack(info)
 	}
-	fmt.Println(formatInfoSchemasLine(schemas))
+	return doc
+}
 
-	return nil
+// writeInfoText writes the human-readable info report. Non-VM output matches
+// the previous text, including spacing.
+func writeInfoText(w io.Writer, info *runtime.RuntimeInfo, schemas *infoSchemas) {
+	fmt.Fprintf(w, "Runtime:  %s\n", info.DisplayName())
+	fmt.Fprintf(w, "Socket:   %s\n", info.SocketPath)
+	if info.Version != "" {
+		fmt.Fprintf(w, "Version:  %s\n", info.Version)
+	}
+	fmt.Fprintf(w, "Host:     %s\n", info.HostAliasHostname())
+	if info.SELinux {
+		fmt.Fprintln(w, "SELinux:  enforcing")
+	}
+	if info.IsRootless() {
+		mode := "rootless"
+		if info.VMBacked {
+			mode = "podman machine (VM)"
+		}
+		fmt.Fprintf(w, "Mode:     %s\n", mode)
+		fmt.Fprintf(w, "Network:  %s\n", rootlessNetworkStack(info))
+	}
+	fmt.Fprintln(w, formatInfoSchemasLine(schemas))
 }
 
 // advertisedInfoSchemas is the schemas object this binary advertises.
@@ -133,7 +148,11 @@ func formatInfoSchemasLine(s *infoSchemas) string {
 }
 
 // rootlessNetworkStack describes the rootless Podman networking stack.
+// A machine VM reports a fixed value: the host cannot see netavark.
 func rootlessNetworkStack(info *runtime.RuntimeInfo) string {
+	if info.VMBacked {
+		return "managed by podman machine"
+	}
 	switch {
 	case info.HasNetavark && info.HasAardvarkDNS:
 		return "netavark + aardvark-dns"

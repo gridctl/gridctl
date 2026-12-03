@@ -302,7 +302,9 @@ func checkRuntimeVersion(checks *[]doctorCheck, info *runtime.RuntimeInfo) {
 		})
 		return
 	}
-	if info.IsRootless() && !info.HasNetavark {
+	// A Podman machine's networking binaries live in the VM, so a missing
+	// host netavark is not a warning.
+	if info.IsRootless() && !info.HasNetavark && !info.VMBacked {
 		*checks = append(*checks, doctorCheck{
 			ID:      "runtime.version",
 			Status:  doctorStatusWarn,

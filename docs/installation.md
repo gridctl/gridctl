@@ -114,7 +114,7 @@ On Linux the unit is `~/.config/systemd/user/gridctl-<name>.service`. `XDG_CONFI
 
 The unit runs an absolute `gridctl` path: the stable symlink when that is the binary you invoked, otherwise the executable itself. `--binary` overrides it. The command is `apply <stack> --foreground --quiet` with the chosen `--port` and `--base-port`. `--watch` and the global `--runtime` are added when set. The unit does not look up `gridctl` on `PATH` at start. A `$` in a path or environment value is written as `$$` so systemd does not expand it. A newline or other control character is refused.
 
-The environment is an allowlist. It always sets `GRIDCTL_HOME` to the home install resolved. It keeps `PATH` (or `/usr/bin:/bin` when `PATH` was unset), `DOCKER_HOST`, `DOCKER_CONTEXT`, `CONTAINER_HOST`, `GRIDCTL_RUNTIME`, `GRIDCTL_NO_SKILL_UPDATE_CHECK`, any `GRIDCTL_EXPERIMENTAL_*`, and `SSH_AUTH_SOCK` only when the socket is under `$XDG_RUNTIME_DIR`, `/run/user/`, or `.ssh/` in the resolved home or `$HOME`. A socket under `/tmp` is skipped. `GRIDCTL_VAULT_PASSPHRASE`, `GRIDCTL_SSH_KEY_PASSPHRASE`, and other credentials are not copied.
+The environment is an allowlist. It always sets `GRIDCTL_HOME` to the home install resolved. It keeps `PATH` (or `/usr/bin:/bin` when `PATH` was unset), `DOCKER_HOST`, `DOCKER_CONTEXT`, `CONTAINER_HOST`, `GRIDCTL_RUNTIME`, `GRIDCTL_NO_SKILL_UPDATE_CHECK`, any `GRIDCTL_EXPERIMENTAL_*`, and `SSH_AUTH_SOCK` only when the socket is under `$XDG_RUNTIME_DIR`, `/run/user/`, or `.ssh/` in the resolved home or `$HOME`. A socket under `/tmp` is skipped. `GRIDCTL_VAULT_PASSPHRASE`, `GRIDCTL_SSH_KEY_PASSPHRASE`, and other credentials are not copied. `TMPDIR` is not copied. On macOS, set `CONTAINER_HOST` in the shell before `gridctl service install` when the service may not share that shell's temp directory; the unit stores the value from install.
 
 Install records the unit in `~/.gridctl/project.lock.yaml` (kind `service`) before writing the file, then enables it. `--dry-run` prints the unit and writes nothing. `--no-enable` writes the unit and leaves it disabled. A hand-edited unit is drift. A file already at the unit path that gridctl did not record is kept. Install refuses both unless `--force`, which backs the file up first. Uninstall refuses a hand edit unless `--force`, which removes the file and does not keep a backup. If enable fails, the unit and the lock entry stay and the command prints the manual enable line. A missing `systemctl` or `launchctl` is exit 2. Other enable failures are exit 1. Re-running install while the supervisor is already running that service restarts it through the supervisor. It does not kill the process.
 
@@ -194,12 +194,14 @@ The opt-in hardened MCP execution profile has a narrower evidence requirement: a
 Gridctl auto-detects your runtime by probing sockets in this order:
 
 1. `$DOCKER_HOST` (if set)
-2. The active Docker CLI context (unix endpoints only)
-3. `/var/run/docker.sock` (Docker)
-4. `/run/podman/podman.sock` (Podman rootful)
-5. `$XDG_RUNTIME_DIR/podman/podman.sock` (Podman rootless)
+2. `$CONTAINER_HOST` (unix endpoints only, treated as Podman)
+3. The active Docker CLI context (unix endpoints only)
+4. `/var/run/docker.sock` (Docker)
+5. `$TMPDIR/podman/*-api.sock` (Podman machine, macOS only)
+6. `/run/podman/podman.sock` (Podman rootful)
+7. `$XDG_RUNTIME_DIR/podman/podman.sock` (Podman rootless)
 
-Step two mirrors the Docker CLI's own resolution, so context-based setups like OrbStack, Colima, and Rancher Desktop work without exporting `DOCKER_HOST`.
+Step three mirrors the Docker CLI's own resolution, so context-based setups like OrbStack, Colima, and Rancher Desktop work without exporting `DOCKER_HOST`.
 
 Override detection with the `--runtime` flag or `GRIDCTL_RUNTIME` environment variable:
 
@@ -209,7 +211,7 @@ gridctl apply stack.yaml --runtime podman
 GRIDCTL_RUNTIME=podman gridctl apply stack.yaml
 ```
 
-`status`, `destroy`, `logs --server`, `reset`, and stopping a pack-carried stack use the same detection. An unusable `--runtime` on those commands is an error.
+`status`, `destroy`, `logs --server`, `reset`, and stopping a pack-carried stack use the same detection. An unusable `--runtime` on those commands is an error. `--runtime podman` and `GRIDCTL_RUNTIME=podman` try a unix `$CONTAINER_HOST` first, then the Podman sockets in the list above. `--runtime docker` does not read `$CONTAINER_HOST`.
 
 ### Using Podman
 
@@ -230,7 +232,9 @@ systemctl --user enable --now podman.socket
 gridctl info
 ```
 
-Podman 4.0+ is required for rootless multi-container networking (netavark + aardvark-dns). Podman 4.7+ is recommended for full `host.containers.internal` support. Older versions fall back to the Docker-compatible `host.docker.internal` alias. SELinux volume labels (`:Z`) are applied automatically when Podman is running on an SELinux-enforcing system.
+On macOS, gridctl finds the running machine's API socket in the temp directory (`$TMPDIR/podman/*-api.sock`). When the environment has a different `TMPDIR` (some sandboxed shells), set `CONTAINER_HOST`.
+
+Podman 4.0+ is required for rootless multi-container networking (netavark + aardvark-dns). Podman 4.7+ is recommended for full `host.containers.internal` support. Older versions fall back to the Docker-compatible `host.docker.internal` alias. SELinux volume labels (`:Z`) are applied automatically when Podman is running on an SELinux-enforcing system. Gridctl does not look for netavark or aardvark-dns on the host for a Podman machine, because those binaries are not observable there. The 4.0 version warning still applies.
 
 ---
 
