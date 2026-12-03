@@ -7,6 +7,7 @@ import (
 	"net"
 	"os"
 	"os/exec"
+	goruntime "runtime"
 	"strings"
 	"time"
 
@@ -232,7 +233,7 @@ func runtimeDetectFailure(ctx context.Context) doctorCheck {
 	return doctorCheck{
 		ID:      "runtime.detect",
 		Status:  status,
-		Message: runtimeDetectHostMessage(dockerOn, podmanOn) + "; " + why,
+		Message: runtimeDetectHostMessage(goruntime.GOOS, dockerOn, podmanOn) + "; " + why,
 	}
 }
 
@@ -241,12 +242,16 @@ func runtimeBinaryPresent(name string) bool {
 	return err == nil
 }
 
-func runtimeDetectHostMessage(dockerOnPath, podmanOnPath bool) string {
+func runtimeDetectHostMessage(goos string, dockerOnPath, podmanOnPath bool) string {
+	podmanStart := "'podman machine start' or 'systemctl --user start podman.socket'"
+	if goos == "darwin" {
+		podmanStart = "'podman machine start'"
+	}
 	switch {
 	case dockerOnPath && podmanOnPath:
-		return "docker and podman are installed but no socket responded; start Docker, start podman with 'podman machine start' or 'systemctl --user start podman.socket', or set DOCKER_HOST"
+		return "docker and podman are installed but no socket responded; start Docker, start podman with " + podmanStart + ", or set DOCKER_HOST"
 	case podmanOnPath:
-		return "podman is installed but no socket responded; start it with 'podman machine start' or 'systemctl --user start podman.socket', or set DOCKER_HOST"
+		return "podman is installed but no socket responded; start it with " + podmanStart + ", or set DOCKER_HOST"
 	case dockerOnPath:
 		return "docker is installed but its daemon did not respond; start Docker, or set DOCKER_HOST"
 	default:

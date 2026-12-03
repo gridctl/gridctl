@@ -435,7 +435,7 @@ func TestNeedsAuthKind_A2AEndpointStaysBlank(t *testing.T) {
 	}
 }
 
-func TestRegistrationFailure_KindRecordDoesNotRelabel(t *testing.T) {
+func TestRegistrationFailure_KindRecordLabelsFailedRow(t *testing.T) {
 	g := NewGateway()
 	g.pendingMu.Lock()
 	g.registrationKinds["broken"] = registrationKind{
@@ -444,13 +444,25 @@ func TestRegistrationFailure_KindRecordDoesNotRelabel(t *testing.T) {
 	}
 	g.pendingMu.Unlock()
 	g.RecordRegistrationFailure("broken", errors.New("boom"))
+	// A failure before RegisterMCPReplicaSet writes the record has no kind.
+	g.RecordRegistrationFailure("early", errors.New("image pull failed"))
 
 	row, n := statusByName(g, "broken")
 	if n != 1 {
 		t.Fatalf("rows = %d, want 1", n)
 	}
-	if !row.RegistrationFailed || row.External || row.Transport != "" || row.Endpoint != "" || row.A2A || row.Healthy == nil || *row.Healthy {
-		t.Fatalf("failed row = %+v, want unlabeled RegistrationFailed", row)
+	if !row.RegistrationFailed || !row.External || row.LocalProcess || row.SSH || row.OpenAPI || row.A2A ||
+		row.Transport != TransportSSE || row.Endpoint != "http://example.test/mcp" ||
+		row.Healthy == nil || *row.Healthy {
+		t.Fatalf("failed row = %+v, want external sse with the retained endpoint", row)
+	}
+
+	early, n := statusByName(g, "early")
+	if n != 1 {
+		t.Fatalf("early rows = %d, want 1", n)
+	}
+	if !early.RegistrationFailed || early.External || early.Transport != "" || early.Endpoint != "" || early.A2A || early.Healthy == nil || *early.Healthy {
+		t.Fatalf("failed row = %+v, want unlabeled RegistrationFailed", early)
 	}
 }
 

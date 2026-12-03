@@ -132,6 +132,28 @@ func TestBuildMCPRollup_RegistrationFailed(t *testing.T) {
 	}
 }
 
+func TestBuildMCPRollup_FailedKind(t *testing.T) {
+	unhealthy := false
+	rows := buildMCPRollup([]mcpServerAPI{{
+		Name:      "ext",
+		External:  true,
+		Transport: "http",
+		Healthy:   &unhealthy,
+		RegFailed: true,
+	}})
+	if rows[0].Type != "external" {
+		t.Fatalf("Type = %q, want external", rows[0].Type)
+	}
+	rows = buildMCPRollup([]mcpServerAPI{{
+		Name:      "unknown",
+		Healthy:   &unhealthy,
+		RegFailed: true,
+	}})
+	if rows[0].Type != "—" {
+		t.Fatalf("Type = %q, want dash", rows[0].Type)
+	}
+}
+
 func TestBuildMCPRollup_NeedsAuthKind(t *testing.T) {
 	rows := buildMCPRollup([]mcpServerAPI{{
 		Name:       "whimsical",

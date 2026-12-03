@@ -344,6 +344,13 @@ func runStatus(stack string, showReplicas, asJSON, plain bool) error {
 
 	// MCP server tables: query each running gateway for replica info. If
 	// --replicas is set, render one row per replica instead of a rollup.
+	// More than one printed table is labeled with its stack name. One
+	// table keeps the untitled heading.
+	type serverTable struct {
+		name    string
+		servers []mcpServerAPI
+	}
+	var serverTables []serverTable
 	for _, s := range filteredStates {
 		if !state.IsRunning(&s) {
 			continue
@@ -352,12 +359,19 @@ func runStatus(stack string, showReplicas, asJSON, plain bool) error {
 		if len(servers) == 0 {
 			continue
 		}
-		if showReplicas {
-			printer.Replicas(buildReplicaDetails(servers))
-		} else {
-			printer.MCPServers(buildMCPRollup(servers))
+		serverTables = append(serverTables, serverTable{name: s.StackName, servers: servers})
+	}
+	for _, table := range serverTables {
+		title := ""
+		if len(serverTables) > 1 {
+			title = table.name
 		}
-		printStrippedCapabilities(printer, servers)
+		if showReplicas {
+			printer.ReplicasTitled(title, buildReplicaDetails(table.servers))
+		} else {
+			printer.MCPServersTitled(title, buildMCPRollup(table.servers))
+		}
+		printStrippedCapabilities(printer, table.servers)
 	}
 
 	// Show trace activity summary for each running gateway.
@@ -598,7 +612,7 @@ func buildMCPRollup(servers []mcpServerAPI) []output.MCPServerRollup {
 			// with the failure reason and no replicas; show it as failed
 			// rather than omitting the row.
 			if srv.Healthy != nil && !*srv.Healthy {
-				if srv.RegFailed {
+				if srv.RegFailed && !srv.External && !srv.LocalProcess && !srv.SSH && !srv.OpenAPI && !srv.A2A && srv.Transport == "" {
 					row.Type = "—"
 				}
 				row.State = formatFailedState(srv.HealthError)

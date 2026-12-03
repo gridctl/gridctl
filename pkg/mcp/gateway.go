@@ -600,6 +600,27 @@ func (g *Gateway) CatalogToolNames() []string {
 	return names
 }
 
+// DefaultOutputFormat returns the gateway-level default output format.
+// Empty means the json default.
+func (g *Gateway) DefaultOutputFormat() string {
+	if g == nil {
+		return ""
+	}
+	g.mu.RLock()
+	defer g.mu.RUnlock()
+	return g.defaultOutputFormat
+}
+
+// MaxToolResultBytes returns the configured result cap. Zero means the default.
+func (g *Gateway) MaxToolResultBytes() int {
+	if g == nil {
+		return 0
+	}
+	g.mu.RLock()
+	defer g.mu.RUnlock()
+	return g.maxToolResultBytes
+}
+
 // SetDefaultOutputFormat sets the gateway-level default output format.
 func (g *Gateway) SetDefaultOutputFormat(format string) {
 	g.mu.Lock()
@@ -2398,6 +2419,18 @@ func (g *Gateway) RecordRegistrationFailure(name string, err error) {
 	g.regFailMu.Unlock()
 }
 
+// ExecutionFailure returns the desired execution report retained after a
+// failed replacement, including a replacement that landed in needs-auth.
+// Nil means no report was recorded.
+func (g *Gateway) ExecutionFailure(name string) *execution.Report {
+	if g == nil {
+		return nil
+	}
+	g.regFailMu.RLock()
+	defer g.regFailMu.RUnlock()
+	return g.executionFailures[name]
+}
+
 // RecordExecutionFailure retains accepted desired intent after failed replacement.
 func (g *Gateway) RecordExecutionFailure(name string, desired *execution.Report, err error) {
 	g.RecordRegistrationFailure(name, err)
@@ -4119,17 +4152,21 @@ func (g *Gateway) Status() []MCPServerStatus {
 		}
 		seen[name] = true
 		failed := false
-		// Only A2A is copied onto a failed row. The other kind fields
-		// stay unset, matching the previous A2A-only lookup.
-		statuses = append(statuses, MCPServerStatus{
+		// Kind fields come from the retained registration record the same
+		// way a needs-auth row does. A failure before that record is
+		// written has no kind and stays unlabeled.
+		row := MCPServerStatus{
 			Name:               name,
-			A2A:                kindRecords[name].A2A,
 			Execution:          g.executionFailures[name],
 			Tools:              []string{},
 			Healthy:            &failed,
 			HealthError:        msg + retryHints[name],
 			RegistrationFailed: true,
-		})
+		}
+		decl, hasDecl := awaiting[name]
+		rec, hasRec := kindRecords[name]
+		applyAuthRowKind(&row, decl, hasDecl, rec, hasRec)
+		statuses = append(statuses, row)
 	}
 	g.regFailMu.RUnlock()
 

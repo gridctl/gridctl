@@ -18,6 +18,41 @@ import (
 	"github.com/gridctl/gridctl/pkg/state"
 )
 
+func TestRuntimeDetectHostMessage(t *testing.T) {
+	tests := []struct {
+		goos   string
+		want   string
+		unwant string
+	}{
+		{goos: "darwin", want: "podman machine start", unwant: "systemctl --user start podman.socket"},
+		{goos: "linux", want: "systemctl --user start podman.socket"},
+	}
+	for _, tt := range tests {
+		t.Run(tt.goos, func(t *testing.T) {
+			got := runtimeDetectHostMessage(tt.goos, false, true)
+			if !strings.Contains(got, tt.want) {
+				t.Fatalf("message = %q, want %q", got, tt.want)
+			}
+			if tt.unwant != "" && strings.Contains(got, tt.unwant) {
+				t.Fatalf("message = %q, must not contain %q", got, tt.unwant)
+			}
+		})
+	}
+}
+
+func TestPinsResetSuccess(t *testing.T) {
+	got := pinsResetSuccess("weather")
+	if strings.Contains(got, "deploy") {
+		t.Fatalf("message claims a deploy: %q", got)
+	}
+	if strings.Contains(got, "every held") || strings.Contains(strings.ToLower(got), "all held") {
+		t.Fatalf("message claims every held server is re-pinned: %q", got)
+	}
+	if !strings.Contains(got, "next verification") || !strings.Contains(got, "live client") {
+		t.Fatalf("message = %q", got)
+	}
+}
+
 func TestSummarizeDoctor(t *testing.T) {
 	checks := []doctorCheck{
 		{ID: "a", Status: doctorStatusOK},
