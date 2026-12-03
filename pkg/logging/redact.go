@@ -14,9 +14,19 @@ import (
 // Patterns that match sensitive values in log output.
 // Each pattern uses a capture group to preserve the prefix (e.g., "Bearer ")
 // while replacing only the secret value with [REDACTED].
+// authHeaderPattern is the Authorization header matcher. Its replacement
+// skips gridctl's own needs-auth hint and redacts every other value.
+var authHeaderPattern = regexp.MustCompile(`(?i)(Authorization:\s*)\S+(\s+\S+)?`)
+
+// gridctlAuthHintPrefix is the fixed text after the colon in
+// NeedsAuthError. Nothing after it is a secret. The exemption is this
+// literal only, so a header value that merely starts with "run" is still
+// redacted.
+const gridctlAuthHintPrefix = "run 'gridctl auth login "
+
 var defaultRedactPatterns = []*regexp.Regexp{
 	regexp.MustCompile(`gca2a_[ct]1_[A-Za-z0-9_-]{43}`),
-	regexp.MustCompile(`(?i)(Authorization:\s*)\S+(\s+\S+)?`),
+	authHeaderPattern,
 	regexp.MustCompile(`(?i)(Bearer\s+)\S+`),
 	regexp.MustCompile(`(?i)((?:password|passwd|secret|api[_-]?key|token|credentials?|auth[_-]?token)\s*[=:]\s*)\S+`),
 }
@@ -172,9 +182,7 @@ func (h *RedactingHandler) redactAnyAttr(a slog.Attr) slog.Attr {
 
 // redactString applies all redaction patterns and exact value matches to a string.
 func (h *RedactingHandler) redactString(s string) string {
-	for _, p := range h.patterns {
-		s = p.ReplaceAllString(s, "${1}[REDACTED]")
-	}
+	s = applyRedactPatterns(h.patterns, s)
 	for _, v := range h.redactValues {
 		s = strings.ReplaceAll(s, v, "[REDACTED]")
 	}
@@ -235,10 +243,48 @@ func applySensitiveValues(s string) string {
 // exact-value registry to a string. Use this for redacting secrets in
 // non-slog output (for example, trace attributes).
 func RedactString(s string) string {
-	for _, p := range defaultRedactPatterns {
+	return applySensitiveValues(applyRedactPatterns(defaultRedactPatterns, s))
+}
+
+// applyRedactPatterns applies the same replacements RedactString and the
+// slog handler use. The Authorization pattern keeps gridctl's hint and
+// redacts every other match.
+func applyRedactPatterns(patterns []*regexp.Regexp, s string) string {
+	for _, p := range patterns {
+		if p == authHeaderPattern {
+			s = redactAuthHeader(p, s)
+			continue
+		}
 		s = p.ReplaceAllString(s, "${1}[REDACTED]")
 	}
-	return applySensitiveValues(s)
+	return s
+}
+
+func redactAuthHeader(re *regexp.Regexp, s string) string {
+	locs := re.FindAllStringSubmatchIndex(s, -1)
+	if len(locs) == 0 {
+		return s
+	}
+	var b strings.Builder
+	b.Grow(len(s))
+	last := 0
+	for _, loc := range locs {
+		if len(loc) < 4 || loc[2] < 0 || loc[3] < 0 {
+			b.WriteString(s[last:loc[1]])
+			last = loc[1]
+			continue
+		}
+		b.WriteString(s[last:loc[0]])
+		if strings.HasPrefix(s[loc[3]:], gridctlAuthHintPrefix) {
+			b.WriteString(s[loc[0]:loc[1]])
+		} else {
+			b.WriteString(s[loc[2]:loc[3]])
+			b.WriteString("[REDACTED]")
+		}
+		last = loc[1]
+	}
+	b.WriteString(s[last:])
+	return b.String()
 }
 
 // MatchesRedactPattern reports whether s matches any default redaction

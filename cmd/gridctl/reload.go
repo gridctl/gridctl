@@ -7,6 +7,7 @@ import (
 	"io"
 	"net/http"
 	"os"
+	"strings"
 	"time"
 
 	"github.com/gridctl/gridctl/pkg/config"
@@ -190,6 +191,10 @@ func writeReloadLists(w io.Writer, result *reload.ReloadResult) {
 	}
 	if len(result.Enabled) > 0 {
 		fmt.Fprintf(w, "  Enabled: %v\n", result.Enabled)
+	}
+	for _, item := range result.NeedsAuth {
+		name := strings.TrimPrefix(item, "mcp-server:")
+		fmt.Fprintf(w, "  %s requires authorization: run 'gridctl auth login %s'\n", name, name)
 	}
 	if len(result.Errors) > 0 {
 		fmt.Fprintf(w, "  Errors: %v\n", result.Errors)

@@ -108,6 +108,50 @@ func TestRedactString(t *testing.T) {
 	}
 }
 
+func TestRedactString_NeedsAuthHint(t *testing.T) {
+	hint := "weather requires authorization: run 'gridctl auth login weather' or open the gridctl UI"
+	if got := RedactString(hint); got != hint {
+		t.Fatalf("RedactString(hint) = %q", got)
+	}
+	var buf bytes.Buffer
+	logger := slog.New(NewRedactingHandler(slog.NewTextHandler(&buf, nil)))
+	logger.Info(hint)
+	if !strings.Contains(buf.String(), "run 'gridctl auth login weather'") || strings.Contains(buf.String(), "[REDACTED]") {
+		t.Fatalf("handler output = %q", buf.String())
+	}
+
+	cases := []struct {
+		name     string
+		input    string
+		contains string
+		excludes string
+	}{
+		{name: "bearer header", input: "Authorization: Bearer abc", contains: "Authorization: [REDACTED]", excludes: "abc"},
+		{name: "basic header", input: "Authorization: Basic abc", contains: "Authorization: [REDACTED]", excludes: "abc"},
+		{name: "bare value", input: "authorization: abc def", contains: "authorization: [REDACTED]", excludes: "abc"},
+		{
+			name:     "header and hint",
+			input:    "Authorization: Bearer abc; " + hint,
+			contains: "run 'gridctl auth login weather'",
+			excludes: "Bearer abc",
+		},
+	}
+	for _, tt := range cases {
+		t.Run(tt.name, func(t *testing.T) {
+			got := RedactString(tt.input)
+			if !strings.Contains(got, tt.contains) || strings.Contains(got, tt.excludes) {
+				t.Fatalf("RedactString(%q) = %q", tt.input, got)
+			}
+			buf.Reset()
+			logger.Info(tt.input)
+			logged := buf.String()
+			if !strings.Contains(logged, tt.contains) || strings.Contains(logged, tt.excludes) {
+				t.Fatalf("handler(%q) = %q", tt.input, logged)
+			}
+		})
+	}
+}
+
 func TestRedactingHandler_Message(t *testing.T) {
 	var buf bytes.Buffer
 	inner := slog.NewTextHandler(&buf, &slog.HandlerOptions{Level: slog.LevelDebug})
