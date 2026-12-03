@@ -184,7 +184,7 @@ pkg/mcp/            MCP protocol: gateway (router, tool aggregation, downstream 
                     sensitive.go supplies
                     payload-free observations, safe errors, and shared code-mode sensitivity. Trusted construction
                     metadata selects this path; raw observers, configured counters, and format conversion are skipped.
-                    capability_allowlist.go filters upstream client capabilities on stateless downstream requests and withholds extensions the gateway cannot carry, including Tasks.
+                    capability_allowlist.go filters upstream client capabilities on stateless downstream requests and withholds capabilities and extensions the gateway cannot carry, including Tasks.
 pkg/a2aclient/      Bounded outbound A2A 1.0/0.3 JSON-RPC codecs, card compatibility, origin/redirect policy,
                     and registration-local freshness with a 30-second cap. AgentClient lives in pkg/mcp; no SDK dependency.
                     Versioned SDK reference fixtures and attribution live in testdata/.
@@ -319,6 +319,7 @@ tests/integration/  Real-runtime suites (build tag `integration`). `hooks_pack_t
                     server_card_test.go checks the public card and catalog GETs, unlisted-origin CORS, and
                     race-built `gridctl add` consume and refusal paths, without Docker.
                     capability_diagnostics_test.go checks REST log/trace/usage/run observations with a real MCP subprocess.
+                    capability_allowlist_test.go checks that Tasks declared by a stateless client is stripped on a real HTTP mock, that `server/discover` omits it, and that status lists the withheld name.
                     deferred_discovery_test.go checks deferred `tools/list`, `search_tools`, `call_tool`, per-link mode, and both notification generations with real HTTP mock subprocesses.
                     a2a_wire_test.go checks both wire dialects, origin-bound credentials, sessions, and redirects with real HTTP.
                     a2a_*_test.go adapter suites cover authority, atomic delivery, policy, trust, observation sinks,
