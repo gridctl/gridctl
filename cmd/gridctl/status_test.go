@@ -530,6 +530,74 @@ func TestRunStatus_DisabledContainerSkipsWarning(t *testing.T) {
 	}
 }
 
+func TestRunStatus_ReachedOverrideEnablesWarning(t *testing.T) {
+	home := statusTestHome(t)
+	stubStatusRuntimeDown(t)
+	dir := filepath.Join(home, "stacks")
+	if err := os.MkdirAll(dir, 0o700); err != nil {
+		t.Fatal(err)
+	}
+	path := writeStatusStack(t, dir, "stack.yaml", statusParkedStack)
+	override := writeStatusStack(t, dir, "enable.yaml", "mcp-servers:\n  box:\n    enabled: true\n")
+	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		if r.URL.Path != "/api/status" {
+			http.NotFound(w, r)
+			return
+		}
+		fmt.Fprintf(w, `{"override":%q,"mcp-servers":[],"resources":[]}`, override)
+	}))
+	t.Cleanup(srv.Close)
+	if err := state.Save(&state.DaemonState{
+		StackName: "parked",
+		StackFile: path,
+		PID:       os.Getpid(),
+		Port:      testServerPort(t, srv),
+		StartedAt: time.Now(),
+	}); err != nil {
+		t.Fatal(err)
+	}
+	var runErr error
+	stdout, _ := captureStdStreams(t, func() {
+		runErr = runStatus("", false, false, true)
+	})
+	if runErr != nil {
+		t.Fatal(runErr)
+	}
+	assertOneRuntimeWarning(t, stdout, "parked")
+}
+
+func TestRunStatus_UnreadableStateFilesWarn(t *testing.T) {
+	home := statusTestHome(t)
+	stubStatusRuntimeDown(t)
+	statePath := filepath.Join(home, ".gridctl", "state")
+	if err := os.MkdirAll(filepath.Dir(statePath), 0o700); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.WriteFile(statePath, []byte("not a directory"), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	var runErr error
+	stdout, stderr := captureStdStreams(t, func() {
+		runErr = runStatus("", false, false, true)
+	})
+	if runErr != nil {
+		t.Fatal(runErr)
+	}
+	line := assertOneRuntimeWarning(t, stdout, unreadableStateStacks)
+	if !strings.Contains(line, "gridctl doctor") {
+		t.Fatalf("warning = %s", line)
+	}
+	if !strings.Contains(stdout, "could not read state files") {
+		t.Fatalf("stdout missing state-read warning:\n%s", stdout)
+	}
+	if !strings.Contains(stdout, "container runtime not reachable") || !strings.Contains(stdout, "containers not checked") {
+		t.Fatalf("empty-state line = %q", stdout)
+	}
+	if strings.Contains(stderr, "container runtime unavailable") {
+		t.Fatalf("table warning should stay on stdout, stderr=%s", stderr)
+	}
+}
+
 func TestRunStatus_NoStatesMentionsUncheckedContainers(t *testing.T) {
 	statusTestHome(t)
 	stubStatusRuntimeDown(t)

@@ -148,9 +148,9 @@ func runStatus(stack string, showReplicas, asJSON, plain bool) error {
 	printer.SetPlain(plain)
 
 	// Show gateway status from state files
-	states, err := state.List()
-	if err != nil && !os.IsNotExist(err) {
-		printer.Warn("could not read state files", "error", err)
+	states, statesErr := state.List()
+	if statesErr != nil && !os.IsNotExist(statesErr) {
+		printer.Warn("could not read state files", "error", statesErr)
 	}
 
 	// Filter by stack if specified
@@ -238,6 +238,11 @@ func runStatus(stack string, showReplicas, asJSON, plain bool) error {
 	// query, so leftover containers stay visible. Classification uses the
 	// probes collected above; the client was built before that loop.
 	needed, unknown := classifyRuntimeNeed(context.Background(), filteredStates, probes)
+	// A list error is unknown, not an empty host. Do not suppress the
+	// warning when the runtime query also failed.
+	if statesErr != nil && !os.IsNotExist(statesErr) {
+		unknown = append(unknown, unreadableStateStacks)
+	}
 	var containers []output.ContainerSummary
 	containersJSON := make([]statusContainerJSON, 0)
 	queryFailed := rtErr != nil || rt == nil
@@ -827,6 +832,10 @@ func queryGatewayStatus(port int) gatewayStatusResult {
 		Resources:     len(status.Resources),
 	}
 }
+
+// unreadableStateStacks is the stacks value when state files could not be
+// listed. An empty classification is not evidence that no runtime is needed.
+const unreadableStateStacks = "unknown (state files unreadable)"
 
 // warnContainerRuntime prints the one-line runtime warning when a stack in
 // scope needs a runtime or could not be classified. The client error stays

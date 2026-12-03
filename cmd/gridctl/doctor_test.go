@@ -5,6 +5,9 @@ import (
 	"context"
 	"encoding/json"
 	"errors"
+	"fmt"
+	"net/http"
+	"net/http/httptest"
 	"os"
 	"path/filepath"
 	"strings"
@@ -195,6 +198,34 @@ func TestCheckRuntimeDetect_ContainerIsFailure(t *testing.T) {
 	}
 }
 
+func TestCheckRuntimeDetect_ReachedProbe(t *testing.T) {
+	t.Run("override enables parked container", func(t *testing.T) {
+		stubDoctorRuntimeDown(t)
+		home := os.Getenv(state.HomeEnv)
+		path := writeDoctorStack(t, home, "parked.yaml", statusParkedStack)
+		override := writeDoctorStack(t, home, "enable.yaml", "mcp-servers:\n  box:\n    enabled: true\n")
+		srv := doctorStatusServer(t, fmt.Sprintf(`{"override":%q,"mcp-servers":[],"resources":[]}`, override))
+		saveRunningDoctorState(t, "parked", path, testServerPort(t, srv))
+		check := detectRuntime(t)
+		if check.Status != doctorStatusFail || !strings.Contains(check.Message, "parked") || !strings.Contains(check.Message, "required by stack(s)") {
+			t.Fatalf("check = %+v", check)
+		}
+	})
+
+	t.Run("stackless empty is warning", func(t *testing.T) {
+		stubDoctorRuntimeDown(t)
+		srv := doctorStatusServer(t, `{"mcp-servers":[],"resources":[]}`)
+		saveRunningDoctorState(t, "gridctl", "", testServerPort(t, srv))
+		check := detectRuntime(t)
+		if check.Status != doctorStatusWarn || !strings.Contains(check.Message, "not needed") {
+			t.Fatalf("check = %+v", check)
+		}
+		if strings.Contains(check.Message, "could not determine") || strings.Contains(check.Message, "gridctl") {
+			t.Fatalf("message = %q", check.Message)
+		}
+	})
+}
+
 func TestCheckRuntimeDetect_UnreadableStackIsFailure(t *testing.T) {
 	stubDoctorRuntimeDown(t)
 	home := os.Getenv(state.HomeEnv)
@@ -307,4 +338,30 @@ func saveDoctorState(t *testing.T, name, stackFile string) {
 	}); err != nil {
 		t.Fatal(err)
 	}
+}
+
+func saveRunningDoctorState(t *testing.T, name, stackFile string, port int) {
+	t.Helper()
+	if err := state.Save(&state.DaemonState{
+		StackName: name,
+		StackFile: stackFile,
+		PID:       os.Getpid(),
+		Port:      port,
+		StartedAt: time.Now(),
+	}); err != nil {
+		t.Fatal(err)
+	}
+}
+
+func doctorStatusServer(t *testing.T, body string) *httptest.Server {
+	t.Helper()
+	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		if r.URL.Path != "/api/status" {
+			http.NotFound(w, r)
+			return
+		}
+		fmt.Fprint(w, body)
+	}))
+	t.Cleanup(srv.Close)
+	return srv
 }
