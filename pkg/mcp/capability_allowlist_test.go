@@ -47,6 +47,41 @@ func TestFilterClientCapabilities(t *testing.T) {
 			in:   `{"roots":{"listChanged":true,"n":9007199254740993}}`,
 			same: true,
 		},
+		{
+			name: "leading space stays byte-identical",
+			in:   ` {"elicitation":{}}`,
+			same: true,
+		},
+		{
+			name: "trailing newline stays byte-identical",
+			in:   "{\"elicitation\":{}}\n",
+			same: true,
+		},
+		{
+			name:     "duplicate extensions tasks then empty",
+			in:       `{"extensions":{"io.modelcontextprotocol/tasks":{}},"extensions":{}}`,
+			want:     `{"extensions":{}}`,
+			stripped: []string{"extensions/" + TasksExtensionID},
+			absent:   []string{TasksExtensionID},
+		},
+		{
+			name:     "duplicate extensions tasks then ui",
+			in:       `{"experimental":{"a":1},"elicitation":{},"extensions":{"io.modelcontextprotocol/tasks":{}},"extensions":{"` + UIExtensionID + `":{}}}`,
+			want:     `{"elicitation":{},"extensions":{"` + UIExtensionID + `":{}}}`,
+			stripped: []string{"experimental", "extensions/" + TasksExtensionID},
+			absent:   []string{TasksExtensionID},
+		},
+		{
+			name: "duplicate allowlisted key is re-encoded",
+			in:   `{"roots":{"listChanged":true},"roots":{"listChanged":false}}`,
+			want: `{"roots":{"listChanged":false}}`,
+		},
+		{
+			name:   "duplicate key inside extensions is re-encoded",
+			in:     `{"extensions":{"` + UIExtensionID + `":{"n":1},"` + UIExtensionID + `":{"n":2}}}`,
+			want:   `{"extensions":{"` + UIExtensionID + `":{"n":2}}}`,
+			absent: []string{TasksExtensionID},
+		},
 	}
 	for _, tt := range tests {
 		t.Run(tt.name, func(t *testing.T) {
