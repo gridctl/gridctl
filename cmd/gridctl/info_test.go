@@ -1,6 +1,7 @@
 package main
 
 import (
+	"bytes"
 	"encoding/json"
 	"strings"
 	"testing"
@@ -10,6 +11,7 @@ import (
 	"github.com/gridctl/gridctl/pkg/pins"
 	"github.com/gridctl/gridctl/pkg/project"
 	"github.com/gridctl/gridctl/pkg/proposals"
+	"github.com/gridctl/gridctl/pkg/runtime"
 	"github.com/gridctl/gridctl/pkg/skillpins"
 	"github.com/gridctl/gridctl/pkg/skills"
 	"github.com/gridctl/gridctl/pkg/state"
@@ -70,5 +72,73 @@ func TestInfoSchemasMatchConstants(t *testing.T) {
 	}
 	if !strings.Contains(line, "proposals=1") {
 		t.Fatalf("text line = %q, want proposals=1", line)
+	}
+}
+
+func vmBackedInfo() *runtime.RuntimeInfo {
+	return &runtime.RuntimeInfo{
+		Type:       runtime.RuntimePodman,
+		SocketPath: "/var/folders/xx/T/podman/podman-machine-default-api.sock",
+		Version:    "5.0.0",
+		HostAlias:  "host.containers.internal",
+		VMBacked:   true,
+	}
+}
+
+func linuxRootlessInfo() *runtime.RuntimeInfo {
+	return &runtime.RuntimeInfo{
+		Type:       runtime.RuntimePodman,
+		SocketPath: "/run/user/1000/podman/podman.sock",
+		Version:    "5.0.0",
+		HostAlias:  "host.containers.internal",
+	}
+}
+
+func TestWriteInfoText_VMBacked(t *testing.T) {
+	var buf bytes.Buffer
+	writeInfoText(&buf, vmBackedInfo(), advertisedInfoSchemas())
+	got := buf.String()
+	if !strings.Contains(got, "Mode:     podman machine (VM)\n") {
+		t.Errorf("missing VM mode line:\n%s", got)
+	}
+	if !strings.Contains(got, "Network:  managed by podman machine\n") {
+		t.Errorf("missing VM network line:\n%s", got)
+	}
+	if strings.Contains(got, "Mode:     rootless") || strings.Contains(got, "netavark") {
+		t.Errorf("VM text still describes host networking:\n%s", got)
+	}
+
+	buf.Reset()
+	writeInfoText(&buf, linuxRootlessInfo(), advertisedInfoSchemas())
+	got = buf.String()
+	if !strings.Contains(got, "Mode:     rootless\n") || !strings.Contains(got, "Network:  netavark not found\n") {
+		t.Errorf("linux rootless text = %q", got)
+	}
+	if strings.Contains(got, "podman machine") {
+		t.Errorf("linux rootless text mentions a machine:\n%s", got)
+	}
+}
+
+func TestInfoDocument_VMBackedNetwork(t *testing.T) {
+	vmRaw, err := json.Marshal(infoDocument(vmBackedInfo(), nil))
+	if err != nil {
+		t.Fatal(err)
+	}
+	if !strings.Contains(string(vmRaw), `"network":"managed by podman machine"`) {
+		t.Fatalf("VM network = %s", vmRaw)
+	}
+	if !strings.Contains(string(vmRaw), `"rootless":true`) {
+		t.Fatalf("VM rootless = %s", vmRaw)
+	}
+
+	linuxRaw, err := json.Marshal(infoDocument(linuxRootlessInfo(), nil))
+	if err != nil {
+		t.Fatal(err)
+	}
+	if !strings.Contains(string(linuxRaw), `"network":"netavark not found"`) {
+		t.Fatalf("linux network = %s", linuxRaw)
+	}
+	if !strings.Contains(string(linuxRaw), `"rootless":true`) {
+		t.Fatalf("linux rootless = %s", linuxRaw)
 	}
 }
