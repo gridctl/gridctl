@@ -104,6 +104,7 @@ The shape of the codebase from the outside in:
 cmd/gridctl/        Cobra CLI entry points, one file per subcommand (apply, serve, call, tools, link, var, skill, ctx, pack, project, optimize, runs, …).
                     ctx_pins.go is `gridctl ctx pins`. proposals.go is `gridctl propose` and `gridctl proposals`; a skill
                     approve routes through the running daemon's API. embed.go pulls in cmd/gridctl/web/dist via go:embed under the embed_web build tag.
+                    doctor.go is `gridctl doctor`. doctor_not_carried.go lists protocol features each server does not get through the gateway.
 cmd/scenarioverify/ Repository test utility that checks designated Go test identities against a completed `go test -json` capture. Not a gridctl subcommand.
 internal/api/       REST handlers backing the web UI (one file per resource: stack, skills, vault, pins, context_pins, telemetry, traces, runs, tools_call, tools_discover, …).
                     hooks.go serves `/api/registry/hooks` and `/api/project/hooks`. hookpins.go serves `/api/hook-pins`.
@@ -162,6 +163,7 @@ pkg/builder/        Image building from git or local Dockerfiles and generated P
 pkg/mcp/            MCP protocol: gateway (router, tool aggregation, downstream prompt and resource aggregation, handshake tools/list_changed notifications, and stateless subscriptions/listen), stdio/SSE/streamable transports, OpenAPI-as-MCP,
                     autoscaler, code mode sandbox (goja), deferred tool discovery (`search_tools`, `call_tool`), replica sets, schema pinning hooks (block mode withholds a drifted server from client lists until approval; warn does not hold), live tool discovery,
                     and typed call outcomes for canonical REST/CLI dispatch.
+                    not_carried.go is the hand-maintained list of protocol features the gateway does not carry, projected onto server status.
                     Container, local-process, and HTTP/SSE readers classify peer requests and notifications before response
                     correlation. Stdio and process replies use the same context-bounded, serialized writer as outbound calls.
                     HTTP and SSE replies are a separate POST that closes the response body without reading it and does not

@@ -1110,6 +1110,11 @@ type MCPServerStatus struct {
 	// StrippedClientCapabilities lists client capabilities withheld from
 	// this server. Sorted. Omitted when empty.
 	StrippedClientCapabilities []string `json:"strippedClientCapabilities,omitempty"`
+
+	// NotCarried lists known protocol features this server does not get
+	// through the gateway. Omitted when empty. An empty list is not a
+	// claim that nothing is missing.
+	NotCarried []mcp.NotCarriedItem `json:"notCarried,omitempty"`
 }
 
 // MCPServerSourceStatus reports declared source identity plus immutable
@@ -1165,6 +1170,7 @@ func (s *Server) getMCPServerStatuses(ctx context.Context) []MCPServerStatus {
 			SubscriptionStream:         ms.SubscriptionStream,
 			PinHeld:                    ms.PinHeld,
 			StrippedClientCapabilities: ms.StrippedClientCapabilities,
+			NotCarried:                 ms.NotCarried,
 		}
 		if ms.LastCheck != nil {
 			ts := ms.LastCheck.Format(time.RFC3339)

@@ -735,10 +735,12 @@ type RawResourceTemplatesListResult struct {
 }
 
 // DownstreamCapabilityStatus is the capability set a downstream server
-// declared, projected onto status surfaces. Resource subscribe and
-// resource list-changed are reported but not advertised upstream.
-// ToolsListChanged reflects the downstream declaration; the gateway
-// advertises tools.listChanged itself on the handshake generation.
+// declared, projected onto status surfaces. Resource subscribe is
+// reported but not advertised upstream. ResourcesListChanged is the
+// downstream declaration; the gateway advertises resources.listChanged
+// on the stateless generation. ToolsListChanged reflects the downstream
+// declaration; the gateway advertises tools.listChanged itself on the
+// handshake generation.
 type DownstreamCapabilityStatus struct {
 	Prompts              bool `json:"prompts"`
 	Resources            bool `json:"resources"`

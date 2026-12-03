@@ -54,6 +54,10 @@ type ClientBase struct {
 	// result or discover result). Read by the tasks-extension proxy.
 	capabilities Capabilities
 
+	// instructions is true when the server sent a non-empty instructions
+	// string. The text is not stored.
+	instructions bool
+
 	// listTTLMs/listCacheScope capture the CacheableResult fields a
 	// stateless-era server reported on its last tools/list; nil TTL
 	// means unknowable (legacy server, or no list yet). Feeds the
@@ -294,6 +298,22 @@ func (b *ClientBase) DownstreamCapabilities() Capabilities {
 	return b.capabilities
 }
 
+// SetDownstreamInstructions records whether the server sent a non-empty
+// instructions string. The text is not stored.
+func (b *ClientBase) SetDownstreamInstructions(present bool) {
+	b.mu.Lock()
+	defer b.mu.Unlock()
+	b.instructions = present
+}
+
+// DownstreamInstructions reports whether the server sent a non-empty
+// instructions string. The text is not retained.
+func (b *ClientBase) DownstreamInstructions() bool {
+	b.mu.RLock()
+	defer b.mu.RUnlock()
+	return b.instructions
+}
+
 // SetListCacheMeta records the CacheableResult fields from the server's
 // latest tools/list response.
 func (b *ClientBase) SetListCacheMeta(ttlMs int64, scope string) {
@@ -484,6 +504,7 @@ func (r *RPCClient) initializeHandshake(ctx context.Context) error {
 	r.SetProtocolVersion(result.ProtocolVersion)
 	r.SetEra(EraHandshake)
 	r.SetDownstreamCapabilities(result.Capabilities)
+	r.SetDownstreamInstructions(result.Instructions != "")
 	r.SetInitialized(result.ServerInfo)
 	r.logger.Info("protocol generation negotiated", "server", r.name, "generation", EraHandshake)
 

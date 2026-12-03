@@ -58,10 +58,11 @@ type doctorCheck struct {
 // The schema is backward compatible within 0.x: fields may be added,
 // never removed or retyped without a clearly-labeled release.
 type doctorReport struct {
-	OK           bool          `json:"ok"`
-	ErrorCount   int           `json:"error_count"`
-	WarningCount int           `json:"warning_count"`
-	Checks       []doctorCheck `json:"checks"`
+	OK           bool               `json:"ok"`
+	ErrorCount   int                `json:"error_count"`
+	WarningCount int                `json:"warning_count"`
+	Checks       []doctorCheck      `json:"checks"`
+	NotCarried   []doctorNotCarried `json:"not_carried,omitempty"`
 }
 
 var doctorCmd = &cobra.Command{
@@ -71,7 +72,10 @@ var doctorCmd = &cobra.Command{
 runtime, socket reachability, gateway port, Node.js availability for client
 bridges, advisory uvx availability for host package workflows, state directory
 hygiene, daemon binary version, vault status, projection lockfile generation, wiring ownership,
-installed services, and per-server MCP protocol generation. Each check renders
+installed services, per-server MCP protocol generation, and protocol features
+each server does not get through the gateway (mcp.not_carried, status info).
+That list covers known gaps and is not exhaustive. Read the troubleshooting
+guide, "A server behaves differently through the gateway". Each check renders
 a verdict with a remediation hint.
 
 --security emits a separate passive security evidence report. It does not run
@@ -149,9 +153,12 @@ func runDoctorChecks(ctx context.Context) doctorReport {
 	checkClientWiring(ctx, &checks)
 	checkServices(ctx, &checks)
 	checkProtocolGenerations(ctx, &checks)
+	notCarried := checkNotCarried(ctx, &checks)
 	checkVault(ctx, &checks)
 
-	return summarizeDoctor(checks)
+	report := summarizeDoctor(checks)
+	report.NotCarried = notCarried
+	return report
 }
 
 var doctorLookPath = exec.LookPath

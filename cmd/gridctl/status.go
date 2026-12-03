@@ -434,6 +434,19 @@ type mcpServerAPI struct {
 	// this server. Omitted when empty. The human table has no new column;
 	// a line after the table names the server and the list.
 	StrippedClientCapabilities []string `json:"strippedClientCapabilities,omitempty"`
+
+	// NotCarried lists known protocol features this server does not get
+	// through the gateway. Omitted when empty, including on an older daemon.
+	NotCarried []mcpNotCarriedAPI `json:"notCarried,omitempty"`
+}
+
+// mcpNotCarriedAPI is one notCarried entry. Extension is set only when
+// the daemon included a printable extension identifier.
+type mcpNotCarriedAPI struct {
+	ID        string `json:"id"`
+	Label     string `json:"label"`
+	Basis     string `json:"basis"`
+	Extension string `json:"extension,omitempty"`
 }
 
 // mcpCapabilityAPI is the downstream capability projection on status JSON.
