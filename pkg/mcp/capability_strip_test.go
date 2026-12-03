@@ -122,6 +122,47 @@ func TestGateway_StrippedCapabilitiesBounds(t *testing.T) {
 	}
 }
 
+func TestGateway_StrippedCapabilitiesStaleEpoch(t *testing.T) {
+	var logs bytes.Buffer
+	g := NewGateway()
+	g.SetLogger(slog.New(slog.NewTextHandler(&logs, &slog.HandlerOptions{Level: slog.LevelWarn})))
+	g.SetServerMeta(MCPServerConfig{Name: "echo"})
+
+	epoch := g.stripEpochFor("echo")
+	g.recordStrippedForEpoch("echo", epoch, []string{"experimental"})
+	if statusFor(g, "echo") == nil || len(statusFor(g, "echo").StrippedClientCapabilities) != 1 {
+		t.Fatal("current epoch did not record")
+	}
+
+	g.UnregisterMCPServer("echo")
+	before := logs.Len()
+	g.recordStrippedForEpoch("echo", epoch, []string{
+		"experimental",
+		"extensions/" + TasksExtensionID,
+	})
+	if logs.Len() != before {
+		t.Fatalf("stale epoch logged:\n%s", logs.String()[before:])
+	}
+	g.SetServerMeta(MCPServerConfig{Name: "echo"})
+	if st := statusFor(g, "echo"); st != nil && st.StrippedClientCapabilities != nil {
+		t.Fatalf("stale report recreated %v", st.StrippedClientCapabilities)
+	}
+
+	fresh := g.stripEpochFor("echo")
+	if fresh == epoch {
+		t.Fatal("unregister reused the strip epoch")
+	}
+	g.recordStrippedForEpoch("echo", epoch, []string{"experimental"})
+	g.recordStrippedForEpoch("echo", fresh, []string{"extensions/other"})
+	st := statusFor(g, "echo")
+	if st == nil || strings.Join(st.StrippedClientCapabilities, ",") != "extensions/other" {
+		t.Fatalf("stripped = %v", st.StrippedClientCapabilities)
+	}
+	if strings.Contains(logs.String()[before:], "capability=experimental") {
+		t.Fatalf("stale name was logged after unregister:\n%s", logs.String()[before:])
+	}
+}
+
 func twoDigits(n int) string {
 	if n < 10 {
 		return "0" + string(rune('0'+n))
