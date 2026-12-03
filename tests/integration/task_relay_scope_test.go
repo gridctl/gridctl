@@ -263,15 +263,15 @@ func TestTaskRelay_ScopeAndMcpName(t *testing.T) {
 		}
 	})
 
-	t.Run("discover and status stay unfiltered", func(t *testing.T) {
+	t.Run("discover and status omit tasks", func(t *testing.T) {
 		_, allowed := postTaskStateless(t, client, apiServer.URL+"/mcp", "caller-a", "server/discover", "")
 		_, denied := postTaskStateless(t, client, apiServer.URL+"/mcp", "caller-b", "server/discover", "")
 		if !jsonEqual(allowed, denied) {
 			t.Fatalf("discover changed for an out-of-scope caller:\n allowed %v\n denied %v", allowed, denied)
 		}
 		raw, _ := json.Marshal(denied)
-		if !bytes.Contains(raw, []byte(mcp.TasksExtensionID)) {
-			t.Fatalf("discover dropped tasks: %s", raw)
+		if bytes.Contains(raw, []byte(mcp.TasksExtensionID)) {
+			t.Fatalf("discover advertised tasks: %s", raw)
 		}
 		resp, err := client.Get(apiServer.URL + "/api/status")
 		if err != nil {
@@ -283,14 +283,10 @@ func TestTaskRelay_ScopeAndMcpName(t *testing.T) {
 			t.Fatal(err)
 		}
 		extensions, _ := status["extensions"].([]any)
-		found := false
 		for _, ext := range extensions {
 			if ext == mcp.TasksExtensionID {
-				found = true
+				t.Fatalf("status extensions = %v, want Tasks absent", extensions)
 			}
-		}
-		if !found {
-			t.Fatalf("status extensions = %v, want %s", extensions, mcp.TasksExtensionID)
 		}
 	})
 }

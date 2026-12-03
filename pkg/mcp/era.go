@@ -61,8 +61,12 @@ const (
 )
 
 // TasksExtensionID is the identifier of the official MCP tasks
-// extension. gridctl proxies it opaquely between peers that both
-// declare it; it never mediates task bookkeeping.
+// extension. The extension is not declared in either direction until
+// the raw tools/call relay lands: server/discover and
+// DeclaredExtensions omit it, and stateless downstream requests strip
+// it. tasks/get, tasks/update, and tasks/cancel still relay raw bytes
+// to one visible declaring server. A compliant server refuses those
+// methods from a client that did not declare the extension.
 const TasksExtensionID = "io.modelcontextprotocol/tasks"
 
 // Result types required on every stateless-era result.

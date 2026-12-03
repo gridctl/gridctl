@@ -81,8 +81,9 @@ func TestSkills_DeclarationAndNegotiation(t *testing.T) {
 		t.Fatalf("capabilities: %+v", caps)
 	}
 	g.Router().AddClient(taskCapableFake("tasks"))
-	if len(g.HandleServerDiscover(ctx).Capabilities.Extensions) != 2 {
-		t.Fatal("tasks replaced skills declaration")
+	ext := g.HandleServerDiscover(ctx).Capabilities.Extensions
+	if len(ext) != 1 || ext[SkillsExtensionID] == nil {
+		t.Fatal("task server changed the skills declaration")
 	}
 	params := InitializeParams{ProtocolVersion: "2025-11-25", ClientInfo: ClientInfo{Name: "host"}}
 	with, session, err := g.HandleInitialize(params, "", "", "")
