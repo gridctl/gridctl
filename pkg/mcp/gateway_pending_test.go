@@ -536,3 +536,176 @@ func TestGateway_PendingRetry_RestartsStdioContainer(t *testing.T) {
 		time.Sleep(10 * time.Millisecond)
 	}
 }
+
+func requireNotRegistered(t *testing.T, err error, name string, reason NotRegisteredReason) string {
+	t.Helper()
+	if err == nil {
+		t.Fatal("expected error")
+	}
+	if errors.Is(err, ErrUnknownMCPServer) {
+		t.Fatalf("not-registered error must not satisfy ErrUnknownMCPServer, got %v", err)
+	}
+	text := err.Error()
+	for _, banned := range []string{"unknown MCP server", "in progress", "will register", "registers after"} {
+		if strings.Contains(text, banned) {
+			t.Fatalf("not-registered message contains %q: %s", banned, text)
+		}
+	}
+	var got *ServerNotRegisteredError
+	if !errors.As(err, &got) {
+		t.Fatalf("expected *ServerNotRegisteredError, got %T: %v", err, err)
+	}
+	if got.Server != name || got.Reason != reason {
+		t.Fatalf("error = %+v, want server %s reason %s", got, name, reason)
+	}
+	return got.Detail
+}
+
+func TestGateway_RestartMCPServer_NeedsAuth(t *testing.T) {
+	g := NewGateway()
+	ctx := context.Background()
+	g.RecordRegistrationFailure("n8n", &NeedsAuthError{Server: "n8n"})
+
+	err := g.RestartMCPServer(ctx, "n8n")
+	detail := requireNotRegistered(t, err, "n8n", NotRegisteredNeedsAuthorization)
+	if !strings.Contains(err.Error(), "gridctl auth login n8n") {
+		t.Errorf("message = %q, want the login command", err.Error())
+	}
+	if !strings.Contains(err.Error(), "waiting on authorization") || !strings.Contains(err.Error(), "Restart cannot authorize") {
+		t.Errorf("message = %q, want the waiting state and that Restart cannot authorize", err.Error())
+	}
+	if strings.Contains(err.Error(), defaultNeedsAuthReason) {
+		t.Errorf("default auth reason must not be repeated, got %q", err.Error())
+	}
+	if detail != defaultNeedsAuthReason {
+		t.Errorf("Detail = %q, want the recorded default reason", detail)
+	}
+	st, ok := g.ServerAuthState("n8n")
+	if !ok || st.Status != AuthStatusNeedsAuth {
+		t.Fatalf("Restart changed auth state: %+v ok=%v", st, ok)
+	}
+
+	g.SetServerAuthState("expired", ServerAuthState{Status: AuthStatusNeedsAuth, Error: "authorization expired"})
+	err = g.RestartMCPServer(ctx, "expired")
+	requireNotRegistered(t, err, "expired", NotRegisteredNeedsAuthorization)
+	if !strings.Contains(err.Error(), "authorization expired") {
+		t.Errorf("specific auth reason missing from %q", err.Error())
+	}
+	if !strings.Contains(err.Error(), "gridctl auth login expired") {
+		t.Errorf("message = %q, want the login command", err.Error())
+	}
+}
+
+func TestGateway_RestartMCPServer_TerminalFailure(t *testing.T) {
+	g := NewGateway()
+	ctx := context.Background()
+	regErr := g.RegisterMCPServer(ctx, MCPServerConfig{
+		Name:      "bad",
+		Transport: Transport("bogus"),
+		External:  true,
+	})
+	if regErr == nil {
+		t.Fatal("expected invalid transport to fail registration")
+	}
+	if _, _, ok := g.pendingSnapshot("bad"); ok {
+		t.Fatal("terminal registration must not leave a pending entry")
+	}
+	g.RecordRegistrationFailure("bad", regErr)
+
+	err := g.RestartMCPServer(ctx, "bad")
+	detail := requireNotRegistered(t, err, "bad", NotRegisteredRegistrationFailed)
+	if !strings.Contains(err.Error(), regErr.Error()) {
+		t.Errorf("message = %q, want recorded failure %q", err.Error(), regErr.Error())
+	}
+	if !strings.Contains(err.Error(), "not being retried") || !strings.Contains(err.Error(), "re-apply the stack") {
+		t.Errorf("message = %q, want the failed state and the reload remedy", err.Error())
+	}
+	if detail != regErr.Error() {
+		t.Errorf("Detail = %q, want %q", detail, regErr.Error())
+	}
+	st := statusFor(g, "bad")
+	if st == nil || !st.RegistrationFailed {
+		t.Fatalf("Restart changed the failure row: %+v", st)
+	}
+}
+
+func TestGateway_RestartMCPServer_AuthorizedNotRegistered(t *testing.T) {
+	g := NewGateway()
+	g.SetServerAuthState("notion", ServerAuthState{Status: AuthStatusAuthorized})
+
+	err := g.RestartMCPServer(context.Background(), "notion")
+	requireNotRegistered(t, err, "notion", NotRegisteredAuthorized)
+	text := err.Error()
+	if !strings.Contains(text, "gridctl destroy") || !strings.Contains(text, "gridctl apply") {
+		t.Errorf("message = %q, want destroy and apply", text)
+	}
+	if !strings.Contains(text, "Restart cannot register") || !strings.Contains(text, "not registered") {
+		t.Errorf("message = %q, want the authorized unregistered state", text)
+	}
+	st, ok := g.ServerAuthState("notion")
+	if !ok || st.Status != AuthStatusAuthorized {
+		t.Fatalf("Restart changed auth state: %+v ok=%v", st, ok)
+	}
+
+	// Any auth status other than needs_auth, including an empty one, is the
+	// authorized-but-not-registered state. Restart still does not register it.
+	g.SetServerAuthState("blank", ServerAuthState{})
+	err = g.RestartMCPServer(context.Background(), "blank")
+	requireNotRegistered(t, err, "blank", NotRegisteredAuthorized)
+	if !strings.Contains(err.Error(), "Restart cannot register") {
+		t.Errorf("message = %q, want that Restart cannot register it", err.Error())
+	}
+}
+
+func TestGateway_RestartMCPServer_Registering(t *testing.T) {
+	g := NewGateway()
+	g.ExpectRegistration(ExpectedRegistration{Name: "starting", Transport: TransportHTTP, External: true})
+
+	err := g.RestartMCPServer(context.Background(), "starting")
+	requireNotRegistered(t, err, "starting", NotRegisteredRegistering)
+	if !strings.Contains(err.Error(), "has not finished") || !strings.Contains(err.Error(), "try again") {
+		t.Errorf("message = %q, want the in-flight first attempt", err.Error())
+	}
+	if !strings.Contains(strings.Join(g.AwaitingRegistration(), ","), "starting") {
+		t.Fatal("Restart cleared the awaiting declaration")
+	}
+
+	// Auth state wins over a still-open declaration, matching Status().
+	g.SetServerAuthState("starting", ServerAuthState{Status: AuthStatusNeedsAuth, Error: "authorization expired"})
+	err = g.RestartMCPServer(context.Background(), "starting")
+	requireNotRegistered(t, err, "starting", NotRegisteredNeedsAuthorization)
+}
+
+func TestGateway_RestartMCPServer_FailurePrecedesAuthState(t *testing.T) {
+	g := NewGateway()
+	g.RecordRegistrationFailure("both", errors.New("bad config"))
+	g.SetServerAuthState("both", ServerAuthState{Status: AuthStatusNeedsAuth, Error: "authorization expired"})
+
+	err := g.RestartMCPServer(context.Background(), "both")
+	requireNotRegistered(t, err, "both", NotRegisteredRegistrationFailed)
+	if !strings.Contains(err.Error(), "bad config") {
+		t.Errorf("message = %q, want the recorded failure", err.Error())
+	}
+	st := statusFor(g, "both")
+	if st == nil || !st.RegistrationFailed {
+		t.Fatalf("Status row = %+v, want the recorded failure to win", st)
+	}
+}
+
+func TestGateway_RestartMCPServer_UnknownName(t *testing.T) {
+	g := NewGateway()
+	err := g.RestartMCPServer(context.Background(), "nope")
+	if err == nil {
+		t.Fatal("expected error")
+	}
+	if !errors.Is(err, ErrUnknownMCPServer) {
+		t.Fatalf("errors.Is(ErrUnknownMCPServer) = false, err = %v", err)
+	}
+	if err.Error() != "unknown MCP server: nope" {
+		t.Fatalf("error text = %q", err.Error())
+	}
+	var notReg *ServerNotRegisteredError
+	if errors.As(err, &notReg) {
+		t.Fatalf("unknown name must not be *ServerNotRegisteredError: %+v", notReg)
+	}
+}

@@ -2440,9 +2440,111 @@ func (g *Gateway) ClearRegistrationFailure(name string) {
 	g.regFailMu.Unlock()
 }
 
+// ErrUnknownMCPServer is returned by RestartMCPServer for a name the gateway
+// has no state for. Wrapped as fmt.Errorf("%w: %s", ErrUnknownMCPServer, name),
+// the text stays "unknown MCP server: <name>".
+var ErrUnknownMCPServer = errors.New("unknown MCP server")
+
+// NotRegisteredReason classifies a declared server Restart cannot act on.
+type NotRegisteredReason string
+
+const (
+	NotRegisteredNeedsAuthorization NotRegisteredReason = "needs_authorization"
+	NotRegisteredRegistrationFailed NotRegisteredReason = "registration_failed"
+	NotRegisteredAuthorized         NotRegisteredReason = "authorized_not_registered"
+	NotRegisteredRegistering        NotRegisteredReason = "registering"
+)
+
+// defaultNeedsAuthReason is the reason markNeedsAuthIfNew records when the
+// broker has no more specific one. Repeating it next to "waiting on
+// authorization" stutters, so that message omits it.
+const defaultNeedsAuthReason = "authorization required"
+
+// ServerNotRegisteredError is a declared server that is not registered and
+// not being retried. Restart leaves it unchanged. Error is one sentence
+// naming the state and the next step, and never says the server is unknown
+// or that registration will follow.
+type ServerNotRegisteredError struct {
+	Server string
+	Reason NotRegisteredReason
+	Detail string
+}
+
+func (e *ServerNotRegisteredError) Error() string {
+	if e == nil {
+		return "MCP server is not registered"
+	}
+	name := e.Server
+	switch e.Reason {
+	case NotRegisteredNeedsAuthorization:
+		remedy := fmt.Sprintf("run 'gridctl auth login %s' or open the Authorization section in the gridctl UI", name)
+		if reason := e.Detail; reason != "" && reason != defaultNeedsAuthReason {
+			return fmt.Sprintf("%s is waiting on authorization (%s), and Restart cannot authorize it: %s.", name, reason, remedy)
+		}
+		return fmt.Sprintf("%s is waiting on authorization, and Restart cannot authorize it: %s.", name, remedy)
+	case NotRegisteredRegistrationFailed:
+		if e.Detail != "" {
+			return fmt.Sprintf("%s failed to register and is not being retried (%s): fix the cause in the stack file and reload, or re-apply the stack.", name, e.Detail)
+		}
+		return fmt.Sprintf("%s failed to register and is not being retried: fix the cause in the stack file and reload, or re-apply the stack.", name)
+	case NotRegisteredAuthorized:
+		return fmt.Sprintf("%s is authorized and not registered with the gateway, Restart cannot register it, and if it stays unregistered the recovery is 'gridctl destroy' followed by 'gridctl apply'.", name)
+	case NotRegisteredRegistering:
+		return fmt.Sprintf("The first registration attempt for %s has not finished, so try again when it has.", name)
+	default:
+		return fmt.Sprintf("%s is declared but not registered, and Restart cannot register it.", name)
+	}
+}
+
+// notRegisteredError classifies a name that is declared but not registered,
+// in the same order Status builds those rows: recorded failure, then auth
+// state, then a first attempt still in flight. Each map is read under its
+// own lock, released before the next. A miss returns nil.
+func (g *Gateway) notRegisteredError(name string) *ServerNotRegisteredError {
+	g.regFailMu.RLock()
+	msg, failed := g.registrationFailures[name]
+	g.regFailMu.RUnlock()
+	if failed {
+		return &ServerNotRegisteredError{
+			Server: name,
+			Reason: NotRegisteredRegistrationFailed,
+			Detail: msg,
+		}
+	}
+
+	if st, ok := g.ServerAuthState(name); ok {
+		if st.Status == AuthStatusNeedsAuth {
+			return &ServerNotRegisteredError{
+				Server: name,
+				Reason: NotRegisteredNeedsAuthorization,
+				Detail: st.Error,
+			}
+		}
+		return &ServerNotRegisteredError{
+			Server: name,
+			Reason: NotRegisteredAuthorized,
+			Detail: st.Error,
+		}
+	}
+
+	g.pendingMu.Lock()
+	_, waiting := g.awaiting[name]
+	g.pendingMu.Unlock()
+	if waiting {
+		return &ServerNotRegisteredError{
+			Server: name,
+			Reason: NotRegisteredRegistering,
+		}
+	}
+	return nil
+}
+
 // RestartMCPServer restarts an individual MCP server by name.
 // It tears down the existing connection, optionally restarts the container
 // (for stdio transport), and re-registers the server using its stored config.
+// A name the gateway has no state for returns ErrUnknownMCPServer. A declared
+// server that is not registered and not being retried returns
+// *ServerNotRegisteredError and is left unchanged.
 func (g *Gateway) RestartMCPServer(ctx context.Context, name string) error {
 	g.mu.RLock()
 	cfg, ok := g.serverMeta[name]
@@ -2450,7 +2552,9 @@ func (g *Gateway) RestartMCPServer(ctx context.Context, name string) error {
 	if !ok {
 		// A server whose registration failed retryably has no serverMeta but
 		// does have a pending entry; a manual restart is an explicit "try
-		// now" and must not 404. Genuinely unknown names still error.
+		// now" and must not 404. A declared server that is not registered
+		// and is not being retried returns a typed error naming that state.
+		// A name in none of these maps is unknown.
 		if policy, cfgs, isPending := g.pendingSnapshot(name); isPending {
 			g.logger.Info("restarting pending MCP server", "name", name)
 			if err := g.RegisterMCPReplicaSet(ctx, name, policy, cfgs); err != nil {
@@ -2461,7 +2565,10 @@ func (g *Gateway) RestartMCPServer(ctx context.Context, name string) error {
 			g.logger.Info("MCP server restarted", "name", name)
 			return nil
 		}
-		return fmt.Errorf("unknown MCP server: %s", name)
+		if notReg := g.notRegisteredError(name); notReg != nil {
+			return notReg
+		}
+		return fmt.Errorf("%w: %s", ErrUnknownMCPServer, name)
 	}
 
 	g.logger.Info("restarting MCP server", "name", name, "transport", cfg.Transport)

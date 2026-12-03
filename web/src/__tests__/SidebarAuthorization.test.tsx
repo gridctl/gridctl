@@ -117,6 +117,37 @@ describe('Stack inspector Authorization section', () => {
   });
 });
 
+describe('Stack inspector Restart control', () => {
+  it('offers no Restart for a server that needs authorization', () => {
+    useStackStore.setState({ selectedNodeId: 'mcp-b' });
+    renderInspector();
+    expect(screen.queryByRole('button', { name: 'Restart' })).not.toBeInTheDocument();
+    expect(screen.getByRole('button', { name: /View Logs/ })).toBeInTheDocument();
+    expect(screen.getByRole('button', { name: /Variables/ })).toBeInTheDocument();
+    expect(authorizationToggle()).toBeInTheDocument();
+    expect(screen.getByLabelText('Authorization for b')).toBeVisible();
+  });
+
+  it('offers Restart for an authorized server', () => {
+    useStackStore.setState({ selectedNodeId: 'mcp-a' });
+    renderInspector();
+    expect(screen.getByRole('button', { name: 'Restart' })).toBeInTheDocument();
+  });
+
+  it('shows Restart once the live status becomes authorized', () => {
+    useStackStore.setState({ selectedNodeId: 'mcp-b' });
+    renderInspector();
+    expect(screen.queryByRole('button', { name: 'Restart' })).not.toBeInTheDocument();
+
+    act(() =>
+      useStackStore.setState({
+        mcpServers: [serverStatus('a', 'authorized'), serverStatus('b', 'authorized')],
+      }),
+    );
+    expect(screen.getByRole('button', { name: 'Restart' })).toBeInTheDocument();
+  });
+});
+
 describe('Stack inspector missing selection', () => {
   it('shows a closable empty state naming the missing node', () => {
     useStackStore.setState({
