@@ -229,6 +229,7 @@ func (r *RPCClient) adoptDiscoverResult(result DiscoverResult) (bool, error) {
 	r.SetProtocolVersion(chosen)
 	r.SetEra(EraStateless)
 	r.SetDownstreamCapabilities(result.Capabilities)
+	r.SetDownstreamInstructions(result.Instructions != "")
 	r.SetInitialized(serverInfoFromMeta(result.Meta))
 	r.logger.Info("protocol generation negotiated", "server", r.name, "generation", EraStateless)
 	return true, nil

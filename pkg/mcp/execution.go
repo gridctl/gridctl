@@ -387,6 +387,13 @@ func (c *executionClient) DownstreamCapabilities() Capabilities {
 	return Capabilities{}
 }
 
+func (c *executionClient) DownstreamInstructions() bool {
+	if source, ok := c.AgentClient.(interface{ DownstreamInstructions() bool }); ok {
+		return source.DownstreamInstructions()
+	}
+	return false
+}
+
 func (c *executionClient) ListCacheMeta() (*int64, string) {
 	if source, ok := c.AgentClient.(listCacheMetaSource); ok {
 		return source.ListCacheMeta()
