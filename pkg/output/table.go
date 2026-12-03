@@ -210,11 +210,21 @@ func (p *Printer) Containers(containers []ContainerSummary) {
 // is shown only when at least one row has autoscale configured, so static-only
 // stacks see an unchanged table.
 func (p *Printer) MCPServers(rows []MCPServerRollup) {
+	p.MCPServersTitled("", rows)
+}
+
+// MCPServersTitled prints the rolled-up MCP-server table. An empty stack
+// keeps the untitled heading. A non-empty stack labels the section, used
+// when more than one running stack prints a table.
+func (p *Printer) MCPServersTitled(stack string, rows []MCPServerRollup) {
 	if len(rows) == 0 {
 		return
 	}
-
-	p.Section("MCP SERVERS")
+	title := "MCP SERVERS"
+	if stack != "" {
+		title = "MCP SERVERS (" + stack + ")"
+	}
+	p.Section(title)
 
 	t := table.NewWriter()
 	t.SetOutputMirror(p.out)
@@ -262,11 +272,20 @@ func (p *Printer) MCPServers(rows []MCPServerRollup) {
 // Replicas prints the per-replica detail table used by `gridctl status --replicas`.
 // The AUTOSCALE column only appears when at least one row populates it.
 func (p *Printer) Replicas(rows []ReplicaDetail) {
+	p.ReplicasTitled("", rows)
+}
+
+// ReplicasTitled prints the per-replica table. An empty stack keeps the
+// untitled heading.
+func (p *Printer) ReplicasTitled(stack string, rows []ReplicaDetail) {
 	if len(rows) == 0 {
 		return
 	}
-
-	p.Section("REPLICAS")
+	title := "REPLICAS"
+	if stack != "" {
+		title = "REPLICAS (" + stack + ")"
+	}
+	p.Section(title)
 
 	t := table.NewWriter()
 	t.SetOutputMirror(p.out)

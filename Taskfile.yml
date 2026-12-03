@@ -91,12 +91,30 @@ tasks:
   test:
     desc: Run unit tests with the race detector (matches CI)
     summary: |
-      Human-readable unit tests with -race. Designated CI also captures
-      go test JSON and checks tests/adversarial/index.yaml identities.
-      Discover cases with `task scenarios`. Focused reruns do not replace
-      whole-suite acceptance. Example: go test -race -count=1 -run '^TestName$' ./pkg/mcp
+      Human-readable unit tests with -race. Resolves TMPDIR to its physical
+      path, exports GRIDCTL_HOME to a fresh empty directory, and fails if
+      that directory is not empty after the suite. Designated CI also
+      captures go test JSON and checks tests/adversarial/index.yaml
+      identities. Discover cases with `task scenarios`. Focused reruns do
+      not replace whole-suite acceptance. Example: go test -race -count=1 -run '^TestName$' ./pkg/mcp
     cmds:
-      - TMPDIR="$(cd "${TMPDIR:-/tmp}" && pwd -P)" go test -race ./...
+      - |
+        tmp="$(cd "${TMPDIR:-/tmp}" && pwd -P)"
+        export TMPDIR="$tmp"
+        canary="$(mktemp -d "$tmp/gridctl-home-canary.XXXXXX")"
+        export GRIDCTL_HOME="$canary"
+        set +e
+        go test -race ./...
+        status=$?
+        set -e
+        if [ -n "$(find "$canary" -mindepth 1 -print -quit)" ]; then
+          echo "unit tests wrote into inherited GRIDCTL_HOME ($canary):" >&2
+          find "$canary" -mindepth 1 >&2
+          rm -rf "$canary"
+          exit 1
+        fi
+        rm -rf "$canary"
+        exit "$status"
 
   test:verify:
     desc: Run unit tests with JSON capture and scenario verification

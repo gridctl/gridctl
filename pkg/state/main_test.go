@@ -20,6 +20,10 @@ func TestMain(m *testing.M) {
 		fmt.Fprintln(os.Stderr, "sandboxing HOME:", err)
 		os.Exit(1)
 	}
+	if err := os.Unsetenv(HomeEnv); err != nil {
+		fmt.Fprintln(os.Stderr, "clearing GRIDCTL_HOME:", err)
+		os.Exit(1)
+	}
 	code := m.Run()
 	os.RemoveAll(home) //nolint:errcheck // best-effort cleanup on exit
 	os.Exit(code)

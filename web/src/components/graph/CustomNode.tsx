@@ -118,8 +118,8 @@ const CustomNode = memo(({ data, selected }: CustomNodeProps) => {
         'border transition-[border-color,box-shadow,background-color] duration-200 ease-out',
         'shadow-bevel',
         isServer
-          ? 'bg-gradient-to-br from-surface/95 to-tertiary/[0.03] border-border'
-          : 'bg-gradient-to-br from-surface/95 to-secondary/[0.02] border-border',
+          ? 'bg-surface bg-gradient-to-br from-surface/95 to-tertiary/[0.03] border-border'
+          : 'bg-surface bg-gradient-to-br from-surface/95 to-secondary/[0.02] border-border',
         selected && isServer && 'border-tertiary shadow-[0_0_15px_--alpha(var(--color-tertiary)/30%)] ring-2 ring-tertiary/30',
         selected && !isServer && 'border-secondary shadow-glow-secondary ring-2 ring-secondary/30',
         isDisabled && 'opacity-60',

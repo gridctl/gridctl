@@ -274,8 +274,11 @@ type Gateway struct {
 
 	toolCountWarned bool // whether the tool count hint has been logged
 
-	schemaVerifier SchemaVerifier // optional TOFU schema verifier (pins.GatewayAdapter)
-	pinAction      string         // "warn" | "block" on drift (default "warn")
+	// schemaVerifier is written by SetSchemaVerifier and read without g.mu on
+	// the verification paths. Those reads are safe only while the field stays
+	// write-once after startup. A later action change uses SetPinAction.
+	schemaVerifier SchemaVerifier
+	pinAction      string // "warn" | "block" on drift (default "warn"); guarded by mu
 	blockedMu      sync.RWMutex
 	blockedServers map[string]bool // servers blocked due to unacknowledged schema drift
 
@@ -600,6 +603,27 @@ func (g *Gateway) CatalogToolNames() []string {
 	return names
 }
 
+// DefaultOutputFormat returns the gateway-level default output format.
+// Empty means the json default.
+func (g *Gateway) DefaultOutputFormat() string {
+	if g == nil {
+		return ""
+	}
+	g.mu.RLock()
+	defer g.mu.RUnlock()
+	return g.defaultOutputFormat
+}
+
+// MaxToolResultBytes returns the configured result cap. Zero means the default.
+func (g *Gateway) MaxToolResultBytes() int {
+	if g == nil {
+		return 0
+	}
+	g.mu.RLock()
+	defer g.mu.RUnlock()
+	return g.maxToolResultBytes
+}
+
 // SetDefaultOutputFormat sets the gateway-level default output format.
 func (g *Gateway) SetDefaultOutputFormat(format string) {
 	g.mu.Lock()
@@ -633,6 +657,10 @@ func (g *Gateway) SetFormatSavingsRecorder(recorder FormatSavingsRecorder) {
 // action must be "warn" (default) or "block". Leaving block mode, or
 // installing a nil verifier, releases every schema-pin hold. Notification
 // runs after g.mu is released.
+//
+// Verification paths read schemaVerifier without g.mu. Call this before
+// those paths run. A later action change uses SetPinAction, which does not
+// replace the verifier.
 func (g *Gateway) SetSchemaVerifier(sv SchemaVerifier, action string) {
 	g.mu.Lock()
 	g.schemaVerifier = sv
@@ -646,6 +674,33 @@ func (g *Gateway) SetSchemaVerifier(sv SchemaVerifier, action string) {
 	if clear {
 		g.clearAllPinHolds()
 	}
+}
+
+// SetPinAction changes the drift action without replacing the verifier.
+// "block" holds drifted servers. Any other value is warn and releases every
+// schema-pin hold. Notification runs after g.mu is released.
+func (g *Gateway) SetPinAction(action string) {
+	g.mu.Lock()
+	if action == "block" {
+		g.pinAction = "block"
+	} else {
+		g.pinAction = "warn"
+	}
+	clear := g.pinAction != "block"
+	g.mu.Unlock()
+	if clear {
+		g.clearAllPinHolds()
+	}
+}
+
+// PinAction returns the drift action, "warn" or "block". An unset action is warn.
+func (g *Gateway) PinAction() string {
+	g.mu.RLock()
+	defer g.mu.RUnlock()
+	if g.pinAction == "block" {
+		return "block"
+	}
+	return "warn"
 }
 
 // SchemaVerifier returns the wired TOFU schema verifier, or nil when schema
@@ -833,7 +888,11 @@ func (g *Gateway) handlePinDrift(serverName string, drifts []SchemaDrift, verifi
 				"finding", f.Message)
 		}
 	}
-	if g.pinAction == "block" {
+	// Copy under the lock. setServerPinHeld must not run while g.mu is held.
+	g.mu.RLock()
+	block := g.pinAction == "block"
+	g.mu.RUnlock()
+	if block {
 		g.setServerPinHeld(serverName, true)
 		g.logger.Warn("server blocked pending schema approval",
 			"server", serverName,
@@ -2396,6 +2455,18 @@ func (g *Gateway) RecordRegistrationFailure(name string, err error) {
 	g.regFailMu.Lock()
 	g.registrationFailures[name] = msg
 	g.regFailMu.Unlock()
+}
+
+// ExecutionFailure returns the desired execution report retained after a
+// failed replacement, including a replacement that landed in needs-auth.
+// Nil means no report was recorded.
+func (g *Gateway) ExecutionFailure(name string) *execution.Report {
+	if g == nil {
+		return nil
+	}
+	g.regFailMu.RLock()
+	defer g.regFailMu.RUnlock()
+	return g.executionFailures[name]
 }
 
 // RecordExecutionFailure retains accepted desired intent after failed replacement.
@@ -4119,17 +4190,21 @@ func (g *Gateway) Status() []MCPServerStatus {
 		}
 		seen[name] = true
 		failed := false
-		// Only A2A is copied onto a failed row. The other kind fields
-		// stay unset, matching the previous A2A-only lookup.
-		statuses = append(statuses, MCPServerStatus{
+		// Kind fields come from the retained registration record the same
+		// way a needs-auth row does. A failure before that record is
+		// written has no kind and stays unlabeled.
+		row := MCPServerStatus{
 			Name:               name,
-			A2A:                kindRecords[name].A2A,
 			Execution:          g.executionFailures[name],
 			Tools:              []string{},
 			Healthy:            &failed,
 			HealthError:        msg + retryHints[name],
 			RegistrationFailed: true,
-		})
+		}
+		decl, hasDecl := awaiting[name]
+		rec, hasRec := kindRecords[name]
+		applyAuthRowKind(&row, decl, hasDecl, rec, hasRec)
+		statuses = append(statuses, row)
 	}
 	g.regFailMu.RUnlock()
 

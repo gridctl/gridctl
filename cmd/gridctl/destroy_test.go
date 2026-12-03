@@ -134,6 +134,251 @@ func TestRunDestroy_UnknownRuntimeLeavesState(t *testing.T) {
 	}
 }
 
+func TestDestroyKeepsState(t *testing.T) {
+	pingErr := errors.New("ping failed")
+	tests := []struct {
+		name             string
+		hadState         bool
+		specNeedsRuntime bool
+		workloads        int
+		statusErr        error
+		autoDetected     bool
+		want             bool
+	}{
+		{name: "auto detected empty", hadState: true, specNeedsRuntime: true, autoDetected: true, want: true},
+		{name: "explicit runtime deletes", hadState: true, specNeedsRuntime: true, want: false},
+		{name: "workloads found", hadState: true, specNeedsRuntime: true, workloads: 1, autoDetected: true, want: false},
+		{name: "no state", specNeedsRuntime: true, autoDetected: true, want: false},
+		{name: "spec does not need runtime", hadState: true, autoDetected: true, want: false},
+		{name: "status error", hadState: true, specNeedsRuntime: true, statusErr: pingErr, autoDetected: true, want: false},
+	}
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			got := destroyKeepsState(tt.hadState, tt.specNeedsRuntime, tt.workloads, tt.statusErr, tt.autoDetected)
+			if got != tt.want {
+				t.Fatalf("destroyKeepsState() = %v, want %v", got, tt.want)
+			}
+		})
+	}
+}
+
+func TestDestroyRuntimeAutoDetected(t *testing.T) {
+	if !destroyRuntimeAutoDetected("", "") {
+		t.Fatal("empty flag and env should be auto-detected")
+	}
+	if destroyRuntimeAutoDetected("podman", "") || destroyRuntimeAutoDetected("", "docker") {
+		t.Fatal("an explicit runtime is not auto-detected")
+	}
+}
+
+type destroyFakeRuntime struct {
+	workloads []runtime.WorkloadStatus
+	stops     int
+	downs     int
+}
+
+func (f *destroyFakeRuntime) Start(context.Context, runtime.WorkloadConfig) (*runtime.WorkloadStatus, error) {
+	return nil, nil
+}
+func (f *destroyFakeRuntime) Stop(context.Context, runtime.WorkloadID) error {
+	f.stops++
+	return nil
+}
+func (f *destroyFakeRuntime) Remove(context.Context, runtime.WorkloadID) error { return nil }
+func (f *destroyFakeRuntime) Status(context.Context, runtime.WorkloadID) (*runtime.WorkloadStatus, error) {
+	return nil, nil
+}
+func (f *destroyFakeRuntime) Exists(context.Context, string) (bool, runtime.WorkloadID, error) {
+	return false, "", nil
+}
+func (f *destroyFakeRuntime) List(context.Context, runtime.WorkloadFilter) ([]runtime.WorkloadStatus, error) {
+	f.downs++
+	return f.workloads, nil
+}
+func (f *destroyFakeRuntime) GetHostPort(context.Context, runtime.WorkloadID, int) (int, error) {
+	return 0, nil
+}
+func (f *destroyFakeRuntime) EnsureNetwork(context.Context, string, runtime.NetworkOptions) error {
+	return nil
+}
+func (f *destroyFakeRuntime) ListNetworks(context.Context, string) ([]string, error) { return nil, nil }
+func (f *destroyFakeRuntime) RemoveNetwork(context.Context, string) error            { return nil }
+func (f *destroyFakeRuntime) EnsureImage(context.Context, string) error              { return nil }
+func (f *destroyFakeRuntime) Ping(context.Context) error                             { return nil }
+func (f *destroyFakeRuntime) Close() error                                           { return nil }
+
+func writeDestroyContainerStack(t *testing.T, name string) string {
+	t.Helper()
+	path := filepath.Join(t.TempDir(), "stack.yaml")
+	body := "version: \"1\"\nname: " + name + "\nmcp-servers:\n  - name: box\n    image: alpine:3\n    port: 3000\n"
+	if err := os.WriteFile(path, []byte(body), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	return path
+}
+
+func saveDestroyState(t *testing.T, name, stackFile string) {
+	t.Helper()
+	st := &state.DaemonState{
+		StackName: name,
+		StackFile: stackFile,
+		PID:       0,
+		Port:      9,
+		StartedAt: time.Now(),
+	}
+	if err := state.Save(st); err != nil {
+		t.Fatal(err)
+	}
+}
+
+func stubDestroyStops(t *testing.T) {
+	t.Helper()
+	origStop := stopSupervisedService
+	origKill := killDaemonForDestroy
+	stopSupervisedService = func(context.Context, string) (supervisedStop, error) {
+		return supervisedStop{}, nil
+	}
+	killDaemonForDestroy = func(*state.DaemonState) error {
+		t.Error("killDaemonForDestroy called for a dead recorded PID")
+		return nil
+	}
+	t.Cleanup(func() {
+		stopSupervisedService = origStop
+		killDaemonForDestroy = origKill
+	})
+}
+
+func swapDestroyRuntime(t *testing.T, fake *destroyFakeRuntime) {
+	t.Helper()
+	origFn := newCLIRuntimeFn
+	newCLIRuntimeFn = func() (*runtime.Orchestrator, error) {
+		orch := runtime.NewOrchestrator(fake, nil)
+		orch.SetRuntimeInfo(&runtime.RuntimeInfo{
+			Type:       runtime.RuntimeDocker,
+			SocketPath: "/var/run/docker.sock",
+		})
+		return orch, nil
+	}
+	t.Cleanup(func() { newCLIRuntimeFn = origFn })
+}
+
+func TestRunDestroy_AutoDetectKeepsStateWhenNoContainers(t *testing.T) {
+	t.Setenv(state.HomeEnv, t.TempDir())
+	t.Setenv("GRIDCTL_RUNTIME", "")
+	origFlag := runtimeFlag
+	runtimeFlag = ""
+	t.Cleanup(func() { runtimeFlag = origFlag })
+	stubDestroyStops(t)
+
+	const name = "kept"
+	path := writeDestroyContainerStack(t, name)
+	saveDestroyState(t, name, path)
+	fake := &destroyFakeRuntime{}
+	swapDestroyRuntime(t, fake)
+
+	var runErr error
+	stdout, _ := captureStdStreams(t, func() {
+		runErr = runDestroy(path)
+	})
+	if runErr != nil {
+		t.Fatalf("runDestroy err = %v, want nil", runErr)
+	}
+	if _, err := state.Load(name); err != nil {
+		t.Fatalf("state file was removed or unreadable: %v", err)
+	}
+	for _, want := range []string{
+		"the state file was kept",
+		"--runtime <docker|podman>",
+		"before applying \"kept\" again",
+		"apply clears the kept state file",
+		"docker (/var/run/docker.sock)",
+	} {
+		if !strings.Contains(stdout, want) {
+			t.Errorf("warning missing %q\nstdout=%s", want, stdout)
+		}
+	}
+
+	// Recovery is another destroy with an explicit runtime, not apply.
+	runtimeFlag = "podman"
+	fake.workloads = nil
+	stdout, _ = captureStdStreams(t, func() {
+		runErr = runDestroy(path)
+	})
+	if runErr != nil {
+		t.Fatalf("explicit rerun err = %v, want nil", runErr)
+	}
+	if _, err := state.Load(name); err == nil {
+		t.Fatal("explicit-runtime destroy left the kept state file")
+	}
+	if strings.Contains(stdout, "the state file was kept") {
+		t.Fatalf("explicit rerun claimed the state file was kept:\n%s", stdout)
+	}
+}
+
+func TestRunDestroy_ExplicitRuntimeDeletesStateWhenNoContainers(t *testing.T) {
+	t.Setenv(state.HomeEnv, t.TempDir())
+	t.Setenv("GRIDCTL_RUNTIME", "")
+	origFlag := runtimeFlag
+	runtimeFlag = "podman"
+	t.Cleanup(func() { runtimeFlag = origFlag })
+	stubDestroyStops(t)
+
+	const name = "explicit"
+	path := writeDestroyContainerStack(t, name)
+	saveDestroyState(t, name, path)
+	swapDestroyRuntime(t, &destroyFakeRuntime{})
+
+	var runErr error
+	stdout, _ := captureStdStreams(t, func() {
+		runErr = runDestroy(path)
+	})
+	if runErr != nil {
+		t.Fatalf("runDestroy err = %v, want nil", runErr)
+	}
+	if _, err := state.Load(name); err == nil {
+		t.Fatal("explicit runtime left the state file")
+	}
+	if strings.Contains(stdout, "the state file was kept") {
+		t.Fatalf("explicit runtime claimed the state file was kept:\n%s", stdout)
+	}
+	if !strings.Contains(stdout, "no containers found") || !strings.Contains(stdout, "--runtime <docker|podman>") {
+		t.Fatalf("stdout = %s, want the existing no-containers warning", stdout)
+	}
+}
+
+func TestRunDestroy_ContainersFoundDeletesState(t *testing.T) {
+	t.Setenv(state.HomeEnv, t.TempDir())
+	t.Setenv("GRIDCTL_RUNTIME", "")
+	origFlag := runtimeFlag
+	runtimeFlag = ""
+	t.Cleanup(func() { runtimeFlag = origFlag })
+	stubDestroyStops(t)
+
+	const name = "found"
+	path := writeDestroyContainerStack(t, name)
+	saveDestroyState(t, name, path)
+	fake := &destroyFakeRuntime{workloads: []runtime.WorkloadStatus{{
+		ID:    "abc",
+		Name:  "box",
+		State: runtime.WorkloadStateRunning,
+	}}}
+	swapDestroyRuntime(t, fake)
+
+	var runErr error
+	if err := runDestroy(path); err != nil {
+		runErr = err
+	}
+	if runErr != nil {
+		t.Fatalf("runDestroy err = %v, want nil", runErr)
+	}
+	if _, err := state.Load(name); err == nil {
+		t.Fatal("state file survived a destroy that found containers")
+	}
+	if fake.stops != 1 {
+		t.Fatalf("Down stops = %d, want 1", fake.stops)
+	}
+}
+
 func TestDestroyWarnsNoWorkloads(t *testing.T) {
 	pingErr := errors.New("ping failed")
 	tests := []struct {

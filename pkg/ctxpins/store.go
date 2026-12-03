@@ -68,10 +68,20 @@ func NewWithPath(dir string) *Store {
 	}
 }
 
+// ScanConfig returns the advisory scanner toggle and a copy of the ignore list.
+func (s *Store) ScanConfig() (bool, []string) {
+	if s == nil {
+		return true, nil
+	}
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	return s.scanEnabled, append([]string(nil), s.scanIgnore...)
+}
+
 // SetScanConfig configures the advisory poisoning scanner. enabled toggles
 // it; ignore suppresses findings by code. Scanning never affects the hash
 // or status. Nil Scan on a deployed stack means on; callers pass that
-// resolved bool.
+// resolved bool. Safe to call while the store is in use.
 func (s *Store) SetScanConfig(enabled bool, ignore []string) {
 	s.mu.Lock()
 	defer s.mu.Unlock()

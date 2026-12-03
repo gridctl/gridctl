@@ -152,6 +152,24 @@ func runDestroy(target string) error {
 
 	printer.Info("Stopping stack", "name", name)
 
+	// The spec is known before the lock. A missing spec cannot prove the
+	// stack needed a runtime, so that case keeps today's delete behavior.
+	needsRuntime := stack == nil || stack.NeedsContainerRuntime()
+	specNeedsRuntime := stack != nil && stack.NeedsContainerRuntime()
+
+	// Query before the state lock. The keep decision uses this answer, and
+	// a miss must not skip the daemon stop below.
+	var (
+		statuses  []runtime.WorkloadStatus
+		statusErr error
+		queried   bool
+	)
+	if rt != nil {
+		statuses, statusErr = rt.Status(context.Background(), name)
+		queried = true
+	}
+	autoDetected := destroyRuntimeAutoDetected(runtimeFlag, os.Getenv("GRIDCTL_RUNTIME"))
+
 	// A PID the supervisor owns is stopped through the supervisor.
 	// KillDaemon escalates to SIGKILL after five seconds, and
 	// Restart=on-failure would start that unit again. A lock entry
@@ -169,6 +187,7 @@ func runDestroy(target string) error {
 	// hadState is recorded before Delete so a second destroy, or a stack
 	// that was never started, does not warn about missing containers.
 	var hadState bool
+	var keptState bool
 	err = state.WithLock(name, 5*time.Second, func() error {
 		st, loadErr := state.Load(name)
 		if loadErr != nil || st == nil {
@@ -185,6 +204,11 @@ func runDestroy(target string) error {
 			}
 		}
 
+		if queried && destroyKeepsState(hadState, specNeedsRuntime, len(statuses), statusErr, autoDetected) {
+			keptState = true
+			return nil
+		}
+
 		// Clean up state file
 		if delErr := state.Delete(name); delErr != nil {
 			printer.Warn("could not delete state file", "error", delErr)
@@ -195,24 +219,21 @@ func runDestroy(target string) error {
 		printer.Warn("could not acquire lock", "error", err)
 	}
 
-	// Without a loaded spec (destroy by name with a moved stack file) we
-	// cannot tell whether the stack needed a container runtime; warn anyway.
-	needsRuntime := stack == nil || stack.NeedsContainerRuntime()
-	specNeedsRuntime := stack != nil && stack.NeedsContainerRuntime()
-
 	// Stop containers (best-effort when the runtime is unavailable).
 	if rt == nil {
 		if needsRuntime {
 			printer.Warn("could not initialize runtime — container cleanup skipped", "error", runtimeErrSummary(rtErr))
 		}
 	} else {
-		ctx := context.Background()
-		statuses, statusErr := rt.Status(ctx, name)
 		if destroyWarnsNoWorkloads(hadState, specNeedsRuntime, len(statuses), statusErr) {
 			info := rt.RuntimeInfo()
-			printer.Warn(destroyNoContainersWarning(name, info))
+			if keptState {
+				printer.Warn(destroyKeptStateWarning(name, info))
+			} else {
+				printer.Warn(destroyNoContainersWarning(name, info))
+			}
 		}
-		if err := rt.Down(ctx, name); err != nil {
+		if err := rt.Down(context.Background(), name); err != nil {
 			if needsRuntime {
 				printer.Warn("container runtime unavailable — could not remove containers", "error", err)
 			}
@@ -236,6 +257,22 @@ func destroyWarnsNoWorkloads(hadState, specNeedsRuntime bool, workloads int, sta
 	return hadState && specNeedsRuntime && statusErr == nil && workloads == 0
 }
 
+// destroyRuntimeAutoDetected reports whether the engine was chosen by
+// detection rather than --runtime or GRIDCTL_RUNTIME. An empty value is
+// the same as unset.
+func destroyRuntimeAutoDetected(flag, env string) bool {
+	return flag == "" && env == ""
+}
+
+// destroyKeepsState reports whether destroy should leave the state file
+// in place after stopping the daemon. It is the no-workload warning case
+// on an auto-detected engine: the containers may be on the other engine,
+// and the state file is the only pointer to them. An explicit runtime
+// still deletes the file.
+func destroyKeepsState(hadState, specNeedsRuntime bool, workloads int, statusErr error, autoDetected bool) bool {
+	return destroyWarnsNoWorkloads(hadState, specNeedsRuntime, workloads, statusErr) && autoDetected
+}
+
 // destroyNoContainersWarning names the runtime and socket that answered
 // with no containers. The wording stays conditional: the command cannot
 // tell a leak from a stack that had none. A nil info is the runtime.New
@@ -246,6 +283,17 @@ func destroyNoContainersWarning(name string, info *runtime.RuntimeInfo) string {
 		where = fmt.Sprintf("%s (%s)", info.DisplayName(), info.SocketPath)
 	}
 	return fmt.Sprintf("no containers found for stack %q on %s; if the stack was applied with a different runtime, rerun with --runtime <docker|podman>", name, where)
+}
+
+// destroyKeptStateWarning is the auto-detected form of the no-containers
+// warning. The kept file is the only pointer to containers on the other
+// engine, and the next apply of this name deletes it.
+func destroyKeptStateWarning(name string, info *runtime.RuntimeInfo) string {
+	where := "the default Docker endpoint"
+	if info != nil {
+		where = fmt.Sprintf("%s (%s)", info.DisplayName(), info.SocketPath)
+	}
+	return fmt.Sprintf("no containers found for stack %q on %s; the state file was kept. If the stack was applied with a different runtime, rerun with --runtime <docker|podman> to remove its containers. Do this before applying %q again: apply clears the kept state file.", name, where, name)
 }
 
 // unlinkDeclaredClients removes the destroyed stack's declared link:

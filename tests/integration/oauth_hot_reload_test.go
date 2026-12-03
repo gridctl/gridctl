@@ -67,11 +67,14 @@ func TestOAuth_HotReloadRegistersAfterLogin(t *testing.T) {
 
 	writeOAuthReloadStack(t, stackPath, plainPort, oauthPort)
 	reloadOut, reloadErr := runGridctl(ctx, t, bin, home, "reload", stackPath, "--format", "json")
-	if reloadErr == nil {
-		t.Fatalf("reload succeeded; want the authorization failure\n%s", reloadOut)
+	if reloadErr != nil {
+		t.Fatalf("reload: %v\n%s", reloadErr, reloadOut)
 	}
-	if !strings.Contains(reloadOut, "added requires authorization") {
+	if !strings.Contains(reloadOut, `"needs_auth":["mcp-server:added"]`) || !strings.Contains(reloadOut, `"added":["mcp-server:added"]`) {
 		t.Fatalf("reload output = %s", reloadOut)
+	}
+	if !strings.Contains(reloadOut, `"success":true`) {
+		t.Fatalf("reload was not a success:\n%s", reloadOut)
 	}
 
 	loginReq, err := http.NewRequestWithContext(ctx, http.MethodPost, base+"/api/servers/added/auth/login", strings.NewReader("{}"))

@@ -113,6 +113,8 @@ Example: `feature/add-ssh-transport` or `fix/container-timeout`
 - Table-driven tests are preferred for multiple test cases
 - Maintain existing coverage levels
 
+On macOS, run unit tests through `task test`, which resolves `TMPDIR` to its physical path; raw `go test` with the default `TMPDIR` under the `/var` symlink fails path-safety tests.
+
 Run the local gate before submitting:
 
 ```bash

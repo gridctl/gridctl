@@ -16,6 +16,7 @@ import {
 import { RotateCcw, Spline, Minus, Plus, Maximize, Rows3, LayoutGrid } from 'lucide-react';
 
 import { nodeTypes } from './nodeTypes';
+import { edgeTypes } from './edgeTypes';
 import { useStackStore } from '../../stores/useStackStore';
 import {
   useCanvasActionsStore,
@@ -635,6 +636,7 @@ export function Canvas({ filter }: CanvasProps = {}) {
         nodes={styledNodes}
         edges={styledEdges}
         nodeTypes={nodeTypes}
+        edgeTypes={edgeTypes}
         nodesConnectable={false}
         edgesFocusable={false}
         deleteKeyCode={null}

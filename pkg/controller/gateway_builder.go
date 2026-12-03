@@ -240,6 +240,71 @@ func resolveSchemaPinning(stack *config.Stack) (enabled bool, action string, sca
 	return enabled, action, scan, sp.ScanIgnore
 }
 
+// applyReloadedGatewaySettings applies live gateway settings after a
+// non-initial reload that changed one of them. Stackless initialize does
+// not call it. Restart-only fields are refused before this hook runs. The
+// installed schema verifier is kept; only its action changes. toBlock is a
+// transition into block: that case re-verifies each registered server so an
+// existing drift becomes a hold. A reload that leaves the action at block
+// does not re-verify.
+func applyReloadedGatewaySettings(gw *mcp.Gateway, toolPins *pins.PinStore, skillPins *skillpins.Store, apiServer *api.Server, cfg *config.Stack, toBlock bool) {
+	if gw == nil {
+		return
+	}
+	format := ""
+	maxBytes := 0
+	action := "warn"
+	scan := true
+	var ignore []string
+	if cfg != nil && cfg.Gateway != nil {
+		if cfg.Gateway.OutputFormat != "" && cfg.Gateway.OutputFormat != "json" {
+			format = cfg.Gateway.OutputFormat
+		}
+		maxBytes = cfg.Gateway.MaxToolResultBytes
+		if cfg.Gateway.Security != nil && cfg.Gateway.Security.SchemaPinning != nil {
+			sp := cfg.Gateway.Security.SchemaPinning
+			if sp.Action != "" {
+				action = sp.Action
+			}
+			if sp.Scan != nil {
+				scan = *sp.Scan
+			}
+			ignore = append([]string(nil), sp.ScanIgnore...)
+		}
+	}
+	gw.SetDefaultOutputFormat(format)
+	gw.SetMaxToolResultBytes(maxBytes)
+	if toolPins != nil {
+		toolPins.SetScanConfig(scan, ignore)
+	}
+	if skillPins != nil {
+		skillPins.SetScanConfig(scan, ignore)
+	}
+	if apiServer != nil {
+		apiServer.RefreshContextPinScan()
+	}
+	sv := gw.SchemaVerifier()
+	if sv == nil {
+		return
+	}
+	// Do not call SetSchemaVerifier here. It rewrites the verifier, which
+	// verification paths read without the gateway lock.
+	if toBlock || gw.PinAction() != action {
+		gw.SetPinAction(action)
+	}
+	if !toBlock {
+		return
+	}
+	for _, set := range gw.Router().ReplicaSets() {
+		if set == nil {
+			continue
+		}
+		if err := gw.ReverifyServerPins(context.Background(), set.Name()); err != nil {
+			slog.Error("schema pin re-verify failed", "server", set.Name(), "error", err)
+		}
+	}
+}
+
 // installSchemaPinning shares a single pin store between the API server (for
 // read-only inspection at /api/pins) and the gateway's TOFU verifier (for drift
 // detection and the warn/block policy), so the UI reflects exactly what the
@@ -1832,6 +1897,7 @@ func (b *GatewayBuilder) setupHotReload(ctx context.Context, inst *GatewayInstan
 	reloadHandler.SetSecurityPreflight(reload.NewSecurityPreflight(b.listenerStack(), b.config.Bind, b.config.AllowUnauthenticated))
 	reloadHandler.SetLogger(slog.New(handler))
 	reloadHandler.SetNoExpand(b.config.NoExpand)
+	reloadHandler.SetCodeModeFromFlag(b.config.CodeMode)
 	// stackPath is threaded through the callback by the reload handler rather
 	// than captured from b.stackPath: in stackless mode b.stackPath starts
 	// empty and is only populated once POST /api/stack/initialize runs, which
@@ -1894,6 +1960,12 @@ func (b *GatewayBuilder) setupHotReload(ctx context.Context, inst *GatewayInstan
 		if inst.RegistryServer != nil {
 			reconcileSkillProjections(ctx, inst, projectionHome, slog.New(handler))
 		}
+	})
+	// Live gateway settings are not part of the general applied-config hook.
+	// The handler calls this only when a non-initial reload changed one, and
+	// only a transition into block re-verifies.
+	reloadHandler.SetOnLiveGatewaySettings(func(newCfg *config.Stack, toBlock bool) {
+		applyReloadedGatewaySettings(inst.Gateway, b.pinStore, b.skillPinStore, inst.APIServer, newCfg, toBlock)
 	})
 
 	// startWatcher starts a file watcher for the given stack path.

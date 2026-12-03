@@ -62,6 +62,22 @@ func (s *Server) SetContextPinStore(store *ctxpins.Store) {
 	s.contextPinStore = store
 }
 
+// RefreshContextPinScan re-reads the single deployed stack's scan settings
+// and applies them to the daemon context-pin store. A reload must not feed
+// this store from the reloaded config directly: zero or several stacks keep
+// the defaults.
+func (s *Server) RefreshContextPinScan() {
+	if s == nil {
+		return
+	}
+	store, err := s.contextPins()
+	if err != nil || store == nil {
+		return
+	}
+	enabled, ignore := ctxpins.DeployedScanConfig()
+	store.SetScanConfig(enabled, ignore)
+}
+
 func (s *Server) contextPins() (*ctxpins.Store, error) {
 	s.contextPinsOnce.Do(func() {
 		if s.contextPinStore != nil {

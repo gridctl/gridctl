@@ -4,6 +4,8 @@ import (
 	"fmt"
 	"os"
 	"testing"
+
+	"github.com/gridctl/gridctl/pkg/state"
 )
 
 func TestMain(m *testing.M) {
@@ -16,7 +18,10 @@ func TestMain(m *testing.M) {
 		fmt.Fprintln(os.Stderr, "sandboxing HOME:", err)
 		os.Exit(1)
 	}
-	_ = os.Setenv("GRIDCTL_HOME", "")
+	if err := os.Unsetenv(state.HomeEnv); err != nil {
+		fmt.Fprintln(os.Stderr, "clearing GRIDCTL_HOME:", err)
+		os.Exit(1)
+	}
 	code := m.Run()
 	_ = os.RemoveAll(home)
 	os.Exit(code)

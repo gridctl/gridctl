@@ -154,3 +154,15 @@ func TestWriteReloadLists_IncludesEnableTransitions(t *testing.T) {
 		t.Fatal("disabled list was not counted")
 	}
 }
+
+func TestWriteReloadLists_NeedsAuthNamesLogin(t *testing.T) {
+	var buf bytes.Buffer
+	writeReloadLists(&buf, &reload.ReloadResult{
+		Added:     []string{"mcp-server:notion"},
+		NeedsAuth: []string{"mcp-server:notion"},
+	})
+	got := buf.String()
+	if !strings.Contains(got, "run 'gridctl auth login notion'") {
+		t.Fatalf("lists = %q", got)
+	}
+}
