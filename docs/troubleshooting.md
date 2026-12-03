@@ -255,13 +255,13 @@ The error also lists which workloads need a container runtime and which can run 
 
 **Resolution:**
 
-Install Docker or Podman. If your stack only uses external URL or local process servers, no container runtime is needed - check your `stack.yaml` for servers that require containers (those with `image:` or `source:`). `gridctl status` and `gridctl doctor` no longer flag a missing runtime for container-free stacks.
+Install Docker or Podman. If your stack only uses external URL or local process servers, no container runtime is needed - check your `stack.yaml` for servers that require containers (those with `image:` or `source:`). `gridctl status` prints no runtime warning for a container-free stack. `gridctl doctor` reports `runtime.detect` as a warning, not a failure, and exits 0 when no other check fails.
 
 ### Status omits containers, or destroy finds none
 
 **Symptoms:**
 
-`gridctl status` exits 0. When auto-detection finds nothing, `--runtime` is not set, and the command does not fall back to the default Docker endpoint, it warns that container status is not shown only when a recorded stack in scope needs a runtime or cannot be classified. The warning names those stacks and says to run `gridctl doctor`. A container-free stack produces no warning. `--json` still has `containers: []`.
+`gridctl status` exits 0. When auto-detection finds nothing, `--runtime` is not set, and the command does not fall back to the default Docker endpoint, it warns that container status is not shown only when a recorded stack in scope needs a runtime or cannot be classified. The warning names those stacks and says to run `gridctl doctor`. Text mode prints it on stdout; `--json` prints it on stderr. A container-free stack produces no warning. With no gateways and no containers, text mode prints `No managed gateways found (container runtime not reachable; containers not checked)`. When the query succeeds, that line stays `No managed gateways or containers found`. `--json` still has `containers: []`.
 
 `gridctl destroy` exits 0. When a state file existed, the stack declares container workloads, and the resolved runtime reports no containers, it warns that none were found on that runtime and socket (or on the default Docker endpoint) and says to rerun with `--runtime docker` or `--runtime podman` if the stack was applied on a different engine. `gridctl destroy stack.yaml` with no state file does not print that warning.
 
