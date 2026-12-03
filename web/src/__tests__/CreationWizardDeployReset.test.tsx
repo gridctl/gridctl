@@ -54,6 +54,9 @@ async function clickDeploy() {
 }
 
 describe('CreationWizard after a successful deploy', () => {
+  // The inner wait is 5s. The file budget has to outlast clickDeploy plus
+  // that wait, or a loaded worker reports a test timeout instead of the
+  // assertion.
   it('resets to the type step with default form data', async () => {
     vi.spyOn(apiModule, 'appendToStack').mockResolvedValue({ success: true, resourceType: 'resource', resourceName: 'cache' });
     const onDeploy = vi.fn();
@@ -71,7 +74,7 @@ describe('CreationWizard after a successful deploy', () => {
 
     act(() => { useWizardStore.getState().open(); });
     expect(await screen.findByText('What would you like to create?')).toBeInTheDocument();
-  });
+  }, 15_000);
 
   it('leaves the form intact when the append fails', async () => {
     vi.spyOn(apiModule, 'appendToStack').mockRejectedValue(new Error('append failed'));
