@@ -55,7 +55,7 @@ func TestApplyReloadedGatewaySettings_HoldsAndLimits(t *testing.T) {
 		OutputFormat:       "toon",
 		MaxToolResultBytes: 2048,
 		Security:           &config.GatewaySecurityConfig{SchemaPinning: &config.SchemaPinningConfig{Action: "warn", Scan: &off, ScanIgnore: []string{"P004"}}},
-	}})
+	}}, false)
 	if gw.ServerPinHeld("srv") {
 		t.Fatal("warn did not release the hold")
 	}
@@ -71,11 +71,67 @@ func TestApplyReloadedGatewaySettings_HoldsAndLimits(t *testing.T) {
 
 	applyReloadedGatewaySettings(gw, toolPins, skillStore, nil, &config.Stack{Gateway: &config.GatewayConfig{
 		Security: &config.GatewaySecurityConfig{SchemaPinning: &config.SchemaPinningConfig{Action: "block"}},
-	}})
+	}}, true)
 	if !gw.ServerPinHeld("srv") {
 		t.Fatal("block did not hold the drifted server")
 	}
 	if gw.DefaultOutputFormat() != "" || gw.MaxToolResultBytes() != 0 {
 		t.Fatal("unset format and result size were not restored")
+	}
+}
+
+type countingDriftVerifier struct {
+	drifts []mcp.SchemaDrift
+	calls  int
+}
+
+func (v *countingDriftVerifier) VerifyOrPin(string, []mcp.Tool) ([]mcp.SchemaDrift, error) {
+	v.calls++
+	return append([]mcp.SchemaDrift(nil), v.drifts...), nil
+}
+
+func TestApplyReloadedGatewaySettings_KeepsVerifierAndSkipsReverify(t *testing.T) {
+	gw := mcp.NewGateway()
+	client := &settingsClient{name: "srv", tools: []mcp.Tool{{Name: "echo"}}}
+	gw.Router().AddClient(client)
+	drift := &countingDriftVerifier{drifts: []mcp.SchemaDrift{{Name: "echo"}}}
+	gw.SetSchemaVerifier(drift, "warn")
+	before := gw.SchemaVerifier()
+
+	applyReloadedGatewaySettings(gw, nil, nil, nil, &config.Stack{Gateway: &config.GatewayConfig{
+		Security: &config.GatewaySecurityConfig{SchemaPinning: &config.SchemaPinningConfig{Action: "block"}},
+	}}, false)
+	if gw.SchemaVerifier() != before {
+		t.Fatal("reload replaced the schema verifier")
+	}
+	if drift.calls != 0 {
+		t.Fatalf("re-verified without a transition into block: %d", drift.calls)
+	}
+	if gw.ServerPinHeld("srv") {
+		t.Fatal("block without re-verify held the server")
+	}
+	if gw.PinAction() != "block" {
+		t.Fatalf("action = %q", gw.PinAction())
+	}
+
+	applyReloadedGatewaySettings(gw, nil, nil, nil, &config.Stack{Gateway: &config.GatewayConfig{
+		OutputFormat: "toon",
+		Security:     &config.GatewaySecurityConfig{SchemaPinning: &config.SchemaPinningConfig{Action: "block"}},
+	}}, false)
+	if drift.calls != 0 {
+		t.Fatalf("already-block reload re-verified: %d", drift.calls)
+	}
+	if gw.SchemaVerifier() != before {
+		t.Fatal("second reload replaced the schema verifier")
+	}
+
+	applyReloadedGatewaySettings(gw, nil, nil, nil, &config.Stack{Gateway: &config.GatewayConfig{
+		Security: &config.GatewaySecurityConfig{SchemaPinning: &config.SchemaPinningConfig{Action: "block"}},
+	}}, true)
+	if drift.calls == 0 {
+		t.Fatal("transition into block did not re-verify")
+	}
+	if !gw.ServerPinHeld("srv") {
+		t.Fatal("transition into block did not hold the drifted server")
 	}
 }

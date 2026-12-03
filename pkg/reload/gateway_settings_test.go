@@ -139,6 +139,83 @@ func TestReload_RestartOnlyGatewayFields(t *testing.T) {
 	}
 }
 
+func TestReload_LiveGatewaySettingsHook(t *testing.T) {
+	path, h, _ := newNoSecretHandler(t, noSecretBody("echo"))
+	var calls int
+	var toBlock bool
+	h.SetOnLiveGatewaySettings(func(_ *config.Stack, block bool) {
+		calls++
+		toBlock = block
+	})
+
+	if err := os.WriteFile(path, []byte(noSecretBody("echo", "extra")), 0o644); err != nil {
+		t.Fatal(err)
+	}
+	result, err := h.Reload(context.Background())
+	if err != nil {
+		t.Fatal(err)
+	}
+	if !result.Success || calls != 0 {
+		t.Fatalf("server edit applied live settings: calls=%d result=%#v", calls, result)
+	}
+
+	if err := os.WriteFile(path, []byte(noSecretBody("echo", "extra")+"gateway:\n  output_format: toon\n"), 0o644); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := h.Reload(context.Background()); err != nil {
+		t.Fatal(err)
+	}
+	if calls != 1 || toBlock {
+		t.Fatalf("format change: calls=%d toBlock=%v", calls, toBlock)
+	}
+
+	if err := os.WriteFile(path, []byte(noSecretBody("echo", "extra")+"gateway:\n  output_format: toon\n  security:\n    schema_pinning:\n      action: block\n"), 0o644); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := h.Reload(context.Background()); err != nil {
+		t.Fatal(err)
+	}
+	if calls != 2 || !toBlock {
+		t.Fatalf("transition into block: calls=%d toBlock=%v", calls, toBlock)
+	}
+
+	if err := os.WriteFile(path, []byte(noSecretBody("echo", "extra")+"gateway:\n  output_format: csv\n  security:\n    schema_pinning:\n      action: block\n"), 0o644); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := h.Reload(context.Background()); err != nil {
+		t.Fatal(err)
+	}
+	if calls != 3 || toBlock {
+		t.Fatalf("already block: calls=%d toBlock=%v", calls, toBlock)
+	}
+
+	if err := os.WriteFile(path, []byte(noSecretBody("echo", "extra")+"gateway:\n  output_format: csv\n  security:\n    schema_pinning:\n      action: warn\n"), 0o644); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := h.Reload(context.Background()); err != nil {
+		t.Fatal(err)
+	}
+	if calls != 4 || toBlock {
+		t.Fatalf("leave block: calls=%d toBlock=%v", calls, toBlock)
+	}
+}
+
+func TestReload_InitialPassSkipsLiveGatewaySettings(t *testing.T) {
+	body := noSecretBody("echo") + "gateway:\n  output_format: toon\n  security:\n    schema_pinning:\n      action: block\n"
+	path, _ := writeSecretStack(t, body)
+	h := newHandlerForInit(t, path)
+	h.SetOnLiveGatewaySettings(func(*config.Stack, bool) {
+		t.Fatal("stackless initialize applied live gateway settings")
+	})
+	result, err := h.Initialize(context.Background(), path)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if !result.Success || result.Code == "restart_required" {
+		t.Fatalf("result = %#v", result)
+	}
+}
+
 func TestReload_InitialPassDoesNotRefuseRestartFields(t *testing.T) {
 	body := noSecretBody("echo") + "gateway:\n  code_mode: on\n  public_url: https://example.com\n"
 	path, loaded := writeSecretStack(t, body)

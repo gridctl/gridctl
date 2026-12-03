@@ -240,11 +240,14 @@ func resolveSchemaPinning(stack *config.Stack) (enabled bool, action string, sca
 	return enabled, action, scan, sp.ScanIgnore
 }
 
-// applyReloadedGatewaySettings applies live gateway settings after a reload.
-// Restart-only fields are refused before this hook runs. The installed
-// schema verifier is kept; only its action changes. A change to block
-// re-verifies each registered server so an existing drift becomes a hold.
-func applyReloadedGatewaySettings(gw *mcp.Gateway, toolPins *pins.PinStore, skillPins *skillpins.Store, apiServer *api.Server, cfg *config.Stack) {
+// applyReloadedGatewaySettings applies live gateway settings after a
+// non-initial reload that changed one of them. Stackless initialize does
+// not call it. Restart-only fields are refused before this hook runs. The
+// installed schema verifier is kept; only its action changes. toBlock is a
+// transition into block: that case re-verifies each registered server so an
+// existing drift becomes a hold. A reload that leaves the action at block
+// does not re-verify.
+func applyReloadedGatewaySettings(gw *mcp.Gateway, toolPins *pins.PinStore, skillPins *skillpins.Store, apiServer *api.Server, cfg *config.Stack, toBlock bool) {
 	if gw == nil {
 		return
 	}
@@ -284,8 +287,12 @@ func applyReloadedGatewaySettings(gw *mcp.Gateway, toolPins *pins.PinStore, skil
 	if sv == nil {
 		return
 	}
-	gw.SetSchemaVerifier(sv, action)
-	if action != "block" {
+	// Do not call SetSchemaVerifier here. It rewrites the verifier, which
+	// verification paths read without the gateway lock.
+	if toBlock || gw.PinAction() != action {
+		gw.SetPinAction(action)
+	}
+	if !toBlock {
 		return
 	}
 	for _, set := range gw.Router().ReplicaSets() {
@@ -1941,7 +1948,6 @@ func (b *GatewayBuilder) setupHotReload(ctx context.Context, inst *GatewayInstan
 		inst.SetModelPolicies(newCfg.ModelPolicies())
 		b.applyTelemetryConfig(inst.APIServer, handler)
 		b.applyRuns(inst.Gateway, inst.APIServer, newCfg, slog.New(handler))
-		applyReloadedGatewaySettings(inst.Gateway, b.pinStore, b.skillPinStore, inst.APIServer, newCfg)
 		// Re-stamp projections so a `model_preferences:` edit reaches
 		// disk on EVERY successful reload path, not only under --watch:
 		// manual `gridctl reload` and POST /api/reload end here without
@@ -1954,6 +1960,12 @@ func (b *GatewayBuilder) setupHotReload(ctx context.Context, inst *GatewayInstan
 		if inst.RegistryServer != nil {
 			reconcileSkillProjections(ctx, inst, projectionHome, slog.New(handler))
 		}
+	})
+	// Live gateway settings are not part of the general applied-config hook.
+	// The handler calls this only when a non-initial reload changed one, and
+	// only a transition into block re-verifies.
+	reloadHandler.SetOnLiveGatewaySettings(func(newCfg *config.Stack, toBlock bool) {
+		applyReloadedGatewaySettings(inst.Gateway, b.pinStore, b.skillPinStore, inst.APIServer, newCfg, toBlock)
 	})
 
 	// startWatcher starts a file watcher for the given stack path.

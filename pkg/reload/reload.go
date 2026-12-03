@@ -71,6 +71,12 @@ type Handler struct {
 	// telemetry persistence wiring without rebuilding the gateway.
 	onConfigApplied func(*config.Stack)
 
+	// onLiveGatewaySettings fires under h.mu after a non-initial reload
+	// changed a live gateway field. The bool is a transition into block.
+	// Stackless initialize does not call it. The callback must not re-enter
+	// the handler.
+	onLiveGatewaySettings func(*config.Stack, bool)
+
 	// codeModeFromFlag is set when the daemon was started with --code-mode.
 	// A gateway.code_mode edit then has no effect and is not refused.
 	codeModeFromFlag bool
@@ -146,12 +152,20 @@ func (h *Handler) SetCodeModeFromFlag(on bool) {
 }
 
 // SetOnConfigApplied registers a hook fired after a successful reload swaps
-// currentCfg. Today only the telemetry persistence layer hooks this — it
+// currentCfg. Today only the telemetry persistence layer hooks this. It
 // uses the new stack to refresh per-server file writers without restarting
 // the gateway. The hook runs while the handler still holds its mutex, so
 // callbacks must be quick and must not call back into Handler.
 func (h *Handler) SetOnConfigApplied(fn func(*config.Stack)) {
 	h.onConfigApplied = fn
+}
+
+// SetOnLiveGatewaySettings registers a hook fired after a non-initial reload
+// changes a live gateway field. toBlock is true when the pin action
+// transitioned into block. The initial pass, including stackless Initialize,
+// does not call it. The hook runs under the handler mutex.
+func (h *Handler) SetOnLiveGatewaySettings(fn func(*config.Stack, bool)) {
+	h.onLiveGatewaySettings = fn
 }
 
 // CurrentConfig returns the current stack configuration.
@@ -334,6 +348,13 @@ func (h *Handler) reload(ctx context.Context, stackPath string, initialize bool)
 	// Runs under h.mu — hooks must not re-enter the handler.
 	if h.onConfigApplied != nil {
 		h.onConfigApplied(literal)
+	}
+	// Live gateway settings apply only when they changed, and not on the
+	// initial pass. Stackless initialize keeps the startup values.
+	if !isInitial && diff.GatewaySettingsChanged && h.onLiveGatewaySettings != nil {
+		prevAction := gatewayEffective(prevCfg).pinAction
+		nextAction := gatewayEffective(literal).pinAction
+		h.onLiveGatewaySettings(literal, prevAction != "block" && nextAction == "block")
 	}
 	h.publishResolved(resolved, literal)
 

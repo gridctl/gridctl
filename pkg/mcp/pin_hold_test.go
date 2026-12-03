@@ -6,6 +6,7 @@ import (
 	"errors"
 	"reflect"
 	"strings"
+	"sync"
 	"testing"
 	"time"
 )
@@ -464,6 +465,28 @@ func TestPinHold_VerifierAndUnregister(t *testing.T) {
 		}
 	})
 
+	t.Run("pin action change keeps the verifier", func(t *testing.T) {
+		holdPinServer(t, g)
+		before := g.SchemaVerifier()
+		g.SetPinAction("warn")
+		if g.SchemaVerifier() != before {
+			t.Fatal("SetPinAction replaced the verifier")
+		}
+		if g.PinAction() != "warn" {
+			t.Fatalf("action = %q", g.PinAction())
+		}
+		if g.ServerPinHeld("srv") {
+			t.Fatal("warn left the hold")
+		}
+		g.SetPinAction("block")
+		if g.ServerPinHeld("srv") {
+			t.Fatal("SetPinAction block held a server without re-verify")
+		}
+		if g.PinAction() != "block" {
+			t.Fatalf("action = %q", g.PinAction())
+		}
+	})
+
 	t.Run("leaving block mode clears holds", func(t *testing.T) {
 		holdPinServer(t, g)
 		g.SetSchemaVerifier(v, "warn")
@@ -477,6 +500,32 @@ func TestPinHold_VerifierAndUnregister(t *testing.T) {
 			t.Fatal("nil verifier left the hold")
 		}
 	})
+}
+
+// TestSetPinAction_RaceWithReverify toggles the action while re-verify reads
+// it. The race detector fails if either side skips the gateway lock.
+func TestSetPinAction_RaceWithReverify(t *testing.T) {
+	g, v, _, _ := newPinHoldGateway(t, "warn")
+	v.drifts = []SchemaDrift{{Name: "echo"}}
+	var wg sync.WaitGroup
+	wg.Add(2)
+	go func() {
+		defer wg.Done()
+		for i := 0; i < 40; i++ {
+			if i%2 == 0 {
+				g.SetPinAction("block")
+			} else {
+				g.SetPinAction("warn")
+			}
+		}
+	}()
+	go func() {
+		defer wg.Done()
+		for i := 0; i < 40; i++ {
+			_ = g.ReverifyServerPins(context.Background(), "srv")
+		}
+	}()
+	wg.Wait()
 }
 
 type pinHoldListSnapshot struct {
