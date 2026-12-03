@@ -6,6 +6,8 @@ import (
 	"os/exec"
 	"strings"
 	"testing"
+
+	"github.com/gridctl/gridctl/pkg/state"
 )
 
 // TestMain sandboxes HOME for the whole package so no test (or a
@@ -33,6 +35,12 @@ func TestMain(m *testing.M) {
 	}
 	if err := os.Setenv("HOME", home); err != nil {
 		fmt.Fprintln(os.Stderr, "sandboxing HOME:", err)
+		os.Exit(1)
+	}
+	// state.Home prefers GRIDCTL_HOME, so an inherited value bypasses the
+	// HOME sandbox. Clear it; per-test t.Setenv restores an unset value.
+	if err := os.Unsetenv(state.HomeEnv); err != nil {
+		fmt.Fprintln(os.Stderr, "clearing GRIDCTL_HOME:", err)
 		os.Exit(1)
 	}
 	code := m.Run()

@@ -4,6 +4,8 @@ import (
 	"fmt"
 	"os"
 	"testing"
+
+	"github.com/gridctl/gridctl/pkg/state"
 )
 
 // TestMain sandboxes HOME so a store that resolves the real pin path cannot
@@ -16,6 +18,10 @@ func TestMain(m *testing.M) {
 	}
 	if err := os.Setenv("HOME", home); err != nil {
 		fmt.Fprintln(os.Stderr, "sandboxing HOME:", err)
+		os.Exit(1)
+	}
+	if err := os.Unsetenv(state.HomeEnv); err != nil {
+		fmt.Fprintln(os.Stderr, "clearing GRIDCTL_HOME:", err)
 		os.Exit(1)
 	}
 	code := m.Run()

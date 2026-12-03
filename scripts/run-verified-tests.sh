@@ -54,12 +54,16 @@ ROOT="$(cd "$(dirname "${BASH_SOURCE[0]}")/.." && pwd)"
 GO_TEST_CMD=${GO_TEST_CMD:-go test}
 VERIFIER_CMD=${VERIFIER_CMD:-go run "${ROOT}/cmd/scenarioverify"}
 
+CANARY=""
 cleanup() {
   if [[ -n "${CAPTURE_TEMP:-}" ]]; then
     rm -f "$CAPTURE_TEMP"
   fi
   if [[ -n "${SUMMARY_TEMP:-}" ]]; then
     rm -f "$SUMMARY_TEMP"
+  fi
+  if [[ -n "${CANARY:-}" && -d "$CANARY" ]]; then
+    rm -rf "$CANARY"
   fi
 }
 trap cleanup EXIT
@@ -71,6 +75,13 @@ fi
 if [[ -z "$SUMMARY" ]]; then
   SUMMARY="$(mktemp)"
   SUMMARY_TEMP="$SUMMARY"
+fi
+
+if [[ "$LANE" == "unit" ]]; then
+  phys_tmp="$(cd "${TMPDIR:-/tmp}" && pwd -P)"
+  export TMPDIR="$phys_tmp"
+  CANARY="$(mktemp -d "${phys_tmp}/gridctl-home-canary.XXXXXX")"
+  export GRIDCTL_HOME="$CANARY"
 fi
 
 set +e
@@ -97,14 +108,28 @@ ${VERIFIER_CMD} \
 verify_status=$?
 set -e
 
-if [[ "$go_status" -ne 0 || "$capture_status" -ne 0 || "$verify_status" -ne 0 ]]; then
-  echo "go_status=${go_status} capture_status=${capture_status} verifier_status=${verify_status}" >&2
+canary_status=0
+if [[ "$LANE" == "unit" && -n "$CANARY" ]]; then
+  if [[ -n "$(find "$CANARY" -mindepth 1 -print -quit)" ]]; then
+    echo "unit tests wrote into inherited GRIDCTL_HOME ($CANARY):" >&2
+    find "$CANARY" -mindepth 1 >&2
+    canary_status=1
+  fi
+  rm -rf "$CANARY"
+  CANARY=""
+fi
+
+if [[ "$go_status" -ne 0 || "$capture_status" -ne 0 || "$verify_status" -ne 0 || "$canary_status" -ne 0 ]]; then
+  echo "go_status=${go_status} capture_status=${capture_status} verifier_status=${verify_status} canary_status=${canary_status}" >&2
   if [[ "$go_status" -ne 0 ]]; then
     exit "$go_status"
   fi
   if [[ "$capture_status" -ne 0 ]]; then
     exit "$capture_status"
   fi
-  exit "$verify_status"
+  if [[ "$verify_status" -ne 0 ]]; then
+    exit "$verify_status"
+  fi
+  exit 1
 fi
 exit 0

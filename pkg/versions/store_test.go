@@ -19,6 +19,10 @@ func TestMain(m *testing.M) {
 		runLockHelper()
 		return
 	}
+	if err := os.Unsetenv("GRIDCTL_HOME"); err != nil {
+		fmt.Fprintln(os.Stderr, "clearing GRIDCTL_HOME:", err)
+		os.Exit(1)
+	}
 	os.Exit(m.Run())
 }
 
