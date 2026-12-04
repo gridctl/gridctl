@@ -5,6 +5,7 @@ import (
 	"errors"
 	"fmt"
 	"os"
+	"strconv"
 	"strings"
 	"time"
 
@@ -203,8 +204,13 @@ func runDestroy(target string) error {
 	var hadState bool
 	var keptState bool
 	var keptStackFile string
+	// snapshotStillRunning is the supervised fallback whose process
+	// outlived the wait. The file is already gone, so the later warning
+	// must not say it was left as is or advise a by-name rerun.
+	var snapshotStillRunning bool
 	err = state.WithLock(name, 5*time.Second, func() error {
 		st, loadErr := state.Load(name)
+		fromSnapshot := false
 		if loadErr != nil || st == nil {
 			// A newer-schema file is not a missing file. Leave it alone.
 			if !destroyCanUseSnapshot(preStop, stop, loadErr) {
@@ -212,6 +218,7 @@ func runDestroy(target string) error {
 			}
 			cp := *preStop
 			st = &cp
+			fromSnapshot = true
 		}
 		hadState = true
 
@@ -229,6 +236,10 @@ func runDestroy(target string) error {
 			// as soon as it sends SIGKILL. Write the kept record only
 			// after that process is gone, and never over a live PID.
 			if !waitDaemonGone(st, destroyDaemonGoneTimeout) {
+				if fromSnapshot {
+					snapshotStillRunning = true
+					return nil
+				}
 				printer.Warn("gateway is still running; the state file was left as is", "pid", st.PID)
 				return nil
 			}
@@ -258,7 +269,9 @@ func runDestroy(target string) error {
 			printer.Warn("could not initialize runtime — container cleanup skipped", "error", runtimeErrSummary(rtErr))
 		}
 	} else {
-		if destroyWarnsNoWorkloads(hadState, specNeedsRuntime, len(statuses), statusErr) {
+		if snapshotStillRunning && preStop != nil {
+			printer.Warn(destroySnapshotGoneWarning(name, rt.RuntimeInfo(), preStop.StackFile), "pid", preStop.PID)
+		} else if destroyWarnsNoWorkloads(hadState, specNeedsRuntime, len(statuses), statusErr) {
 			info := rt.RuntimeInfo()
 			if keptState {
 				printer.Warn(destroyKeptStateWarning(name, info, keptStackFile, stop.stoppedUnit))
@@ -375,14 +388,40 @@ func destroyKeptStateWarning(name string, info *runtime.RuntimeInfo, stackFile s
 		where = fmt.Sprintf("%s (%s)", info.DisplayName(), info.SocketPath)
 	}
 	msg := fmt.Sprintf("no containers found for stack %q on %s; the state file was kept. If the stack was applied with a different runtime, rerun with --runtime <docker|podman> to remove its containers.", name, where)
+	// Single quotes mark the command so the sentence period is not part of
+	// the path. A path a shell would split is quoted inside that command.
 	if stackFile != "" {
-		msg += fmt.Sprintf(" Rerun: gridctl --runtime <docker|podman> destroy %s.", stackFile)
+		msg += fmt.Sprintf(" Rerun 'gridctl --runtime <docker|podman> destroy %s'.", destroyQuotePath(stackFile))
 	}
 	msg += fmt.Sprintf(" Do this before applying %q again: apply clears the kept state file.", name)
 	if stoppedUnit {
 		msg += fmt.Sprintf(" The unit is still enabled, its next start (login, or boot when linger is enabled) also clears the kept state file, and 'gridctl service uninstall %s' prevents that.", name)
 	}
 	return msg
+}
+
+// destroyQuotePath quotes a path that a shell would split. A plain path is
+// left bare so the warning still contains the unquoted by-path form.
+func destroyQuotePath(path string) string {
+	if path == "" || !strings.ContainsAny(path, " \t\n'\"\\") {
+		return path
+	}
+	return strconv.Quote(path)
+}
+
+// destroySnapshotGoneWarning is the still-running warning when the
+// supervised daemon already deleted its state file. A by-name rerun cannot
+// find that stack, so the advice names the recorded path.
+func destroySnapshotGoneWarning(name string, info *runtime.RuntimeInfo, stackFile string) string {
+	where := "the default Docker endpoint"
+	if info != nil {
+		where = fmt.Sprintf("%s (%s)", info.DisplayName(), info.SocketPath)
+	}
+	msg := fmt.Sprintf("gateway is still running and its state file is already gone; no containers found for stack %q on %s", name, where)
+	if stackFile != "" {
+		return msg + fmt.Sprintf(". Rerun 'gridctl --runtime <docker|podman> destroy %s' after it exits.", destroyQuotePath(stackFile))
+	}
+	return msg + ". A rerun by name will not find this stack."
 }
 
 // unlinkDeclaredClients removes the destroyed stack's declared link:

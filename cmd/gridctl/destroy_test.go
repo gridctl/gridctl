@@ -505,6 +505,14 @@ func TestDestroyKeptStateWarning(t *testing.T) {
 	if strings.Contains(withFile, "service uninstall") {
 		t.Fatalf("unit sentence present without a stopped unit: %s", withFile)
 	}
+	if !strings.Contains(withFile, "Rerun 'gridctl --runtime <docker|podman> destroy /tmp/stack.yaml'.") {
+		t.Fatalf("rerun command is not quoted before the period: %s", withFile)
+	}
+
+	spaced := destroyKeptStateWarning("demo", info, "/tmp/my stack.yaml", false)
+	if !strings.Contains(spaced, `Rerun 'gridctl --runtime <docker|podman> destroy "/tmp/my stack.yaml"'.`) {
+		t.Fatalf("spaced path is not one quoted argument: %s", spaced)
+	}
 
 	withUnit := destroyKeptStateWarning("demo", info, "/tmp/stack.yaml", true)
 	if !strings.Contains(withUnit, "gridctl service uninstall demo") || !strings.Contains(withUnit, "also clears the kept state file") {
@@ -547,6 +555,38 @@ func TestWaitDaemonGone(t *testing.T) {
 	if elapsed := time.Since(start); elapsed > bound+500*time.Millisecond {
 		t.Fatalf("live pid waited %s, bound %s", elapsed, bound)
 	}
+
+	t.Run("exits during wait", func(t *testing.T) {
+		cmd := exec.Command("sleep", "30")
+		if err := cmd.Start(); err != nil {
+			t.Fatal(err)
+		}
+		pid := cmd.Process.Pid
+		exited := make(chan struct{})
+		go func() {
+			defer close(exited)
+			time.Sleep(100 * time.Millisecond)
+			_ = cmd.Process.Kill()
+			_ = cmd.Wait()
+		}()
+		t.Cleanup(func() {
+			if cmd.Process != nil {
+				_ = cmd.Process.Kill()
+			}
+			<-exited
+		})
+		if !state.IsRunning(&state.DaemonState{PID: pid}) {
+			t.Fatal("sleep exited before the wait")
+		}
+		bound := 3 * time.Second
+		start := time.Now()
+		if !waitDaemonGone(&state.DaemonState{PID: pid}, bound) {
+			t.Fatal("process that exited during the wait was reported running")
+		}
+		if elapsed := time.Since(start); elapsed > 2*time.Second {
+			t.Fatalf("transition wait took %s, want well inside %s", elapsed, bound)
+		}
+	})
 }
 
 func TestRunDestroy_LivePIDLeavesStateUnchanged(t *testing.T) {
@@ -619,6 +659,89 @@ func TestRunDestroy_LivePIDLeavesStateUnchanged(t *testing.T) {
 	}
 	if !strings.Contains(stdout, "the state file was left as is") {
 		t.Fatalf("output missing still-running warning:\n%s", stdout)
+	}
+}
+
+func TestRunDestroy_SupervisedLivePIDFileAlreadyGone(t *testing.T) {
+	t.Setenv(state.HomeEnv, t.TempDir())
+	t.Setenv("GRIDCTL_RUNTIME", "")
+	origFlag := runtimeFlag
+	runtimeFlag = ""
+	t.Cleanup(func() { runtimeFlag = origFlag })
+	origTimeout := destroyDaemonGoneTimeout
+	destroyDaemonGoneTimeout = 40 * time.Millisecond
+	t.Cleanup(func() { destroyDaemonGoneTimeout = origTimeout })
+
+	const name = "snapalive"
+	path := writeDestroyContainerStack(t, name)
+	if err := state.Save(&state.DaemonState{
+		StackName:  name,
+		StackFile:  path,
+		PID:        os.Getpid(),
+		Port:       9,
+		AuthToken:  "secret-token",
+		AuthHeader: "X-Gateway",
+		StartedAt:  time.Now(),
+	}); err != nil {
+		t.Fatal(err)
+	}
+	origKill := killDaemonForDestroy
+	killDaemonForDestroy = func(*state.DaemonState) error {
+		t.Error("killDaemonForDestroy called for a supervised gateway")
+		return nil
+	}
+	t.Cleanup(func() { killDaemonForDestroy = origKill })
+	origStop := stopSupervisedService
+	stopSupervisedService = func(context.Context, string) (supervisedStop, error) {
+		if err := state.Delete(name); err != nil {
+			t.Error(err)
+		}
+		return supervisedStop{present: true, kind: "systemd unit", path: "/unit", ownedPID: os.Getpid(), stoppedUnit: true}, nil
+	}
+	t.Cleanup(func() { stopSupervisedService = origStop })
+	swapDestroyRuntime(t, &destroyFakeRuntime{})
+
+	var runErr error
+	stdout, _ := captureStdStreams(t, func() {
+		runErr = runDestroy(name)
+	})
+	if runErr != nil {
+		t.Fatalf("runDestroy err = %v, want nil", runErr)
+	}
+	if _, err := state.Load(name); !os.IsNotExist(err) {
+		t.Fatalf("live snapshot was rewritten: %v", err)
+	}
+	if strings.Contains(stdout, "the state file was kept") || strings.Contains(stdout, "the state file was left as is") {
+		t.Fatalf("output claimed the missing file was kept or left as is:\n%s", stdout)
+	}
+	if strings.Contains(stdout, "rerun with --runtime") {
+		t.Fatalf("advised a by-name rerun for a missing file:\n%s", stdout)
+	}
+	want := "Rerun 'gridctl --runtime <docker|podman> destroy " + path + "' after it exits."
+	if !strings.Contains(stdout, "its state file is already gone") || !strings.Contains(stdout, want) {
+		t.Fatalf("output missing gone-file warning %q:\n%s", want, stdout)
+	}
+}
+
+func TestDestroySnapshotGoneWarning(t *testing.T) {
+	info := &runtime.RuntimeInfo{Type: runtime.RuntimeDocker, SocketPath: "/var/run/docker.sock"}
+	got := destroySnapshotGoneWarning("demo", info, "/tmp/stack.yaml")
+	if !strings.Contains(got, "its state file is already gone") || !strings.Contains(got, "docker (/var/run/docker.sock)") {
+		t.Fatalf("warning = %s", got)
+	}
+	if !strings.Contains(got, "Rerun 'gridctl --runtime <docker|podman> destroy /tmp/stack.yaml' after it exits.") {
+		t.Fatalf("by-path rerun missing: %s", got)
+	}
+	spaced := destroySnapshotGoneWarning("demo", info, "/tmp/my stack.yaml")
+	if !strings.Contains(spaced, `destroy "/tmp/my stack.yaml"`) {
+		t.Fatalf("spaced path not quoted: %s", spaced)
+	}
+	noFile := destroySnapshotGoneWarning("demo", nil, "")
+	if strings.Contains(noFile, "gridctl --runtime <docker|podman> destroy") {
+		t.Fatalf("by-path form present without a stack file: %s", noFile)
+	}
+	if !strings.Contains(noFile, "A rerun by name will not find this stack.") || !strings.Contains(noFile, "the default Docker endpoint") {
+		t.Fatalf("empty-path warning = %s", noFile)
 	}
 }
 
