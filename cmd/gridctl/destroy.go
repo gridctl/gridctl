@@ -5,6 +5,7 @@ import (
 	"errors"
 	"fmt"
 	"os"
+	"strconv"
 	"strings"
 	"time"
 
@@ -36,10 +37,17 @@ type supervisedStop struct {
 // stopSupervisedService stops a loaded unit through its supervisor when
 // a service entry exists. Tests replace it. killDaemonForDestroy is the
 // path for a PID the supervisor does not own.
+//
+// destroyDaemonGoneTimeout bounds the keep-path wait for the recorded
+// process to exit before a kept state file is rewritten. Tests shorten it.
 var (
-	stopSupervisedService = defaultStopSupervised
-	killDaemonForDestroy  = state.KillDaemon
+	stopSupervisedService    = defaultStopSupervised
+	killDaemonForDestroy     = state.KillDaemon
+	destroyDaemonGoneTimeout = 5 * time.Second
 )
+
+// destroyDaemonPoll is the keep-path poll interval.
+const destroyDaemonPoll = 50 * time.Millisecond
 
 func defaultStopSupervised(ctx context.Context, name string) (supervisedStop, error) {
 	home, homeErr := state.Home()
@@ -170,6 +178,13 @@ func runDestroy(target string) error {
 	}
 	autoDetected := destroyRuntimeAutoDetected(runtimeFlag, os.Getenv("GRIDCTL_RUNTIME"))
 
+	// Snapshot before the supervisor stop. A supervised daemon deletes
+	// its state file as it exits, which is before this command loads it.
+	var preStop *state.DaemonState
+	if snap, snapErr := state.Load(name); snapErr == nil {
+		preStop = snap
+	}
+
 	// A PID the supervisor owns is stopped through the supervisor.
 	// KillDaemon escalates to SIGKILL after five seconds, and
 	// Restart=on-failure would start that unit again. A lock entry
@@ -188,10 +203,22 @@ func runDestroy(target string) error {
 	// that was never started, does not warn about missing containers.
 	var hadState bool
 	var keptState bool
+	var keptStackFile string
+	// snapshotStillRunning is the supervised fallback whose process
+	// outlived the wait. The file is already gone, so the later warning
+	// must not say it was left as is or advise a by-name rerun.
+	var snapshotStillRunning bool
 	err = state.WithLock(name, 5*time.Second, func() error {
 		st, loadErr := state.Load(name)
+		fromSnapshot := false
 		if loadErr != nil || st == nil {
-			return nil // No state file, nothing to kill
+			// A newer-schema file is not a missing file. Leave it alone.
+			if !destroyCanUseSnapshot(preStop, stop, loadErr) {
+				return nil
+			}
+			cp := *preStop
+			st = &cp
+			fromSnapshot = true
 		}
 		hadState = true
 
@@ -205,11 +232,28 @@ func runDestroy(target string) error {
 		}
 
 		if queried && destroyKeepsState(hadState, specNeedsRuntime, len(statuses), statusErr, autoDetected) {
+			// The daemon deletes the file on exit, and KillDaemon returns
+			// as soon as it sends SIGKILL. Write the kept record only
+			// after that process is gone, and never over a live PID.
+			if !waitDaemonGone(st, destroyDaemonGoneTimeout) {
+				if fromSnapshot {
+					snapshotStillRunning = true
+					return nil
+				}
+				printer.Warn("gateway is still running; the state file was left as is", "pid", st.PID)
+				return nil
+			}
+			if saveErr := state.Save(keptStateRecord(st)); saveErr != nil {
+				printer.Warn("could not keep state file", "error", saveErr)
+				return nil
+			}
 			keptState = true
+			keptStackFile = st.StackFile
 			return nil
 		}
 
-		// Clean up state file
+		// Clean up state file. Delete is a no-op when the daemon already
+		// removed it, including the supervised fallback above.
 		if delErr := state.Delete(name); delErr != nil {
 			printer.Warn("could not delete state file", "error", delErr)
 		}
@@ -225,10 +269,12 @@ func runDestroy(target string) error {
 			printer.Warn("could not initialize runtime — container cleanup skipped", "error", runtimeErrSummary(rtErr))
 		}
 	} else {
-		if destroyWarnsNoWorkloads(hadState, specNeedsRuntime, len(statuses), statusErr) {
+		if snapshotStillRunning && preStop != nil {
+			printer.Warn(destroySnapshotGoneWarning(name, rt.RuntimeInfo(), preStop.StackFile), "pid", preStop.PID)
+		} else if destroyWarnsNoWorkloads(hadState, specNeedsRuntime, len(statuses), statusErr) {
 			info := rt.RuntimeInfo()
 			if keptState {
-				printer.Warn(destroyKeptStateWarning(name, info))
+				printer.Warn(destroyKeptStateWarning(name, info, keptStackFile, stop.stoppedUnit))
 			} else {
 				printer.Warn(destroyNoContainersWarning(name, info))
 			}
@@ -285,15 +331,97 @@ func destroyNoContainersWarning(name string, info *runtime.RuntimeInfo) string {
 	return fmt.Sprintf("no containers found for stack %q on %s; if the stack was applied with a different runtime, rerun with --runtime <docker|podman>", name, where)
 }
 
+// destroyCanUseSnapshot reports whether a pre-stop snapshot may stand in
+// for a state file the supervised daemon already deleted. Any other load
+// error, including a newer schema, is not a missing file. A PID mismatch
+// means the file disappeared for another reason.
+func destroyCanUseSnapshot(snap *state.DaemonState, stop supervisedStop, loadErr error) bool {
+	return snap != nil && loadErr != nil && os.IsNotExist(loadErr) &&
+		stop.stoppedUnit && stop.ownedPID != 0 && snap.PID == stop.ownedPID
+}
+
+// waitDaemonGone reports whether the recorded process has exited.
+// PID 0 and a dead PID return true immediately. A live PID is polled
+// until it exits or timeout elapses.
+func waitDaemonGone(st *state.DaemonState, timeout time.Duration) bool {
+	if st == nil || !state.IsRunning(st) {
+		return true
+	}
+	deadline := time.Now().Add(timeout)
+	for time.Now().Before(deadline) {
+		remaining := time.Until(deadline)
+		step := destroyDaemonPoll
+		if step > remaining {
+			step = remaining
+		}
+		if step > 0 {
+			time.Sleep(step)
+		}
+		if !state.IsRunning(st) {
+			return true
+		}
+	}
+	return !state.IsRunning(st)
+}
+
+// keptStateRecord returns a copy with no PID and no gateway credential.
+// The argument is not modified. Other fields are unchanged.
+func keptStateRecord(st *state.DaemonState) *state.DaemonState {
+	if st == nil {
+		return nil
+	}
+	cp := *st
+	cp.PID = 0
+	cp.AuthToken = ""
+	cp.AuthHeader = ""
+	return &cp
+}
+
 // destroyKeptStateWarning is the auto-detected form of the no-containers
 // warning. The kept file is the only pointer to containers on the other
-// engine, and the next apply of this name deletes it.
-func destroyKeptStateWarning(name string, info *runtime.RuntimeInfo) string {
+// engine, and the next apply of this name deletes it. stackFile is the
+// recorded path, used for the by-path rerun when set. stoppedUnit adds
+// the enabled-unit sentence.
+func destroyKeptStateWarning(name string, info *runtime.RuntimeInfo, stackFile string, stoppedUnit bool) string {
 	where := "the default Docker endpoint"
 	if info != nil {
 		where = fmt.Sprintf("%s (%s)", info.DisplayName(), info.SocketPath)
 	}
-	return fmt.Sprintf("no containers found for stack %q on %s; the state file was kept. If the stack was applied with a different runtime, rerun with --runtime <docker|podman> to remove its containers. Do this before applying %q again: apply clears the kept state file.", name, where, name)
+	msg := fmt.Sprintf("no containers found for stack %q on %s; the state file was kept. If the stack was applied with a different runtime, rerun with --runtime <docker|podman> to remove its containers.", name, where)
+	// Single quotes mark the command so the sentence period is not part of
+	// the path. A path a shell would split is quoted inside that command.
+	if stackFile != "" {
+		msg += fmt.Sprintf(" Rerun 'gridctl --runtime <docker|podman> destroy %s'.", destroyQuotePath(stackFile))
+	}
+	msg += fmt.Sprintf(" Do this before applying %q again: apply clears the kept state file.", name)
+	if stoppedUnit {
+		msg += fmt.Sprintf(" The unit is still enabled, its next start (login, or boot when linger is enabled) also clears the kept state file, and 'gridctl service uninstall %s' prevents that.", name)
+	}
+	return msg
+}
+
+// destroyQuotePath quotes a path that a shell would split. A plain path is
+// left bare so the warning still contains the unquoted by-path form.
+func destroyQuotePath(path string) string {
+	if path == "" || !strings.ContainsAny(path, " \t\n'\"\\") {
+		return path
+	}
+	return strconv.Quote(path)
+}
+
+// destroySnapshotGoneWarning is the still-running warning when the
+// supervised daemon already deleted its state file. A by-name rerun cannot
+// find that stack, so the advice names the recorded path.
+func destroySnapshotGoneWarning(name string, info *runtime.RuntimeInfo, stackFile string) string {
+	where := "the default Docker endpoint"
+	if info != nil {
+		where = fmt.Sprintf("%s (%s)", info.DisplayName(), info.SocketPath)
+	}
+	msg := fmt.Sprintf("gateway is still running and its state file is already gone; no containers found for stack %q on %s", name, where)
+	if stackFile != "" {
+		return msg + fmt.Sprintf(". Rerun 'gridctl --runtime <docker|podman> destroy %s' after it exits.", destroyQuotePath(stackFile))
+	}
+	return msg + ". A rerun by name will not find this stack."
 }
 
 // unlinkDeclaredClients removes the destroyed stack's declared link:
