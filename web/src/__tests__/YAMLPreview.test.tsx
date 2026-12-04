@@ -47,6 +47,74 @@ describe('YAMLPreview', () => {
   });
 });
 
+describe('YAMLPreview renders text, not HTML', () => {
+  const lineTexts = (container: HTMLElement) =>
+    Array.from(container.querySelectorAll<HTMLSpanElement>('span.whitespace-pre')).map((s) => s.textContent ?? '');
+
+  it('keeps markup in values inert and visible as text', () => {
+    const yaml = 'env:\n  DEBUG: "<img src=x onerror=alert(1)>"\ncommand:\n  - "<svg/onload=alert(1)>"';
+    const { container } = render(<YAMLPreview yaml={yaml} />);
+
+    expect(container.querySelector('img')).toBeNull();
+    expect(container.querySelector('svg[onload]')).toBeNull();
+    expect(container.innerHTML).not.toContain('<img');
+    const texts = lineTexts(container);
+    expect(texts).toContain('  DEBUG: "<img src=x onerror=alert(1)>"');
+    expect(texts).toContain('  - "<svg/onload=alert(1)>"');
+  });
+
+  it('renders ampersands and angle brackets literally', () => {
+    const yaml = 'url: "https://x.test/?a=1&b=2"\nimage: a<b>&amp;c';
+    const { container } = render(<YAMLPreview yaml={yaml} />);
+
+    expect(container.querySelector('b')).toBeNull();
+    expect(lineTexts(container)).toEqual(['url: "https://x.test/?a=1&b=2"', 'image: a<b>&amp;c']);
+  });
+
+  it('round-trips every line exactly', () => {
+    const source = [
+      'version: "1"',
+      'mcp-servers:',
+      '  - name: github',
+      '    port: 8080',
+      '    enabled: true',
+      '    token: "${var:API_KEY}"',
+      '    raw: ${vault:OLD}',
+      '    note: "say \\"hi\\" #not-a-comment"',
+      '',
+      '    # a comment',
+      '    image: a<b> # trailing',
+      '    url: "https://x.test/#frag"  ',
+    ];
+    const { container } = render(<YAMLPreview yaml={source.join('\n')} />);
+
+    expect(lineTexts(container)).toEqual(source.map((l) => l || '\u00A0'));
+  });
+
+  it('keeps the existing colors for keys, strings, dashes, numbers, and comments', () => {
+    const { container } = render(<YAMLPreview yaml={'name: "github"\n  - "x"\n  - port: 8080\n# note'} />);
+    const textOf = (cls: string) => Array.from(container.querySelectorAll(`.${cls}`)).map((e) => e.textContent);
+
+    expect(textOf('text-secondary')).toContain('name');
+    expect(textOf('text-status-running')).toContain('"github"');
+    expect(textOf('text-primary')).toContain('-');
+    expect(textOf('text-primary-light')).toContain('8080');
+    expect(textOf('italic')).toContain('# note');
+  });
+
+  it('colors scalars after a key, references, and URL fragments as intended', () => {
+    const { container } = render(
+      <YAMLPreview yaml={'port: 8080\nenabled: true\n  token: "${var:API_KEY}"\nurl: "https://x.test/#frag"'} />,
+    );
+    const textOf = (cls: string) => Array.from(container.querySelectorAll(`.${cls}`)).map((e) => e.textContent);
+
+    expect(textOf('text-primary-light')).toEqual(['8080', 'true']);
+    expect(textOf('text-tertiary')).toEqual(['${var:API_KEY}']);
+    expect(textOf('text-status-running')).toEqual(expect.arrayContaining(['"', '"', '"https://x.test/#frag"']));
+    expect(container.querySelector('.italic')).toBeNull();
+  });
+});
+
 describe('YAMLPreview validation', () => {
   beforeEach(() => {
     vi.useFakeTimers();

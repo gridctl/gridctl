@@ -4,6 +4,10 @@ All notable changes to gridctl will be documented in this file.
 
 ## [Unreleased]
 
+### Security
+
+- The Create new wizard's YAML preview rendered form values as HTML in the gateway UI origin. Values filled from an MCP Registry catalog entry, a fetched server card, or a saved draft, as well as typed values, could carry markup that the browser parsed, including event-handler attributes that run script with access to the stored gateway credential. The preview now renders every value as text. It also corrects three highlighting errors: numbers and booleans after a key (`port: 8080`) are highlighted, `${var:}` references show in the reference color, and a `#` inside a quoted string or URL is no longer styled as a comment. Affects v0.1.0-beta.3 through v1.0.0-rc.9.
+
 ### Features
 
 - `gridctl doctor` prints one `info` row, `mcp.not_carried`, per running server that does not get a known protocol feature through the gateway. The row names the stack, the server, and the entries. `ok`, `error_count`, `warning_count`, and the exit code are unchanged. `-q` hides the row with every other `info` row. `--json` adds `not_carried` (omitted when empty). `GET /api/mcp-servers` and `GET /api/status` add `notCarried` (omitted when empty) on each server with a live client. `gridctl status --json` includes that field on `mcp_servers` and does not print a human line. The list covers known gaps and is not exhaustive.

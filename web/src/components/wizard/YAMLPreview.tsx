@@ -4,6 +4,7 @@ import { cn } from '../../lib/cn';
 import { validateStackResource, validateStackSpec, isStackFragmentType } from '../../lib/api';
 import type { ValidationIssue } from '../../types';
 import { maskYAMLSecrets } from '../../lib/wizard-secrets';
+import { highlightYAMLLine } from './yamlHighlight';
 
 interface YAMLPreviewProps {
   yaml: string;
@@ -12,31 +13,7 @@ interface YAMLPreviewProps {
   className?: string;
 }
 
-// Syntax highlighting for YAML
-function highlightYAML(yaml: string): Array<{ lineNum: number; html: string }> {
-  return yaml.split('\n').map((line, i) => {
-    const html = line
-      // Variable store references — canonical ${var:KEY} plus the
-      // deprecated ${vault:KEY} alias still in flight.
-      .replace(/(\$\{(?:vault|var):[^}]+\})/, '<span class="text-tertiary font-medium">$1</span>')
-      // Quoted strings (must run before key regex to avoid matching HTML class names)
-      .replace(/"([^"]*)"/, '<span class="text-status-running">"$1"</span>')
-      // Comments
-      .replace(/(#.*)$/, '<span class="text-text-muted italic">$1</span>')
-      // Keys (word followed by colon)
-      .replace(/^(\s*)([\w][\w.-]*)(:)/, '$1<span class="text-secondary">$2</span><span class="text-text-muted">$3</span>')
-      // Array items
-      .replace(/^(\s*)(-)(\s)/, '$1<span class="text-primary">$2</span>$3')
-      // Numbers
-      .replace(/:\s+(\d+)$/gm, ': <span class="text-primary-light">$1</span>')
-      // Booleans
-      .replace(/:\s+(true|false)$/gm, ': <span class="text-primary-light">$1</span>');
-    return { lineNum: i + 1, html };
-  });
-}
-
-// Display-only placeholder for a masked literal. Plain text with no markup
-// characters, so it is inert in the highlighted HTML.
+// Display-only placeholder for a masked literal.
 export const SECRET_MASK = '••••••••';
 
 export function SecretsToggle({ shown, onToggle }: { shown: boolean; onToggle: () => void }) {
@@ -95,7 +72,7 @@ export function YAMLPreview({ yaml, resourceType, className }: YAMLPreviewProps)
   // that consumes the YAML keep the real text.
   const masked = useMemo(() => maskYAMLSecrets(yaml, SECRET_MASK), [yaml]);
   const maskedCount = masked?.masked ?? 0;
-  const lines = highlightYAML(maskedCount > 0 && !showSecrets ? masked!.yaml : yaml);
+  const lines = (maskedCount > 0 && !showSecrets ? masked!.yaml : yaml).split('\n').map(highlightYAMLLine);
   const errorCount = issues.filter((i) => i.severity === 'error').length;
   const warningCount = issues.filter((i) => i.severity === 'warning').length;
 
@@ -146,15 +123,19 @@ export function YAMLPreview({ yaml, resourceType, className }: YAMLPreviewProps)
       <div className="flex-1 overflow-y-auto scrollbar-dark">
         {yaml.trim() ? (
           <div className="font-mono text-2xs leading-[1.7]">
-            {lines.map(({ lineNum, html }) => (
-              <div key={lineNum} className="flex group hover:bg-surface-overlay-1">
+            {lines.map((tokens, i) => (
+              <div key={i} className="flex group hover:bg-surface-overlay-1">
                 <span className="w-8 flex-shrink-0 text-right pr-3 text-text-muted select-none text-3xs leading-[1.87]">
-                  {lineNum}
+                  {i + 1}
                 </span>
-                <span
-                  className="flex-1 px-2 whitespace-pre"
-                  dangerouslySetInnerHTML={{ __html: html || '&nbsp;' }}
-                />
+                {/* Tokens render as text nodes so YAML values can never become markup. */}
+                <span className="flex-1 px-2 whitespace-pre">
+                  {tokens.length === 0
+                    ? '\u00A0'
+                    : tokens.map((token, j) => (
+                        <span key={j} className={token.className || undefined}>{token.text}</span>
+                      ))}
+                </span>
               </div>
             ))}
           </div>
