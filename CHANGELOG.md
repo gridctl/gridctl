@@ -6,6 +6,8 @@ All notable changes to gridctl will be documented in this file.
 
 ### Security
 
+- The web UI markdown sanitizer is DOMPurify 3.5.1. Versions through 3.4.18 match GHSA-hrxw-jjj6-2g2j, a high-severity advisory that fails the frontend security audit. With `SAFE_FOR_TEMPLATES` enabled, a nested form can reassemble a template expression when the sanitized string is parsed again. Skill markdown still uses the default sanitize call, which does not enable that option.
+
 - The Create new wizard's YAML preview rendered form values as HTML in the gateway UI origin. Values filled from an MCP Registry catalog entry, a fetched server card, or a saved draft, as well as typed values, could carry markup that the browser parsed, including event-handler attributes that run script with access to the stored gateway credential. The preview now renders every value as text. It also corrects three highlighting errors: numbers and booleans after a key (`port: 8080`) are highlighted, `${var:}` references show in the reference color, and a `#` inside a quoted string or URL is no longer styled as a comment. Affects v0.1.0-beta.3 through v1.0.0-rc.9.
 
 ### Features
