@@ -737,7 +737,7 @@ The server was unreachable during gridctl's registration attempt. Registration i
 
 ### OAuth server stays unregistered after login
 
-On v1.0.0-rc.3 through v1.0.0-rc.9, a hot reload of a stack with no `${secret:}` references does not publish the reloaded stack to the post-login hook. After login, an OAuth server added by reload stays unregistered, a server whose `url` or `auth` block was edited by reload is registered again from its pre-reload definition, and a server that was disabled at startup and enabled by reload stays unregistered. Restart the daemon with `gridctl destroy` then `gridctl apply`, or upgrade. A current build registers the reloaded server after login. See [Downstream OAuth](#downstream-oauth).
+On v1.0.0-rc.3 through v1.0.0-rc.9, a hot reload of a stack with no `${secret:}` references does not publish the reloaded stack to the post-login hook. After login, an OAuth server added by reload stays unregistered, a server whose `url` or `auth` block was edited by reload is registered again from its pre-reload definition, and a server that was disabled at startup and enabled by reload stays unregistered. Restart the daemon with `gridctl destroy` then `gridctl apply`, or upgrade to v1.0.0-rc.10 or later, which registers the reloaded server after login. See [Downstream OAuth](#downstream-oauth).
 
 ### Client shows "gridctl-gateway" instead of my config entry name
 

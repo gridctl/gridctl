@@ -4,6 +4,8 @@ All notable changes to gridctl will be documented in this file.
 
 ## [Unreleased]
 
+## [1.0.0-rc.10] - 2026-12-04
+
 ### Security
 
 - The web UI markdown sanitizer is DOMPurify 3.5.1. Versions through 3.4.18 match GHSA-hrxw-jjj6-2g2j, a high-severity advisory that fails the frontend security audit. With `SAFE_FOR_TEMPLATES` enabled, a nested form can reassemble a template expression when the sanitized string is parsed again. Skill markdown still uses the default sanitize call, which does not enable that option.
