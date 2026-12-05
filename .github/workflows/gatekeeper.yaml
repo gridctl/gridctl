@@ -113,11 +113,12 @@ jobs:
 
   integration:
     runs-on: ubuntu-latest
-    # The whole suite takes about 17 minutes on a hosted runner (about 20
-    # under Podman) and the go test budget below is 30 minutes, so a slow
-    # runner cannot exhaust the package timeout before a genuinely hung test
-    # would. The job limit leaves room for runtime setup on top of that budget.
-    timeout-minutes: 35
+    # The whole suite takes about 24 minutes on a hosted runner (about 28
+    # under Podman, measured December 2026) and the go test budget below is
+    # 45 minutes, so a slow runner cannot exhaust the package timeout before a
+    # genuinely hung test would. The job limit leaves room for runtime setup on
+    # top of that budget.
+    timeout-minutes: 50
     env:
       GRIDCTL_RUNTIME: docker
 
@@ -159,7 +160,7 @@ jobs:
             --summary "${RUNNER_TEMP}/integration-scenarios.json" \
             --capture "${RUNNER_TEMP}/integration-capture.json" \
             -- \
-            -tags=integration -timeout 30m ./tests/integration/...
+            -tags=integration -timeout 45m ./tests/integration/...
 
       - name: Slowest tests
         if: always()
@@ -221,8 +222,8 @@ jobs:
     # whatever build is current — so the network stack is provisioned explicitly
     # below rather than inherited from the image (#1092).
     runs-on: ubuntu-24.04
-    # Same 30-minute go test budget as the integration job above.
-    timeout-minutes: 35
+    # Same 45-minute go test budget as the integration job above.
+    timeout-minutes: 50
 
     env:
       # netavark and aardvark-dns release in lockstep and must stay on the same
@@ -364,7 +365,7 @@ jobs:
             --summary "${RUNNER_TEMP}/podman-scenarios.json" \
             --capture "${RUNNER_TEMP}/podman-integration-capture.json" \
             -- \
-            -tags=integration -timeout 30m ./tests/integration/...
+            -tags=integration -timeout 45m ./tests/integration/...
 
       - name: Slowest tests
         if: always()

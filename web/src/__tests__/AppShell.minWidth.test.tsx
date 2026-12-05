@@ -143,7 +143,9 @@ describe('AppShell minimum width state', () => {
     });
     await waitFor(() => expect(heading()).toBeNull());
     expect(wrapper).not.toHaveAttribute('inert');
-    expect(field).toHaveFocus();
+    // Focus moves in a passive effect after the render that removes the
+    // state, so it can land a tick after the heading is gone.
+    await waitFor(() => expect(field).toHaveFocus());
 
     act(() => {
       dialog.remove();
