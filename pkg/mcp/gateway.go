@@ -35,22 +35,18 @@ var ErrReadyTimeout = errors.New("ready timeout")
 
 // MCPServerConfig contains configuration for connecting to an MCP server.
 type MCPServerConfig struct {
-	// sensitiveCalls is trusted construction metadata, never a wire annotation.
-	sensitiveCalls       bool
 	ExecutionRequested   *execution.Report
 	ExecutionBeforeStart func(context.Context) error
 	ExecutionCheck       func(context.Context) (*execution.Report, error)
 	Execution            *execution.ExecutionConfig
 	Name                 string
 	Transport            Transport
-	Endpoint             string // For HTTP/SSE transport
-	ContainerID          string // For Docker Stdio transport
-	External             bool   // True for external URL servers (no container)
-	LocalProcess         bool   // True for local process servers (no container)
-	SSH                  bool   // True for SSH servers (remote process over SSH)
-	OpenAPI              bool   // True for OpenAPI-based servers
-	A2A                  bool   // True for outbound A2A sources
-	A2AConfig            *A2AClientConfig
+	Endpoint             string               // For HTTP/SSE transport
+	ContainerID          string               // For Docker Stdio transport
+	External             bool                 // True for external URL servers (no container)
+	LocalProcess         bool                 // True for local process servers (no container)
+	SSH                  bool                 // True for SSH servers (remote process over SSH)
+	OpenAPI              bool                 // True for OpenAPI-based servers
 	Command              []string             // For local process or SSH transport
 	WorkDir              string               // For local process transport
 	Env                  map[string]string    // For local process or SSH transport
@@ -190,8 +186,7 @@ func isTerminalRegistrationError(err error) bool {
 
 // registrationKind is the kind recorded when registration is attempted.
 // It outlives a failed attempt, including needs-auth, until the server
-// is unregistered. Endpoint is blank when A2A is set, matching a
-// registered status row. The record holds no credentials.
+// is unregistered. The record holds no credentials.
 type registrationKind struct {
 	ExpectedRegistration
 	Endpoint string
@@ -199,8 +194,6 @@ type registrationKind struct {
 
 // Gateway aggregates multiple MCP servers into a single endpoint.
 type Gateway struct {
-	capabilities *CapabilityStore
-	cardTrust    *CardTrustService
 	// registrationKinds retains the kind of a server whose registration
 	// was attempted, until UnregisterMCPServerContext. An auth-state row
 	// with no serverMeta reads it when no newer declaration is
@@ -340,11 +333,9 @@ type Gateway struct {
 func NewGateway() *Gateway {
 	lifeCtx, lifeCancel := context.WithCancel(context.Background())
 	g := &Gateway{
-		capabilities: NewCapabilityStore(),
-		cardTrust:    NewCardTrustService(nil),
-		router:       NewRouter(),
-		sessions:     NewSessionManager(),
-		logger:       logging.NewDiscardLogger(),
+		router:   NewRouter(),
+		sessions: NewSessionManager(),
+		logger:   logging.NewDiscardLogger(),
 		serverInfo: ServerInfo{
 			Name:    "gridctl-gateway",
 			Version: "dev",
@@ -395,8 +386,7 @@ func (g *Gateway) SetToolCallObserver(obs ToolCallObserver) {
 }
 
 // SetDispatchObserver sets the observer notified once at the end of every
-// tools/call return path. Nil disables it. Sensitive executions pass the
-// operation category, never the resolved tool name.
+// tools/call return path. Nil disables it.
 func (g *Gateway) SetDispatchObserver(obs DispatchObserver) {
 	g.mu.Lock()
 	defer g.mu.Unlock()
@@ -730,8 +720,7 @@ func (g *Gateway) ResetServerPins(serverName string) error {
 }
 
 // UnblockServer clears the schema-pin hold on serverName. A change notifies
-// connected clients. The A2A approval path calls this only after its own
-// clean tool pin verification.
+// connected clients.
 func (g *Gateway) UnblockServer(serverName string) {
 	g.setServerPinHeld(serverName, false)
 }
@@ -844,10 +833,8 @@ func (g *Gateway) pinningEnabledForServer(serverName string) bool {
 	return true
 }
 
-// handlePinDrift applies the configured drift policy. drifts is the tool
-// drift list after card and identity rows are removed. verifiedClean is
-// true only when VerifyOrPin succeeded with zero drifts before that filter,
-// so a card-only drift neither sets nor clears a hold. A clean verification
+// handlePinDrift applies the configured drift policy. verifiedClean is true
+// only when VerifyOrPin succeeded with zero drifts. A clean verification
 // clears a hold in either mode and reports whether one was actually released.
 // A verification error must not reach here. Must not refresh the router or
 // start a listen loop: registration and replica recovery call this with
@@ -1096,7 +1083,7 @@ func (g *Gateway) attemptPendingRegistration(ctx context.Context, name, policy s
 	// gated by the same backoff as the connect attempt.
 	for i := range cfgs {
 		c := cfgs[i]
-		if c.Transport != TransportStdio || c.External || c.LocalProcess || c.SSH || c.OpenAPI || c.A2A ||
+		if c.Transport != TransportStdio || c.External || c.LocalProcess || c.SSH || c.OpenAPI ||
 			c.ContainerID == "" || g.dockerCli == nil {
 			continue
 		}
@@ -1151,7 +1138,7 @@ func applyDownstreamHeaders(client *Client, cfg MCPServerConfig) {
 // dedicated probe context that never reaches buildAgentClient, so it cannot
 // kill a spawned child process.
 func (g *Gateway) probePendingEndpoint(ctx context.Context, cfg MCPServerConfig) error {
-	if cfg.OpenAPI || cfg.A2A || cfg.LocalProcess || cfg.SSH || cfg.Transport == TransportStdio {
+	if cfg.OpenAPI || cfg.LocalProcess || cfg.SSH || cfg.Transport == TransportStdio {
 		return nil
 	}
 	probeCtx, cancel := context.WithTimeout(ctx, pendingProbeTimeout)
@@ -1328,14 +1315,6 @@ func (g *Gateway) checkReplicaHealth(ctx context.Context, serverName string, set
 	}
 	g.setReplicaStatusLocked(serverName, replica.ID(), status)
 	g.healthMu.Unlock()
-
-	if _, ok := client.(*A2AClient); ok {
-		// Local card trust is not transport liveness. Keep the adapter routable
-		// so hash-bound approval takes effect immediately, even between health
-		// ticks. Its synchronized admission gate rejects every unapproved call.
-		replica.SetHealthy(true)
-		return
-	}
 
 	if err == nil {
 		replica.SetHealthy(true)
@@ -1636,12 +1615,6 @@ func (g *Gateway) Close() {
 	}
 	g.stopDownstreamRefreshTimers()
 
-	if err := g.cardTrust.close(context.Background()); err != nil {
-		g.logger.Error("card trust shutdown failed", "error", err)
-	}
-	if g.capabilities != nil {
-		g.capabilities.Close()
-	}
 	if g.cancel != nil {
 		g.cancel()
 	}
@@ -1673,9 +1646,6 @@ func (g *Gateway) RegisterMCPServer(ctx context.Context, cfg MCPServerConfig) er
 // first tool call — except when IdleToZero=true and Min=0, in which case the
 // first tool call triggers a cold-start spawn instead.
 func (g *Gateway) RegisterAutoscaler(ctx context.Context, template MCPServerConfig, policy string, spawner Spawner, autoscale AutoscalePolicy) error {
-	if template.A2A {
-		return errors.New("a2a: autoscale is unsupported")
-	}
 	if template.Name == "" {
 		return fmt.Errorf("register autoscaler: empty name")
 	}
@@ -1826,13 +1796,8 @@ func (g *Gateway) RegisterMCPReplicaSet(ctx context.Context, name, policy string
 }
 
 // registrationKindFromConfig copies the kind fields Status uses for a
-// server that has not committed. A2A rows blank the endpoint, matching
-// the registered status path.
+// server that has not committed.
 func registrationKindFromConfig(name string, cfg MCPServerConfig) registrationKind {
-	endpoint := cfg.Endpoint
-	if cfg.A2A {
-		endpoint = ""
-	}
 	return registrationKind{
 		ExpectedRegistration: ExpectedRegistration{
 			Name:         name,
@@ -1841,9 +1806,8 @@ func registrationKindFromConfig(name string, cfg MCPServerConfig) registrationKi
 			LocalProcess: cfg.LocalProcess,
 			SSH:          cfg.SSH,
 			OpenAPI:      cfg.OpenAPI,
-			A2A:          cfg.A2A,
 		},
-		Endpoint: endpoint,
+		Endpoint: cfg.Endpoint,
 	}
 }
 
@@ -1902,7 +1866,6 @@ func (g *Gateway) registerReplicaSet(ctx context.Context, name, policy string, c
 	// same logical config modulo per-replica runtime handles.
 	canonical := cfgs[0]
 	canonical.Name = name
-	canonical.sensitiveCalls = canonical.sensitiveCalls || canonical.A2A
 	func() {
 		g.mu.Lock()
 		defer g.mu.Unlock()
@@ -1912,17 +1875,11 @@ func (g *Gateway) registerReplicaSet(ctx context.Context, name, policy string, c
 	// Schema pinning: verify or pin on first registration. Pins are per-server
 	// (not per-replica) — all replicas should expose the same tools.
 	if err := g.verifyClientPins(ctx, name, clients[0]); err != nil {
-		_, a2a := clients[0].(*A2AClient)
-		if !a2a || !errors.Is(err, errCardApprovalRequired) {
-			g.pendingMu.Unlock()
-			for _, client := range clients {
-				closeAgentClient(client)
-			}
-			return err
+		g.pendingMu.Unlock()
+		for _, client := range clients {
+			closeAgentClient(client)
 		}
-		// Keep an unapproved A2A instance registered with no candidate tools.
-		// Hash-bound approval publishes that same instance; storage failures
-		// above still fail registration rather than becoming pending trust.
+		return err
 	}
 
 	// A concurrent commit for the same name can land between a caller's
@@ -1995,8 +1952,7 @@ func (g *Gateway) registrationGenIs(name string, gen uint64) bool {
 
 // BuildAgentClient creates, connects, and initializes an AgentClient from a
 // single MCPServerConfig. Callers compose server metadata, health, and routing
-// separately. A2A initialization always verifies mandatory card pins before it
-// can publish tools. Exported so Spawner implementations
+// separately. Exported so Spawner implementations
 // in pkg/controller can reuse the transport switch rather than duplicating it.
 // Successful process clients outlive the operation context and must be closed
 // by their owner. Cancellation during construction terminates the child.
@@ -2031,15 +1987,12 @@ func (g *Gateway) buildAgentClient(ctx context.Context, cfg MCPServerConfig) (re
 		return nil, err
 	}
 	if cfg.Execution != nil && !cfg.LocalProcess {
-		if cfg.External || cfg.SSH || cfg.OpenAPI || cfg.A2A || cfg.ExecutionCheck == nil {
+		if cfg.External || cfg.SSH || cfg.OpenAPI || cfg.ExecutionCheck == nil {
 			return nil, terminalRegistration(fmt.Errorf("execution: required admission unavailable"))
 		}
 		if _, err := cfg.ExecutionCheck(ctx); err != nil {
 			return nil, err
 		}
-	}
-	if cfg.A2A {
-		return g.buildA2AClient(ctx, cfg)
 	}
 	g.logger.Info("connecting to MCP server", "name", cfg.Name, "transport", cfg.Transport)
 
@@ -2269,17 +2222,12 @@ func (g *Gateway) UnregisterMCPServerContext(ctx context.Context, name string) e
 	// generation and aborts. The reverse order lets a commit re-add the
 	// server between the teardown and the bump.
 	g.pendingMu.Lock()
-	if err := g.cardTrust.unregisterCurrent(ctx, name); err != nil {
-		g.pendingMu.Unlock()
-		return err
-	}
 	g.regGen[name]++
 	g.cancelListenLoopLocked(name)
 	delete(g.registrationKinds, name)
 	delete(g.pending, name)
 	delete(g.awaiting, name)
 	delete(g.cleanupRan, name)
-	g.capabilities.retireServer(name)
 	set := g.router.GetReplicaSet(name)
 	var promptDecl, resourceDecl bool
 	var memberTools []string
@@ -2376,7 +2324,6 @@ type ExpectedRegistration struct {
 	LocalProcess bool
 	SSH          bool
 	OpenAPI      bool
-	A2A          bool
 }
 
 // ExpectRegistration records servers that must be attempted before /ready
@@ -2692,7 +2639,7 @@ func (g *Gateway) RestartMCPServer(ctx context.Context, name string) error {
 	g.UnregisterMCPServer(name)
 
 	// For stdio (container) transport, restart the Docker container.
-	if cfg.Transport == TransportStdio && !cfg.External && !cfg.LocalProcess && !cfg.SSH && !cfg.OpenAPI && !cfg.A2A {
+	if cfg.Transport == TransportStdio && !cfg.External && !cfg.LocalProcess && !cfg.SSH && !cfg.OpenAPI {
 		if err := g.restartManagedContainer(ctx, name, cfg.ContainerID, stdioContainerStopTimeout, cfg.Execution, cfg.ExecutionBeforeStart); err != nil {
 			if cfg.Execution != nil && cfg.ExecutionBeforeStart == nil {
 				return err
@@ -3012,7 +2959,6 @@ func (g *Gateway) CallCanonicalTool(ctx context.Context, params ToolCallParams) 
 }
 
 func (g *Gateway) dispatchToolsCall(ctx context.Context, params ToolCallParams, opts dispatchOptions) (*ToolCallResult, CallOutcome, error) {
-	ctx = withSensitiveExecution(ctx)
 	// Root span for the whole tool-call handle. Routing, cold start, the
 	// downstream client call, and format conversion all nest under it so the
 	// buffer finalises one multi-span trace per call. Code-mode inner calls
@@ -3044,8 +2990,6 @@ func (g *Gateway) dispatchToolsCall(ctx context.Context, params ToolCallParams, 
 	var (
 		rpcCode             *int
 		downstreamIsError   bool
-		sensitive           bool
-		sensitiveCategory   string
 		resolvedServer      string
 		resolvedTool        string
 		replicaID           int
@@ -3056,8 +3000,6 @@ func (g *Gateway) dispatchToolsCall(ctx context.Context, params ToolCallParams, 
 		usage               ToolCallSummary
 		hasUsage            bool
 	)
-	// Runs before rootSpan.End (registered above) so a sensitive re-stamp
-	// replaces the real tool name before the span is exported.
 	defer func() {
 		g.finishToolCallSpan(ctx, rootSpan, &state, toolCallFinish{
 			started:             started,
@@ -3065,8 +3007,6 @@ func (g *Gateway) dispatchToolsCall(ctx context.Context, params ToolCallParams, 
 			bareTool:            bareTool,
 			rpcCode:             rpcCode,
 			downstreamIsError:   downstreamIsError,
-			sensitive:           sensitive,
-			sensitiveCategory:   sensitiveCategory,
 			resolvedServer:      resolvedServer,
 			resolvedTool:        resolvedTool,
 			replicaID:           replicaID,
@@ -3351,33 +3291,8 @@ func (g *Gateway) dispatchToolsCall(ctx context.Context, params ToolCallParams, 
 	// Resolve actual transport type from server metadata.
 	g.mu.RLock()
 	serverCfg, hasMeta := g.serverMeta[client.Name()]
-	resultLimit := g.maxToolResultBytes
 	g.mu.RUnlock()
-	if serverCfg.sensitiveCalls || serverCfg.A2A {
-		markSensitiveExecution(ctx)
-		sensitive = true
-		sensitiveCategory = sensitiveOperation(toolName)
-		// Replace the real tool name on the root span before any return,
-		// including the A2A number-preservation failure below.
-		if rootSpan.IsRecording() {
-			rootSpan.SetName(toolsCallSpanName(sensitiveCategory))
-			tracing.SetAttributesWithAliases(rootSpan,
-				attribute.String(string(tracing.AttrGenAIToolName), sensitiveCategory),
-			)
-		}
-		if routeSpan.IsRecording() {
-			tracing.SetAttributesWithAliases(routeSpan,
-				attribute.String(string(tracing.AttrGenAIToolName), sensitiveCategory),
-			)
-		}
-	}
 	routeSpan.End()
-	if serverCfg.A2A {
-		ctx = context.WithValue(ctx, a2aResultBudgetKey{}, resultLimit)
-		if err := params.preserveA2ANumbers(); err != nil {
-			return a2aErrorResult(err, ""), state.outcome, nil
-		}
-	}
 	transport = resolveTransportAttrs(serverCfg, hasMeta)
 	if rootSpan.IsRecording() {
 		rootAttrs := []attribute.KeyValue{
@@ -3394,9 +3309,6 @@ func (g *Gateway) dispatchToolsCall(ctx context.Context, params ToolCallParams, 
 	}
 
 	toolLabel := toolName
-	if sensitive {
-		toolLabel = sensitiveCategory
-	}
 	// Child span: downstream client call.
 	ctx, span := tracer.Start(ctx, toolsCallSpanName(toolLabel), trace.WithSpanKind(trace.SpanKindClient))
 	defer span.End()
@@ -3434,24 +3346,9 @@ func (g *Gateway) dispatchToolsCall(ctx context.Context, params ToolCallParams, 
 	downstreamAttempted = true
 	attempt.SetResolved(client.Name(), toolName, replicaID)
 	attempt.SetDownstreamDuration(duration)
-	if isSensitiveExecution(ctx) {
-		observedResult := result
-		if err != nil {
-			observedResult = nil
-		}
-		observation := sensitiveObservation(client.Name(), replicaID, toolName, duration, params.Arguments, observedResult)
-		sensitiveCategory = observation.Operation
-		usage = observation.Usage
-		hasUsage = true
-		g.observeSensitiveCall(span, observation)
-	}
 
 	if err != nil {
 		diagnosticErr := sanitizedCallError(err)
-		if isSensitiveExecution(ctx) {
-			err = safeCallError(err)
-			diagnosticErr = err
-		}
 		rpcCode = jsonRPCCode(err)
 		span.RecordError(diagnosticErr)
 		span.SetStatus(codes.Error, diagnosticErr.Error())
@@ -3484,9 +3381,7 @@ func (g *Gateway) dispatchToolsCall(ctx context.Context, params ToolCallParams, 
 	g.applyTruncation(client.Name(), toolName, result)
 
 	// Format conversion: convert JSON content to the configured output format
-	if !isSensitiveExecution(ctx) {
-		g.applyFormatConversion(ctx, client.Name(), result)
-	}
+	g.applyFormatConversion(ctx, client.Name(), result)
 
 	// Notify the tool-call observer. Observers that implement ClientObserver
 	// receive the call synchronously (with ctx + client attribution) so they
@@ -3495,7 +3390,7 @@ func (g *Gateway) dispatchToolsCall(ctx context.Context, params ToolCallParams, 
 	g.mu.RLock()
 	obs := g.toolCallObserver
 	g.mu.RUnlock()
-	if obs != nil && !isSensitiveExecution(ctx) {
+	if obs != nil {
 		clientID := logging.RedactString(attributionID(ctx))
 		if co, ok := obs.(ClientObserver); ok {
 			summary := co.ObserveToolCallWithClient(ctx, ToolCallObservation{
@@ -3606,7 +3501,7 @@ const maxFormatPayloadSize = 1 << 20
 // applyFormatConversion converts tool result content to the configured output format.
 // It modifies result.Content in place. On any failure, content is left unchanged.
 func (g *Gateway) applyFormatConversion(ctx context.Context, serverName string, result *ToolCallResult) {
-	if result == nil || result.IsError || result.atomicResult {
+	if result == nil || result.IsError {
 		return
 	}
 
@@ -3686,7 +3581,7 @@ const defaultMaxToolResultBytes = 65536
 // byte-clipped JSON document is invalid, and clients fall back to Content per the
 // MCP spec. The drop is surfaced as a text notice so it is never silent.
 func (g *Gateway) applyTruncation(serverName, toolName string, result *ToolCallResult) {
-	if result == nil || result.atomicResult {
+	if result == nil {
 		return
 	}
 
@@ -3803,13 +3698,11 @@ type MCPServerStatus struct {
 	ResourceCollisions    int                        `json:"resourceCollisions"`
 	ResourceListError     string                     `json:"resourceListError,omitempty"`
 	Description           string                     `json:"description,omitempty"`
-	External              bool                       `json:"external"`          // True for external URL servers
-	LocalProcess          bool                       `json:"localProcess"`      // True for local process servers
-	SSH                   bool                       `json:"ssh"`               // True for SSH servers
-	SSHHost               string                     `json:"sshHost,omitempty"` // SSH hostname
-	OpenAPI               bool                       `json:"openapi"`           // True for OpenAPI servers
-	A2A                   bool                       `json:"a2a,omitempty"`     // True for outbound A2A sources
-	A2AStatus             *A2AStatus                 `json:"a2aStatus,omitempty"`
+	External              bool                       `json:"external"`               // True for external URL servers
+	LocalProcess          bool                       `json:"localProcess"`           // True for local process servers
+	SSH                   bool                       `json:"ssh"`                    // True for SSH servers
+	SSHHost               string                     `json:"sshHost,omitempty"`      // SSH hostname
+	OpenAPI               bool                       `json:"openapi"`                // True for OpenAPI servers
 	OpenAPISpec           string                     `json:"openapiSpec,omitempty"`  // OpenAPI spec location
 	OutputFormat          string                     `json:"outputFormat,omitempty"` // Configured output format (empty = json default)
 	Healthy               *bool                      `json:"healthy,omitempty"`      // Health check result (nil if not yet checked)
@@ -3857,7 +3750,7 @@ type MCPServerStatus struct {
 
 	// SubscriptionStream reports the downstream subscriptions/listen loop:
 	// "open", "closed", or "unsupported". Omitted for handshake-era,
-	// OpenAPI, A2A, stdio, and process servers.
+	// OpenAPI, stdio, and process servers.
 	SubscriptionStream string     `json:"subscriptionStream,omitempty"`
 	AuthIssuer         string     `json:"authIssuer,omitempty"` // authorization server issuer, when known
 	AuthExpiry         *time.Time `json:"authExpiry,omitempty"` // access token expiry, when known
@@ -4052,9 +3945,6 @@ func (g *Gateway) Status() []MCPServerStatus {
 		toolNames := make([]string, len(tools))
 		for i, t := range tools {
 			toolNames[i] = t.Name
-			if meta.A2A {
-				toolNames[i] = logging.RedactString(t.Name)
-			}
 		}
 
 		// Resolve effective output format: server override > gateway default
@@ -4077,18 +3967,10 @@ func (g *Gateway) Status() []MCPServerStatus {
 			SSH:           meta.SSH,
 			SSHHost:       meta.SSHHost,
 			OpenAPI:       meta.OpenAPI,
-			A2A:           meta.A2A,
 			OutputFormat:  outputFormat,
 			ToolWhitelist: meta.Tools,
 			Description:   meta.Description,
 			PinHeld:       g.serverBlocked(name),
-		}
-		if meta.A2A {
-			status.Endpoint = ""
-			status.ToolWhitelist = make([]string, len(meta.Tools))
-			for i, name := range meta.Tools {
-				status.ToolWhitelist[i] = logging.RedactString(name)
-			}
 		}
 		if client != nil {
 			status.ProtocolVersion = protocolVersionOf(client)
@@ -4096,9 +3978,6 @@ func (g *Gateway) Status() []MCPServerStatus {
 			status.Capabilities = downstreamCapabilityStatus(client)
 			status.NotCarried = notCarriedFor(client, g.strippedClientCapabilities(name))
 			status.SubscriptionStream = g.subscriptionStreamFor(name, client)
-			if a2a, ok := client.(*A2AClient); ok {
-				status.A2AStatus = a2a.status()
-			}
 		}
 		cached := g.router.ResourceStatus(name)
 		status.PromptCount = cached.PromptCount
@@ -4253,7 +4132,6 @@ func (g *Gateway) Status() []MCPServerStatus {
 			LocalProcess: decl.LocalProcess,
 			SSH:          decl.SSH,
 			OpenAPI:      decl.OpenAPI,
-			A2A:          decl.A2A,
 			Initialized:  false,
 			Tools:        []string{},
 		})
@@ -4406,10 +4284,10 @@ func (g *Gateway) strippedClientCapabilities(server string) []string {
 }
 
 // applyAuthRowKind fills kind fields on an auth-state row that has no
-// serverMeta. A pending declaration wins on the five kind flags and on a
+// serverMeta. A pending declaration wins on the four kind flags and on a
 // non-empty transport. A retained record supplies the endpoint, and the
 // transport when the declaration left it empty, only when those flags
-// agree. With no declaration, the record supplies all seven fields. With
+// agree. With no declaration, the record supplies all six fields. With
 // neither, the row is unchanged.
 func applyAuthRowKind(row *MCPServerStatus, decl ExpectedRegistration, hasDecl bool, rec registrationKind, hasRec bool) {
 	if hasDecl {
@@ -4417,7 +4295,6 @@ func applyAuthRowKind(row *MCPServerStatus, decl ExpectedRegistration, hasDecl b
 		row.LocalProcess = decl.LocalProcess
 		row.SSH = decl.SSH
 		row.OpenAPI = decl.OpenAPI
-		row.A2A = decl.A2A
 		if decl.Transport != "" {
 			row.Transport = decl.Transport
 		}
@@ -4438,7 +4315,6 @@ func applyAuthRowKind(row *MCPServerStatus, decl ExpectedRegistration, hasDecl b
 	row.LocalProcess = rec.LocalProcess
 	row.SSH = rec.SSH
 	row.OpenAPI = rec.OpenAPI
-	row.A2A = rec.A2A
 }
 
 // authKindFlagsEqual reports whether two declarations name the same kind.
@@ -4447,6 +4323,5 @@ func authKindFlagsEqual(a, b ExpectedRegistration) bool {
 	return a.External == b.External &&
 		a.LocalProcess == b.LocalProcess &&
 		a.SSH == b.SSH &&
-		a.OpenAPI == b.OpenAPI &&
-		a.A2A == b.A2A
+		a.OpenAPI == b.OpenAPI
 }

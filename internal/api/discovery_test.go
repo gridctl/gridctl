@@ -65,7 +65,6 @@ func TestPublicDiscoveryRoutes_Invariants(t *testing.T) {
 		{pattern: "/groups/{name}/mcp", method: http.MethodGet},
 		{pattern: "/groups/{name}/sse", method: http.MethodGet},
 		{pattern: "/api/status", method: http.MethodGet},
-		{pattern: "/a2a/x", method: http.MethodGet},
 		{pattern: "/mcp/server-card", method: http.MethodPost},
 	}
 	for _, entry := range bad {

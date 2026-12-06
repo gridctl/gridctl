@@ -9,7 +9,7 @@ import (
 
 // authMiddleware returns middleware that validates bearer tokens or API keys.
 // If token is empty, all requests pass through (no auth configured).
-// Auth is only enforced on protected paths (API, MCP, A2A endpoints).
+// Auth is only enforced on protected paths (API and MCP endpoints).
 // Static web UI files are served without authentication.
 func authMiddleware(authType, token, header string, next http.Handler) http.Handler {
 	if token == "" {
@@ -52,7 +52,7 @@ func authMiddleware(authType, token, header string, next http.Handler) http.Hand
 }
 
 // isProtectedPath returns true for paths that require authentication:
-// API, MCP (including groups), SSE, A2A, and well-known endpoints.
+// API, MCP (including groups), SSE, and well-known endpoints.
 // Enumerated public discovery documents are exempt before the prefix cases,
 // so a card under /groups/ or /.well-known/ is not opened by a prefix rule.
 func isProtectedPath(path string) bool {
@@ -69,8 +69,6 @@ func isProtectedPath(path string) bool {
 	case path == "/sse":
 		return true
 	case path == "/message":
-		return true
-	case strings.HasPrefix(path, "/a2a/"):
 		return true
 	case strings.HasPrefix(path, "/.well-known/"):
 		return true

@@ -101,7 +101,7 @@ func TestFilterEnvironment_SSHSocketUnderRuntimeDir(t *testing.T) {
 		"PATH=/usr/bin",
 		"XDG_RUNTIME_DIR=/run/user/1000",
 		"SSH_AUTH_SOCK=/run/user/1000/ssh-agent.sock",
-		"GRIDCTL_EXPERIMENTAL_A2A=1",
+		"GRIDCTL_EXPERIMENTAL_SAMPLE=1",
 		"GRIDCTL_HOME=/should/not/copy",
 		"GRIDCTL_RUNTIME=podman",
 	}
@@ -112,7 +112,7 @@ func TestFilterEnvironment_SSHSocketUnderRuntimeDir(t *testing.T) {
 	if len(skipped) != 0 {
 		t.Fatalf("skipped = %v", skipped)
 	}
-	want := []string{"PATH", "GRIDCTL_RUNTIME", "GRIDCTL_EXPERIMENTAL_A2A", "SSH_AUTH_SOCK"}
+	want := []string{"PATH", "GRIDCTL_RUNTIME", "GRIDCTL_EXPERIMENTAL_SAMPLE", "SSH_AUTH_SOCK"}
 	if len(kept) != len(want) {
 		t.Fatalf("kept = %+v, want keys %v", kept, want)
 	}

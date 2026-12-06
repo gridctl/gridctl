@@ -6,9 +6,6 @@ import (
 )
 
 // DispatchObservation is the metadata-only record of one tools/call return.
-// Sensitive executions carry the operation category in ToolName, omit
-// ClientName, and include only local token estimates. The real tool name
-// never enters a sensitive observation.
 type DispatchObservation struct {
 	ServerName string
 	ToolName   string
@@ -33,7 +30,6 @@ type DispatchObservation struct {
 	Stage               string
 	Reason              string
 	ErrorType           string
-	Sensitive           bool
 	Usage               ToolCallSummary
 	HasUsage            bool
 }

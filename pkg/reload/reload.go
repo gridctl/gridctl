@@ -423,11 +423,8 @@ func (h *Handler) applyMCPServerChanges(ctx context.Context, diff MCPServerDiff,
 			result.Errors = append(result.Errors, fmt.Sprintf("failed to retire %s: %v", server.Name, err))
 		}
 
-		// Card trust survives removal; re-addition must compare the stored identity.
-		if server.A2A == nil {
-			if err := h.gateway.ResetServerPins(server.Name); err != nil {
-				h.logger.Warn("failed to reset schema pins for removed server", "name", server.Name, "error", err)
-			}
+		if err := h.gateway.ResetServerPins(server.Name); err != nil {
+			h.logger.Warn("failed to reset schema pins for removed server", "name", server.Name, "error", err)
 		}
 
 		// Stop and remove container(s) if the server was container-based. For
@@ -552,9 +549,9 @@ func (h *Handler) applyMCPServerChanges(ctx context.Context, diff MCPServerDiff,
 			}
 		}
 
-		// Card trust survives edits and is reconciled by configured identity.
-		// Legacy sources re-pin changed tool launch inputs on registration.
-		if change.Old.A2A == nil && change.New.A2A == nil && !config.ExecutionOnlyChange(change.Old, change.New) {
+		// Re-pin changed tool launch inputs on registration. Pool and boundary
+		// recreation that does not change those inputs keeps the existing pins.
+		if !config.ExecutionOnlyChange(change.Old, change.New) {
 			if err := h.gateway.ResetServerPins(change.Name); err != nil {
 				h.logger.Warn("failed to reset schema pins for modified server", "name", change.Name, "error", err)
 			}

@@ -323,10 +323,7 @@ func TestNotCarriedEntries_TasksNameWithoutExtensionPrefix(t *testing.T) {
 	}
 }
 
-func TestNotCarriedFor_EmptyGenerationAndA2A(t *testing.T) {
-	if (&A2AClient{}).Era() != "" {
-		t.Fatal("A2A client reported a generation; not-carried must stay off that path")
-	}
+func TestNotCarriedFor_EmptyGeneration(t *testing.T) {
 	client := newFakeRPCClient("agent", &fakeTransport{})
 	client.SetDownstreamCapabilities(Capabilities{Extensions: ext(SkillsExtensionID)})
 	client.SetDownstreamInstructions(true)
@@ -362,7 +359,7 @@ func TestGateway_Status_NotCarried(t *testing.T) {
 	agent := newFakeRPCClient("agent", &fakeTransport{})
 	agent.SetDownstreamCapabilities(Capabilities{Extensions: ext(SkillsExtensionID)})
 	g.Router().AddClient(agent)
-	g.SetServerMeta(MCPServerConfig{Name: "agent", A2A: true, Transport: TransportHTTP})
+	g.SetServerMeta(MCPServerConfig{Name: "agent", Transport: TransportHTTP})
 
 	g.recordStrippedCapabilities("echo", []string{"experimental"})
 

@@ -723,14 +723,14 @@ func TestExpectedRegistration_KindFlags(t *testing.T) {
 	local := expectedFromResult(runtime.MCPServerResult{Name: "echo", LocalProcess: true}, &config.Stack{
 		MCPServers: []config.MCPServer{{Name: "echo", Command: []string{"echo"}, Transport: "stdio"}},
 	})
-	if !local.LocalProcess || local.Transport != "" || local.External || local.A2A {
+	if !local.LocalProcess || local.Transport != "" || local.External {
 		t.Fatalf("local result = %+v, want LocalProcess and empty transport", local)
 	}
 
 	container := expectedFromResult(runtime.MCPServerResult{Name: "box"}, &config.Stack{
 		MCPServers: []config.MCPServer{{Name: "box", Image: "example:latest", Transport: "sse"}},
 	})
-	if container.Transport != mcp.TransportSSE || container.LocalProcess || container.External || container.OpenAPI || container.A2A {
+	if container.Transport != mcp.TransportSSE || container.LocalProcess || container.External || container.OpenAPI {
 		t.Fatalf("container result = %+v, want transport sse and no kind flags", container)
 	}
 
@@ -742,10 +742,6 @@ func TestExpectedRegistration_KindFlags(t *testing.T) {
 	cfg := expectedFromConfig(config.MCPServer{Name: "echo", Command: []string{"echo"}})
 	if !cfg.LocalProcess || cfg.Transport != mcp.TransportHTTP || cfg.External {
 		t.Fatalf("config local = %+v, want LocalProcess and resolved http transport", cfg)
-	}
-	a2a := expectedFromConfig(config.MCPServer{Name: "agent", A2A: &config.A2AConfig{Card: "https://example.com/card"}})
-	if !a2a.A2A || a2a.LocalProcess {
-		t.Fatalf("config a2a = %+v, want A2A", a2a)
 	}
 }
 

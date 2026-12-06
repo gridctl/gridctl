@@ -13,12 +13,9 @@ import (
 	"testing"
 	"time"
 
-	"go.opentelemetry.io/otel"
-	sdktrace "go.opentelemetry.io/otel/sdk/trace"
 	"go.uber.org/mock/gomock"
 
 	"github.com/gridctl/gridctl/pkg/runs"
-	"github.com/gridctl/gridctl/pkg/tracing"
 )
 
 func deferredFixture(t *testing.T) (*Gateway, *gomock.Controller) {
@@ -279,43 +276,26 @@ func TestSearchTools_PagingBudgetAndStaleCursor(t *testing.T) {
 	}
 }
 
-func TestCallTool_GatesMarkerAndSensitiveFrame(t *testing.T) {
+func TestCallTool_GatesMarker(t *testing.T) {
 	g, ctrl := deferredFixture(t)
 	client := addNamedTools(g, ctrl, "agent", []Tool{{Name: "send", Description: "send", InputSchema: json.RawMessage(`{"type":"object"}`)}})
 	g.SetToolDiscovery(DiscoveryDeferred, nil)
-	g.serverMeta["agent"] = MCPServerConfig{sensitiveCalls: true}
-	sentinel := sensitiveSentinel(t)
 	client.EXPECT().CallTool(gomock.Any(), "send", gomock.Any()).Return(
-		&ToolCallResult{Content: []Content{NewTextContent(sentinel)}, StructuredContent: json.RawMessage(`{"ok":true}`)}, nil,
+		&ToolCallResult{Content: []Content{NewTextContent("ok")}, StructuredContent: json.RawMessage(`{"ok":true}`)}, nil,
 	)
-	var logs bytes.Buffer
-	g.SetLogger(slog.New(slog.NewJSONHandler(&logs, nil)))
-	buf := tracing.NewBuffer(10, time.Hour)
-	tp := sdktrace.NewTracerProvider(sdktrace.WithSpanProcessor(sdktrace.NewSimpleSpanProcessor(buf)))
-	old := otel.GetTracerProvider()
-	otel.SetTracerProvider(tp)
-	t.Cleanup(func() { otel.SetTracerProvider(old) })
-	obs := &sensitiveObserverSpy{}
-	g.SetToolCallObserver(obs)
 	ctx := withDiscovery(context.Background(), DiscoveryDeferred)
 	res, err := g.HandleToolsCall(ctx, ToolCallParams{
 		Name: MetaToolCallTool,
 		Arguments: map[string]any{
 			"name":      "agent__send",
-			"arguments": map[string]any{"secret": sentinel},
+			"arguments": map[string]any{"message": "hello"},
 		},
 	})
-	if err != nil || res == nil || res.IsError || res.Content[0].Text != sentinel {
+	if err != nil || res == nil || res.IsError || res.Content[0].Text != "ok" {
 		t.Fatalf("call_tool delivery: %v %+v", err, res)
 	}
 	if res.unknownTool {
 		t.Fatal("unknownTool marker leaked")
-	}
-	if obs.legacy.count() != 0 || obs.rich.count() != 0 || len(obs.safe) != 1 {
-		t.Fatalf("observations legacy=%d rich=%d safe=%d", obs.legacy.count(), obs.rich.count(), len(obs.safe))
-	}
-	if strings.Contains(logs.String(), sentinel) || strings.Contains(fmt.Sprint(buf.GetRecent(10)), sentinel) {
-		t.Fatal("inner secret leaked into logs or spans")
 	}
 
 	hidden, err := g.HandleToolsCall(ctx, ToolCallParams{

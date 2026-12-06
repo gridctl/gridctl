@@ -435,7 +435,7 @@ func TestPinHold_VerifierAndUnregister(t *testing.T) {
 	t.Run("verifier error leaves the hold", func(t *testing.T) {
 		v.err = errors.New("boom")
 		if err := g.verifyClientPins(ctx, "srv", srv); err != nil {
-			t.Fatalf("non-A2A verifier error returned: %v", err)
+			t.Fatalf("verifier error returned: %v", err)
 		}
 		if !g.ServerPinHeld("srv") {
 			t.Fatal("verifier error cleared the hold")
@@ -756,44 +756,5 @@ func TestPinHold_Status(t *testing.T) {
 	}
 	if strings.Contains(string(raw), `"pinStatus":"blocked"`) || strings.Contains(string(raw), `"status":"blocked"`) {
 		t.Fatalf("status emitted pin status blocked: %s", raw)
-	}
-}
-
-func TestPinHold_A2ACardOnly(t *testing.T) {
-	ctx := context.Background()
-	g := NewGateway()
-	t.Cleanup(g.Close)
-	if err := g.SetCardPinStorage(ctx, &gatewayCardStorage{}); err != nil {
-		t.Fatal(err)
-	}
-	v := &pinHoldVerifier{drifts: []SchemaDrift{{Name: "_agent_card"}, {Name: "_agent_identity"}}}
-	g.SetSchemaVerifier(v, "block")
-	g.SetServerMeta(MCPServerConfig{Name: "agent"})
-	first := gatewayPinSnapshot{card: "first", gen: 1}
-	client := &gatewaySnapshotClient{snapshot: first}
-	if _, err := g.CardTrust().Register(ctx, "agent", first, func(context.Context) (PinSnapshot, error) {
-		return client.snapshot, nil
-	}, func() {}); err != nil {
-		t.Fatal(err)
-	}
-	if err := g.verifyClientPins(ctx, "agent", client); err != nil {
-		t.Fatal(err)
-	}
-	if g.ServerPinHeld("agent") {
-		t.Fatal("card-only drift set a hold")
-	}
-	g.setServerPinHeld("agent", true)
-	if err := g.verifyClientPins(ctx, "agent", client); err != nil {
-		t.Fatal(err)
-	}
-	if !g.ServerPinHeld("agent") {
-		t.Fatal("card-only drift cleared a hold")
-	}
-	v.drifts = nil
-	if err := g.verifyClientPins(ctx, "agent", client); err != nil {
-		t.Fatal(err)
-	}
-	if g.ServerPinHeld("agent") {
-		t.Fatal("clean tool verification left the hold")
 	}
 }

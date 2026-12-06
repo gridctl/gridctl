@@ -75,7 +75,7 @@ func newDiscoveryTable(entries []discoveryEntry) ([]discoveryEntry, error) {
 		if deniedDiscoveryPatterns[entry.pattern] {
 			return nil, fmt.Errorf("discovery route %s is an operational route", entry.pattern)
 		}
-		if strings.HasPrefix(entry.pattern, "/api/") || strings.HasPrefix(entry.pattern, "/a2a/") {
+		if strings.HasPrefix(entry.pattern, "/api/") {
 			return nil, fmt.Errorf("discovery route %s is an operational prefix", entry.pattern)
 		}
 		if strings.Count(entry.pattern, "{") > 1 || strings.Count(entry.pattern, "}") > 1 {

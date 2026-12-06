@@ -127,23 +127,6 @@ type ClientObserver interface {
 	ObserveToolCallWithClient(ctx context.Context, obs ToolCallObservation) ToolCallSummary
 }
 
-// SensitiveToolCallObservation is a payload-free value snapshot. It contains
-// neither caller labels nor references to arguments, results, or errors.
-type SensitiveToolCallObservation struct {
-	ServerName string
-	ReplicaID  int
-	Operation  string
-	Failed     bool
-	Duration   time.Duration
-	Usage      ToolCallSummary
-}
-
-// SensitiveToolCallObserver receives locally counted metadata for sensitive
-// calls. Legacy observers are skipped for these calls, even if client-aware.
-type SensitiveToolCallObserver interface {
-	ObserveSensitiveToolCall(SensitiveToolCallObservation)
-}
-
 // GateCall is the identity of one tool call as seen by a CallGate: enough to
 // key policy decisions, nothing more. ServerName is parsed from the prefixed
 // tool name and may be empty when the name is unparseable (gates that key on
@@ -537,7 +520,7 @@ func (a *ToolAnnotations) Clone() *ToolAnnotations {
 }
 
 // InputSchemaObject is a helper for building simple input schemas.
-// Use this when creating tools programmatically (e.g., A2A skill adapters).
+// Use this when creating tools programmatically.
 // For MCP tools received from servers, use json.RawMessage directly to
 // preserve the full JSON Schema without loss.
 type InputSchemaObject struct {
@@ -572,8 +555,6 @@ type ToolsListResult struct {
 type ToolCallParams struct {
 	Name      string         `json:"name"`
 	Arguments map[string]any `json:"arguments"`
-	// Retained only at upstream MCP ingress for lossless A2A application data.
-	rawArguments json.RawMessage
 
 	// InputResponses and RequestState are the MRTR retry fields
 	// (2026-07-28): a client retrying a call that returned
@@ -590,10 +571,6 @@ type ToolCallParams struct {
 type ToolCallResult struct {
 	Content []Content `json:"content"`
 	IsError bool      `json:"isError,omitempty"`
-
-	// atomicResult is set only by trusted adapters that reserve authority
-	// overhead and bound application content before committing their result.
-	atomicResult bool
 
 	// StructuredContent is the optional machine-readable result that the
 	// MCP spec allows alongside Content. Raw pass-through: the gateway
@@ -703,7 +680,7 @@ type RawListPage struct {
 }
 
 // ResourceLister is the optional interface for clients that can list
-// downstream resources. OpenAPI and A2A adapters do not implement it.
+// downstream resources. OpenAPI adapters do not implement it.
 type ResourceLister interface {
 	ListResources(ctx context.Context) (RawListPage, error)
 	ListResourceTemplates(ctx context.Context) (RawListPage, error)

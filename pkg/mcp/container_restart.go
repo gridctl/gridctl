@@ -96,7 +96,7 @@ func containerIDOf(client AgentClient) string {
 }
 
 func isManagedStdio(cfg MCPServerConfig) bool {
-	return cfg.Transport == TransportStdio && !cfg.External && !cfg.LocalProcess && !cfg.SSH && !cfg.OpenAPI && !cfg.A2A
+	return cfg.Transport == TransportStdio && !cfg.External && !cfg.LocalProcess && !cfg.SSH && !cfg.OpenAPI
 }
 
 // restartManagedContainer admits a hardened container when execution is set,

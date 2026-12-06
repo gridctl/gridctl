@@ -1,4 +1,4 @@
-// Package jsonrpc provides shared JSON-RPC 2.0 types used by MCP and A2A protocols.
+// Package jsonrpc provides shared JSON-RPC 2.0 types used by the MCP protocol.
 package jsonrpc
 
 import "encoding/json"

@@ -117,7 +117,7 @@ func TestOAuthHandler_MetadataCORSAndChallenge(t *testing.T) {
 	h.ServeHTTP(uw, unknown)
 	require.Equal(t, http.StatusNotFound, uw.Code)
 
-	for _, path := range []string{"/mcp", "/groups/release/mcp", "/api/status", "/sse", "/message", "/a2a/x", "/.well-known/oauth-protected-resource/groups/mcp"} {
+	for _, path := range []string{"/mcp", "/groups/release/mcp", "/api/status", "/sse", "/message", "/.well-known/oauth-protected-resource/groups/mcp"} {
 		req := loopbackRequest(http.MethodGet, path, nil)
 		w := httptest.NewRecorder()
 		h.ServeHTTP(w, req)

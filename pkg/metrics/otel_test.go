@@ -137,17 +137,16 @@ func TestOTelObserver_CompletedCall(t *testing.T) {
 	}
 }
 
-func TestOTelObserver_SensitiveOmitsClient(t *testing.T) {
+func TestOTelObserver_AttributesClient(t *testing.T) {
 	reader := withManualReader(t)
 	obs := NewOTelObserver(nil, nil)
 	obs.ObserveDispatch(context.Background(), mcp.DispatchObservation{
 		ServerName:          "agent",
 		ToolName:            "skill",
 		ClientName:          "claude",
-		Sensitive:           true,
 		HasReplica:          true,
 		DownstreamAttempted: true,
-		Transport:           tracing.TransportA2A,
+		Transport:           tracing.TransportHTTP,
 		NetworkTransport:    tracing.NetworkTCP,
 		MethodName:          tracing.MethodToolsCall,
 		OperationName:       tracing.OperationExecuteTool,
@@ -165,8 +164,8 @@ func TestOTelObserver_SensitiveOmitsClient(t *testing.T) {
 			t.Fatalf("missing %s", name)
 		}
 		for _, set := range attributeSets(m) {
-			if client, ok := attrString(set, tracing.AttrClientName); ok {
-				t.Fatalf("%s carried client %q", name, client)
+			if client, ok := attrString(set, tracing.AttrClientName); !ok || client != "claude" {
+				t.Fatalf("%s client = %q, want claude", name, client)
 			}
 			if tool, ok := attrString(set, tracing.AttrGenAIToolName); ok && tool != "skill" {
 				t.Fatalf("%s tool = %q, want skill", name, tool)

@@ -416,7 +416,6 @@ type mcpServerAPI struct {
 	LocalProcess bool              `json:"localProcess"`
 	SSH          bool              `json:"ssh"`
 	OpenAPI      bool              `json:"openapi"`
-	A2A          bool              `json:"a2a,omitempty"`
 	Healthy      *bool             `json:"healthy,omitempty"`
 	HealthError  string            `json:"healthError,omitempty"`
 	RegFailed    bool              `json:"registrationFailed,omitempty"`
@@ -601,7 +600,7 @@ func buildMCPRollup(servers []mcpServerAPI) []output.MCPServerRollup {
 			// show the same dash as a registration failure instead of
 			// container.
 			if srv.AuthStatus == "needs_auth" {
-				if !srv.External && !srv.LocalProcess && !srv.SSH && !srv.OpenAPI && !srv.A2A && srv.Transport == "" {
+				if !srv.External && !srv.LocalProcess && !srv.SSH && !srv.OpenAPI && srv.Transport == "" {
 					row.Type = "—"
 				}
 				row.State = fmt.Sprintf("needs auth (run 'gridctl auth login %s')", srv.Name)
@@ -612,7 +611,7 @@ func buildMCPRollup(servers []mcpServerAPI) []output.MCPServerRollup {
 			// with the failure reason and no replicas; show it as failed
 			// rather than omitting the row.
 			if srv.Healthy != nil && !*srv.Healthy {
-				if srv.RegFailed && !srv.External && !srv.LocalProcess && !srv.SSH && !srv.OpenAPI && !srv.A2A && srv.Transport == "" {
+				if srv.RegFailed && !srv.External && !srv.LocalProcess && !srv.SSH && !srv.OpenAPI && srv.Transport == "" {
 					row.Type = "—"
 				}
 				row.State = formatFailedState(srv.HealthError)
@@ -729,8 +728,6 @@ func mcpServerType(srv mcpServerAPI) string {
 		return "external"
 	case srv.OpenAPI:
 		return "openapi"
-	case srv.A2A:
-		return "a2a"
 	case srv.LocalProcess:
 		return "local-process"
 	case srv.SSH:

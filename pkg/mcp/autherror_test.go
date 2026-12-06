@@ -149,7 +149,7 @@ func TestRecordRegistrationFailure_AuthErrorBecomesNeedsAuth(t *testing.T) {
 	if found.AuthStatus != AuthStatusNeedsAuth {
 		t.Errorf("AuthStatus = %q, want %q", found.AuthStatus, AuthStatusNeedsAuth)
 	}
-	if found.External || found.LocalProcess || found.SSH || found.OpenAPI || found.A2A || found.Transport != "" || found.Endpoint != "" {
+	if found.External || found.LocalProcess || found.SSH || found.OpenAPI || found.Transport != "" || found.Endpoint != "" {
 		t.Errorf("needs-auth row with no kind source must stay unlabeled, got %+v", found)
 	}
 }
