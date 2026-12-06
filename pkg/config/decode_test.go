@@ -43,11 +43,6 @@ func TestDecodeStack_UnknownKeys(t *testing.T) {
 			yaml: "version: \"1\"\nname: demo\nmcp-servers: []\nlink:\n  - client: cursor\n    nope: true\n",
 			want: "link[0].nope",
 		},
-		{
-			name: "a2a auth",
-			yaml: "version: \"1\"\nname: demo\nexperimental:\n  a2a: true\nmcp-servers:\n  - name: agent\n    a2a:\n      card: https://example.test/card\n      auth:\n        type: bearer\n        token: ${var:TOKEN}\n        extra: 1\n",
-			want: "mcp-servers[0].a2a.auth.extra",
-		},
 	}
 	for _, tt := range tests {
 		t.Run(tt.name, func(t *testing.T) {

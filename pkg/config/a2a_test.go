@@ -1,6 +1,9 @@
 package config
 
 import (
+	"context"
+	"os"
+	"path/filepath"
 	"strings"
 	"testing"
 
@@ -8,127 +11,156 @@ import (
 	"gopkg.in/yaml.v3"
 )
 
-func a2aStack() *Stack {
-	s := &Stack{Name: "test", Experimental: map[string]bool{"a2a": true}, MCPServers: []MCPServer{{Name: "agent", A2A: &A2AConfig{Card: "https://agent.example/card"}}}}
-	s.SetDefaults()
-	return s
-}
-
-func TestValidate_A2A(t *testing.T) {
-	t.Setenv("GRIDCTL_EXPERIMENTAL_A2A", "true")
-	for _, tc := range []struct {
-		name, field string
-		edit        func(*MCPServer)
+func TestValidate_A2ARemoved(t *testing.T) {
+	const token = "synthetic-a2a-bearer"
+	cases := []struct {
+		name string
+		body string
 	}{
-		{"valid", "", func(*MCPServer) {}},
-		{"missing card", ".a2a.card", func(s *MCPServer) { s.A2A.Card = "" }},
-		{"insecure card", ".a2a.card", func(s *MCPServer) { s.A2A.Card = "http://agent.example/card" }},
-		{"loopback", "", func(s *MCPServer) { s.A2A.Card = "http://[::1]/card" }},
-		{"endpoint", ".a2a.endpoint", func(s *MCPServer) { s.A2A.Endpoint = "file:///rpc" }},
-		{"dialect", ".a2a.dialect", func(s *MCPServer) { s.A2A.Dialect = "0.2" }},
-		{"profile", ".a2a.profile", func(s *MCPServer) { s.A2A.Profile = "other" }},
-		{"timeout", ".a2a.timeout", func(s *MCPServer) { s.A2A.Timeout = "0s" }},
-		{"auth", ".a2a.auth.type", func(s *MCPServer) { s.A2A.Auth = &A2AAuth{Type: "oauth"} }},
-		{"token", ".a2a.auth.token", func(s *MCPServer) { s.A2A.Auth = &A2AAuth{Type: "bearer"} }},
-		{"bearer", "", func(s *MCPServer) { s.A2A.Auth = &A2AAuth{Type: "bearer", Token: "${var:A2A_TOKEN}"} }},
-		{"transport", ".transport", func(s *MCPServer) { s.Transport = "http" }},
-		{"port", ".port", func(s *MCPServer) { s.Port = 8000 }},
-		{"network", ".network", func(s *MCPServer) { s.Network = "net" }},
-		{"replicas", ".replicas", func(s *MCPServer) { s.Replicas = 2 }},
-		{"autoscale", ".autoscale", func(s *MCPServer) { s.Replicas = 0; s.Autoscale = &AutoscaleConfig{Min: 0, Max: 2, TargetInFlight: 1} }},
-		{"execution", ".execution", func(s *MCPServer) { s.Execution = &ExecutionConfig{Mode: "hardened"} }},
-		{"legacy auth", ".auth", func(s *MCPServer) { s.Auth = &ServerAuth{Type: "bearer", Token: "${var:A2A_TOKEN}"} }},
-	} {
-		t.Run(tc.name, func(t *testing.T) {
-			s := a2aStack()
-			tc.edit(&s.MCPServers[0])
-			err := Validate(s)
-			if tc.field == "" {
-				require.NoError(t, err)
-			} else {
-				require.ErrorContains(t, err, tc.field)
+		{
+			name: "full block",
+			body: "version: \"1\"\nname: demo\nmcp-servers:\n  - name: agent\n    a2a:\n      card: https://agent.example/card\n      endpoint: https://agent.example/rpc\n      dialect: \"1.0\"\n      profile: bedrock\n      include: [chat]\n      timeout: 5m\n      auth:\n        type: bearer\n        token: " + token + "\n",
+		},
+		{
+			name: "session id",
+			body: "version: \"1\"\nname: demo\nmcp-servers:\n  - name: agent\n    a2a:\n      card: https://agent.example/card\n      auth:\n        type: bearer\n        token: " + token + "\n        session_id: caller-picked\n",
+		},
+		{
+			name: "unknown nested key",
+			body: "version: \"1\"\nname: demo\nmcp-servers:\n  - name: agent\n    a2a:\n      card: https://agent.example/card\n      auth:\n        type: bearer\n        token: " + token + "\n        extra: 1\n",
+		},
+		{
+			name: "empty mapping",
+			body: "version: \"1\"\nname: demo\nmcp-servers:\n  - name: agent\n    a2a: {}\n",
+		},
+		{
+			name: "beside url",
+			body: "version: \"1\"\nname: demo\nmcp-servers:\n  - name: agent\n    url: https://example.test/mcp\n    a2a: {}\n",
+		},
+		{
+			name: "beside execution",
+			body: "version: \"1\"\nname: demo\nmcp-servers:\n  - name: agent\n    a2a: {}\n    execution:\n      mode: hardened\n",
+		},
+	}
+	for _, tc := range cases {
+		for _, experimental := range []bool{false, true} {
+			name := tc.name
+			body := tc.body
+			if experimental {
+				name += "/flag"
+				body = strings.Replace(body, "name: demo\n", "name: demo\nexperimental:\n  a2a: true\n", 1)
 			}
-		})
-	}
-}
-
-func TestValidate_A2AFlag(t *testing.T) {
-	for _, tc := range []struct {
-		env        string
-		yaml, want bool
-	}{
-		{"", false, false}, {"", true, true}, {"true", false, true}, {"false", true, false},
-	} {
-		t.Run(tc.env+"-"+strings.Repeat("on", boolInt(tc.yaml)), func(t *testing.T) {
-			t.Setenv("GRIDCTL_EXPERIMENTAL_A2A", tc.env)
-			s := a2aStack()
-			s.Experimental["a2a"] = tc.yaml
-			err := Validate(s)
-			if tc.want {
+			t.Run(name, func(t *testing.T) {
+				stack, err := DecodeStack([]byte(body))
 				require.NoError(t, err)
-			} else {
-				require.ErrorContains(t, err, "experimental.a2a")
-			}
-		})
+				require.NotNil(t, stack.MCPServers[0].A2A)
+				err = Validate(stack)
+				require.Error(t, err)
+				var ve ValidationErrors
+				require.ErrorAs(t, err, &ve)
+				var forServer []ValidationError
+				for _, item := range ve {
+					if strings.HasPrefix(item.Field, "mcp-servers[0]") {
+						forServer = append(forServer, item)
+					}
+				}
+				require.Len(t, forServer, 1)
+				require.Equal(t, "mcp-servers[0].a2a", forServer[0].Field)
+				require.Equal(t, a2aRemovedMessage, forServer[0].Message)
+				for _, item := range ve {
+					require.NotContains(t, item.Message, "unknown field")
+					require.NotContains(t, item.Field, ".execution")
+					require.NotContains(t, item.Message, "must have")
+					require.NotContains(t, item.Message, "can only have one of")
+				}
+				require.NotContains(t, err.Error(), token)
+
+				result := ValidateWithIssues(stack)
+				require.False(t, result.Valid)
+				var issues []ValidationIssue
+				for _, issue := range result.Issues {
+					if issue.Field == "mcp-servers[0].a2a" {
+						issues = append(issues, issue)
+					}
+				}
+				require.Len(t, issues, 1)
+				require.Equal(t, SeverityError, issues[0].Severity)
+				require.Equal(t, a2aRemovedMessage, issues[0].Message)
+			})
+		}
 	}
 }
 
-func boolInt(v bool) int {
-	if v {
-		return 1
-	}
-	return 0
-}
-
-func TestValidate_A2AExclusiveSources(t *testing.T) {
-	t.Setenv("GRIDCTL_EXPERIMENTAL_A2A", "true")
-	for name, edit := range map[string]func(*MCPServer){
-		"image":         func(s *MCPServer) { s.Image = "test" },
-		"source":        func(s *MCPServer) { s.Source = &Source{Type: "local", Path: "."} },
-		"url":           func(s *MCPServer) { s.URL = "https://example.com/mcp" },
-		"command":       func(s *MCPServer) { s.Command = []string{"server"} },
-		"ssh":           func(s *MCPServer) { s.SSH = &SSHConfig{Host: "host", User: "user"}; s.Command = []string{"server"} },
-		"malformed ssh": func(s *MCPServer) { s.SSH = &SSHConfig{} },
-		"openapi":       func(s *MCPServer) { s.OpenAPI = &OpenAPIConfig{Spec: "https://example.com/spec"} },
-	} {
-		t.Run(name, func(t *testing.T) {
-			s := a2aStack()
-			edit(&s.MCPServers[0])
-			require.False(t, s.MCPServers[0].IsA2A())
-			require.ErrorContains(t, Validate(s), "can only have one")
-		})
-	}
-}
-
-func TestA2AAuth_UnmarshalYAML(t *testing.T) {
-	for _, value := range []string{"''", "null", "123", "{}", "session"} {
-		var s MCPServer
-		require.ErrorContains(t, yaml.Unmarshal([]byte("a2a: {card: 'https://example.com/card', auth: {type: bearer, token: '${var:TOKEN}', session_id: "+value+"}}"), &s), "session_id")
-	}
-	var s MCPServer
-	require.ErrorContains(t, yaml.Unmarshal([]byte("a2a: {card: 'https://example.com/card', auth: {<<: {session_id: null}, type: bearer}}"), &s), "session_id")
-	require.NoError(t, yaml.Unmarshal([]byte("a2a: {card: 'https://example.com/card', auth: {type: bearer, token: '${var:TOKEN}'}}"), &s))
-	require.Equal(t, "${var:TOKEN}", s.A2A.Auth.Token)
-}
-
-func TestMCPServer_A2AClassificationAndEquality(t *testing.T) {
-	s := a2aStack()
-	require.True(t, s.MCPServers[0].IsA2A())
-	require.False(t, s.NeedsContainerRuntime())
-	require.Empty(t, s.ContainerWorkloads())
-	require.Len(t, s.NonContainerWorkloads(), 1)
-	require.Contains(t, s.NonContainerWorkloads()[0], "(a2a)")
-	_, err := ResolveExecution(s.MCPServers[0])
+func TestValidate_A2ARemovedKeepsNameErrors(t *testing.T) {
+	missing, err := DecodeStack([]byte("version: \"1\"\nname: demo\nmcp-servers:\n  - a2a: {}\n"))
 	require.NoError(t, err)
-	a, b := s.MCPServers[0], s.MCPServers[0]
-	copy := *b.A2A
-	b.A2A = &copy
-	b.A2A.Dialect = "auto"
-	b.A2A.Timeout = "5m"
-	require.True(t, MCPServerEqual(a, b))
-	b.A2A.Endpoint = "https://example.com/other"
-	require.False(t, MCPServerEqual(a, b))
-	require.Empty(t, a.A2A.Timeout)
-	s.MCPServers = append(s.MCPServers, MCPServer{Name: "container", Image: "test"})
-	require.True(t, s.NeedsContainerRuntime())
+	err = Validate(missing)
+	require.Error(t, err)
+	require.ErrorContains(t, err, "mcp-servers[0].name: is required")
+	require.ErrorContains(t, err, "mcp-servers[0].a2a: "+a2aRemovedMessage)
+
+	dup, err := DecodeStack([]byte("version: \"1\"\nname: demo\nmcp-servers:\n  - name: agent\n    a2a: {}\n  - name: agent\n    a2a: {}\n"))
+	require.NoError(t, err)
+	err = Validate(dup)
+	require.ErrorContains(t, err, "duplicate MCP server name 'agent'")
+	require.ErrorContains(t, err, "mcp-servers[1].a2a: "+a2aRemovedMessage)
+}
+
+func TestValidate_A2AFlagWarns(t *testing.T) {
+	for _, env := range []string{"", "true"} {
+		t.Run("env="+env, func(t *testing.T) {
+			if env != "" {
+				t.Setenv("GRIDCTL_EXPERIMENTAL_A2A", env)
+			}
+			stack, err := DecodeStack([]byte("version: \"1\"\nname: demo\nexperimental:\n  a2a: true\nnetwork:\n  name: demo\nmcp-servers:\n  - name: ext\n    url: https://example.test/mcp\n"))
+			require.NoError(t, err)
+			require.NoError(t, Validate(stack))
+			result := ValidateWithIssues(stack)
+			require.True(t, result.Valid)
+			var warnings []ValidationIssue
+			for _, issue := range result.Issues {
+				if issue.Severity == SeverityWarning {
+					warnings = append(warnings, issue)
+				}
+			}
+			require.Len(t, warnings, 1)
+			require.Equal(t, "experimental.a2a", warnings[0].Field)
+			require.Contains(t, warnings[0].Message, "was removed")
+			require.Equal(t, 1, result.WarningCount)
+			require.Zero(t, result.ErrorCount)
+		})
+	}
+}
+
+func TestDecodeStack_A2AUnknownNestedKey(t *testing.T) {
+	stack, err := DecodeStack([]byte("version: \"1\"\nname: demo\nexperimental:\n  a2a: true\nmcp-servers:\n  - name: agent\n    a2a:\n      card: https://example.test/card\n      auth:\n        type: bearer\n        token: ${var:TOKEN}\n        extra: 1\n"))
+	require.NoError(t, err)
+	require.NotNil(t, stack.MCPServers[0].A2A)
+}
+
+func TestRemovedA2A_DiscardsNode(t *testing.T) {
+	var server MCPServer
+	require.NoError(t, yaml.Unmarshal([]byte("name: agent\na2a:\n  auth:\n    token: synthetic-a2a-bearer\n    session_id: picked\n    extra: 1\n"), &server))
+	require.NotNil(t, server.A2A)
+	encoded, err := yaml.Marshal(server)
+	require.NoError(t, err)
+	require.NotContains(t, string(encoded), "synthetic-a2a-bearer")
+	require.Contains(t, string(encoded), "a2a: {}")
+
+	var absent MCPServer
+	require.NoError(t, yaml.Unmarshal([]byte("name: agent\na2a: ~\n"), &absent))
+	require.Nil(t, absent.A2A)
+}
+
+func TestExportStack_A2ARefused(t *testing.T) {
+	path := filepath.Join(t.TempDir(), "stack.yaml")
+	const token = "synthetic-a2a-bearer"
+	source := "name: demo\nmcp-servers:\n  - name: agent\n    a2a:\n      auth:\n        token: " + token + "\n"
+	require.NoError(t, os.WriteFile(path, []byte(source), 0o600))
+	stack, sources, err := ExportStack(context.Background(), path)
+	require.Nil(t, stack)
+	require.Empty(t, sources)
+	require.ErrorContains(t, err, "mcp-servers[0].a2a: "+a2aRemovedMessage)
+	require.NotContains(t, err.Error(), token)
+	require.NotContains(t, err.Error(), "a2a: {}")
 }

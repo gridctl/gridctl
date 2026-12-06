@@ -138,7 +138,8 @@ func (r *Registry) experimentalNames() []string {
 var builtin = []Flag{
 	{
 		Name: "a2a", Description: "Outbound A2A JSON-RPC tools with mandatory card trust and bearer capabilities.",
-		Stage: StageExperimental, Since: "1.0.0", GraduatesBy: "1.1.0",
+		Stage: StageRemoved, Since: "1.0.0",
+		Message: "removed in 1.0.0-rc.11; remove the entry and any server that declares a2a:",
 	},
 	{
 		Name:        "transport_dual_stack",

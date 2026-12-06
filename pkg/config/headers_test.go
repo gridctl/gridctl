@@ -98,17 +98,16 @@ func TestValidate_Headers(t *testing.T) {
 			wantErr: "only valid for external URL and OpenAPI servers",
 		},
 		{
-			name: "a2a rejected",
+			name: "a2a refused before headers",
 			stack: &Stack{
-				Name:         "demo",
-				Experimental: map[string]bool{"a2a": true},
+				Name: "demo",
 				MCPServers: []MCPServer{{
 					Name:    "agent",
-					A2A:     &A2AConfig{Card: "https://example.test/card"},
+					A2A:     &RemovedA2A{},
 					Headers: map[string]string{"X-Tenant": "acme"},
 				}},
 			},
-			wantErr: "only valid for external URL and OpenAPI servers",
+			wantErr: a2aRemovedMessage,
 		},
 		{
 			name:    "reserved session",
