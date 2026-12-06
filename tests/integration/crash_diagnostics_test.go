@@ -239,9 +239,6 @@ func waitForStderr(t *testing.T, buffer *logging.LogBuffer, server string) {
 
 func crashDiagnosticsBinary(t *testing.T, ctx context.Context) string {
 	t.Helper()
-	if bin := os.Getenv("GRIDCTL_A2A_FIXTURE_BINARY"); bin != "" {
-		return bin
-	}
 	bin := filepath.Join(t.TempDir(), "gridctl")
 	build := exec.CommandContext(ctx, "go", "build", "-o", bin, "./cmd/gridctl")
 	build.Dir = repoRoot(t)

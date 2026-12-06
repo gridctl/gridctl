@@ -11,7 +11,7 @@ import (
 // to end on a stateless downstream leg. One table for every stateless
 // transport (HTTP, stdio, and local process; SSH uses ProcessClient and
 // the same stamp). It takes no server configuration. Handshake-era
-// servers, OpenAPI adapters, and A2A sources never receive the upstream
+// servers and OpenAPI adapters never receive the upstream
 // declaration.
 //
 // Tasks returns only when the raw-relay round-trip test passes.

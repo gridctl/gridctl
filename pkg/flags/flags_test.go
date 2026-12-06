@@ -110,14 +110,40 @@ func TestBuiltinRegistryValid(t *testing.T) {
 }
 
 func TestDefaultRegistryUnknownNameHint(t *testing.T) {
-	t.Setenv("GRIDCTL_EXPERIMENTAL_A2A", "false")
 	res := Resolve(Default(), map[string]bool{"tpyo": true})
 	if res.Enabled != nil {
 		t.Fatalf("Enabled = %v, want nil", res.Enabled)
 	}
 	if len(res.Warnings) != 1 ||
-		!strings.Contains(res.Warnings[0].Message, "valid flags: a2a") {
-		t.Fatalf("Warnings = %+v, want the experimental A2A hint", res.Warnings)
+		!strings.Contains(res.Warnings[0].Message, "no experimental flags are registered in this build") {
+		t.Fatalf("Warnings = %+v, want the empty-registry hint", res.Warnings)
+	}
+}
+
+func TestBuiltinA2ARemoved(t *testing.T) {
+	f, ok := Default().Lookup("a2a")
+	if !ok {
+		t.Fatal("a2a missing from the built-in registry (entries are append-only)")
+	}
+	if f.Stage != StageRemoved {
+		t.Fatalf("Stage = %q, want removed", f.Stage)
+	}
+	if f.Message == "" {
+		t.Fatal("removed flag needs a migration message")
+	}
+	for _, env := range []string{"", "true"} {
+		t.Run("env="+env, func(t *testing.T) {
+			if env != "" {
+				t.Setenv("GRIDCTL_EXPERIMENTAL_A2A", env)
+			}
+			res := Resolve(Default(), map[string]bool{"a2a": true})
+			if len(res.Enabled) != 0 {
+				t.Fatalf("Enabled = %v, want none", res.Enabled)
+			}
+			if len(res.Warnings) != 1 || !strings.Contains(res.Warnings[0].Message, "was removed") {
+				t.Fatalf("Warnings = %+v, want one removal warning", res.Warnings)
+			}
+		})
 	}
 }
 

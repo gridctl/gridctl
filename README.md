@@ -278,7 +278,7 @@ Learn more → [Execution controls](docs/execution.md) · [Runnable example](exa
 
 ### `gridctl optimize` & Usage Observability
 
-Ordinary successful tool dispatches count arguments and results per server, replica, client, and tool. The Metrics workspace charts throughput, call counts, and the savings from output format conversion (measured from the gateway's own before/after counts). Internal sensitive-call handling uses local estimates without payload-bearing observers or client attribution; see [counting boundaries](docs/usage-observability.md#sensitive-call-counting). `gridctl optimize` scans the running gateway and surfaces actionable findings with projected weekly token impact (unused servers, unused tools, schema overhead, and format-conversion shortfalls), plus a paste-ready YAML remediation for each.
+Ordinary successful tool dispatches count arguments and results per server, replica, client, and tool. The Metrics workspace charts throughput, call counts, and the savings from output format conversion (measured from the gateway's own before/after counts). Recognizable typed capability strings are redacted from failed-call diagnostics; see [Diagnostic redaction](docs/usage-observability.md#diagnostic-redaction). `gridctl optimize` scans the running gateway and surfaces actionable findings with projected weekly token impact (unused servers, unused tools, schema overhead, and format-conversion shortfalls), plus a paste-ready YAML remediation for each.
 
 ```bash
 gridctl optimize                          # styled findings table
@@ -290,7 +290,7 @@ Learn more → [Usage Observability](docs/usage-observability.md)
 
 ### Output Format Conversion
 
-Tool call results default to JSON. Set `output_format` at the gateway or per-server level to convert structured responses into `TOON` or `CSV` before they reach the client, reducing token consumption by **25–61%** for tabular and key-value data. Non-JSON responses and payloads over 1 MB are passed through unchanged. Format conversion rewrites text blocks only; non-text blocks are left intact. A2A envelopes retain atomic JSON and bypass format conversion.
+Tool call results default to JSON. Set `output_format` at the gateway or per-server level to convert structured responses into `TOON` or `CSV` before they reach the client, reducing token consumption by **25–61%** for tabular and key-value data. Non-JSON responses and payloads over 1 MB are passed through unchanged. Format conversion rewrites text blocks only; non-text blocks are left intact.
 
 ```yaml
 gateway:
@@ -338,20 +338,6 @@ gridctl call echo__echo '{"message":"hello"}' --format json
 ```
 
 `gridctl search` remains the install catalog. `--as` is display-only in OAuth mode; in other modes it selects a caller-declared scope label without authenticating as that client. See [Live tools](docs/cli-reference.md#live-tools). The web UI's Tools workspace can call a tool through the same endpoint with [Try it](docs/tools-workspace.md#try-it).
-
-### Outbound A2A (Experimental)
-
-Declare a remote Agent Card under `a2a:` and enable `experimental.a2a` to expose
-A2A 1.0/0.3 JSON-RPC send, task-get, task-cancel, and advisory skill tools to MCP
-clients. The adapter requires card-byte trust and needs no container runtime.
-It is off by default and included in v1.0.0-rc.2.
-
-Task and context handles are bearer secrets, expire after 24 hours, and become
-invalid on adapter replacement or restart. Use private argument files and protect
-call output. Handles authorize gateway routing within current policy; they do not
-isolate a remote agent's shared memory.
-
-Learn more → [A2A configuration](docs/config-schema.md#a2a) · [Example setup](examples/a2a/) · [Real-agent rehearsal and acceptance limits](docs/a2a-verification.md)
 
 ### Rate Limits
 
@@ -488,7 +474,6 @@ Learn more → [Packs guide](docs/packs.md)
 | [`local-mcp.yaml`](examples/transports/local-mcp.yaml) | Run MCP servers as local host processes over stdio |
 | [`ssh-mcp.yaml`](examples/transports/ssh-mcp.yaml) | Connect to MCP servers on remote machines via SSH |
 | [`openapi-basic.yaml`](examples/openapi/openapi-basic.yaml) | Turn a REST API into MCP tools via OpenAPI spec |
-| [`a2a/`](examples/a2a/) | Experimental outbound A2A tools, included in v1.0.0-rc.2, with card trust and secret task/context handles |
 | [`mcp-apps/`](examples/mcp-apps/) | Remote MCP App server with `protocol_extensions` |
 | [`code-mode-basic.yaml`](examples/code-mode/code-mode-basic.yaml) | Gateway code mode with search + execute meta-tools |
 | [`deferred-discovery.yaml`](examples/code-mode/deferred-discovery.yaml) | Deferred tool discovery: `search_tools` and `call_tool`, without code execution |

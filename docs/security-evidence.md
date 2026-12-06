@@ -63,10 +63,7 @@ Fail predicates (exit `1`): `pin.schema.continuity` when stored status is drift,
 
 Subject kinds are `gateway`, `server`, `skill`, `replica`, and `context`. Context pin checks use subject kind `context`. Per-fragment checks link to View context pins (`view_context_pins`) at `/pins?kind=context&fragment=<name>`.
 
-An A2A declaration reports source kind `a2a` and is non-container for execution
-evidence. This classification does not fetch an Agent Card or establish card
-approval, connectivity, or hosted compatibility. See
-[the A2A configuration boundary](config-schema.md#a2a).
+A leftover `a2a:` server fails validation before a security report is a deploy artifact. The report does not fetch an Agent Card. See [Removed: `a2a`](config-schema.md#removed-a2a).
 
 ## Allowlisted output
 

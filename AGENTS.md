@@ -62,23 +62,11 @@ Shell width, header, and status bar layout changes (`AppShell`, `Header`, `Works
 
 Stack canvas layout changes (`lib/graph/butterfly.ts`, `serverOrder.ts`, the full-card height estimate in `lib/graph/utils.ts`, or the full card rows in `CustomNode`) require `node web/stack-layout.browser.mjs <path-to-playwright/index.mjs>` from the repository root, with Playwright and Chromium installed separately (`PLAYWRIGHT_BROWSERS_PATH` when needed, or `CHROMIUM_EXECUTABLE` naming a browser binary when the cache does not match the Playwright version). It loads the real shell at `/stack` at 1440 by 900 against fixture-owned `/api/` responses with 20 and 60 servers in compact and full modes, plus a four-server, four-client, no-resource full-card case at interface sizes 100 and 125. It checks that no two server cards intersect, that the four-server case occupies at least two columns in full mode, that each full card renders no taller than its layout estimate and within 24 px of it, and that no gateway-to-server edge sample lies inside a non-target server or resource card. The edge check fails if it does not sample one gateway-to-server edge per server card. The 20- and 60-server cases also check that attention-state servers fill the first grid slots in bucket order, and they print the fit zoom beside a one-column reference. The four-server case prints its column count and fit zoom. It is separate from Vitest and `task test`.
 
-Capability and sensitive-observation primitives have race coverage in `pkg/mcp`,
-including real HTTP overlap and OTLP disclosure checks. Their REST observation
-check uses a real MCP subprocess without Docker:
+Capability diagnostic redaction has race coverage in `pkg/mcp`, including real
+HTTP overlap and OTLP disclosure checks. The REST observation check uses a real
+MCP subprocess without Docker:
 `go test -race -tags=integration -run '^TestCapabilityDiagnostics_' -count=1 -timeout 3m ./tests/integration`.
 Focused checks supplement the required whole-suite gates.
-
-A2A wire and adapter acceptance uses real HTTP listeners, pin storage, and CLI/daemon
-subprocesses without Docker:
-`go test -race -tags=integration -run '^TestA2A(Adapter|Wire)_' -count=1 -timeout 4m ./tests/integration`.
-After `task build`, set `GRIDCTL_A2A_FIXTURE_BINARY="$PWD/gridctl"` on this command
-to exercise the local binary in the CLI fixture; daemon fixtures still build
-race-enabled children. These checks do not establish hosted-agent compatibility
-or shared-agent isolation.
-`docs/a2a-verification.md` records the September 21, 2026 genuine generic 1.0 and
-hosted AgentCore bearer rehearsal, including target identities and limitations.
-Final exact-PR-head external acceptance remains required before merge or
-manual-merge handoff; neither the rehearsal nor fixture suites close that gate.
 
 Deferred tool discovery acceptance uses real HTTP mock subprocesses without Docker:
 `go test -race -tags=integration -run '^TestDeferredDiscovery_' -count=1 -timeout 4m ./tests/integration`.
@@ -126,14 +114,14 @@ internal/api/       REST handlers backing the web UI (one file per resource: sta
                     Gateway credential denials carry Gridctl-Auth-Rejected: 1; reload_errors.go supplies shared
                     restart_required (409) and invalid_candidate (400) envelopes, including save-first callers.
 internal/probe/     Ephemeral MCP tool-list probe for the "add server" wizard (not registered with the gateway).
-                    A2A config inputs receive an explicit unsupported-source diagnostic; the REST probe DTO has no A2A field.
+                    An `a2a` key is not a probe source.
 internal/scenarioverify/ Post-suite Go JSON execution verifier for tests/adversarial/index.yaml. Not a product API.
 pkg/catalog/        MCP server catalog behind `gridctl search` / `gridctl add`: curated embedded entries plus the
                     official MCP Registry, with install-shape mapping into stack.yaml server blocks.
 pkg/config/         stack.yaml schema, defaults and validation, variable/env expansion, plan diffing, health-check parsing.
                     compose.go validates stack fragments and writes the composed stack header. Pure merge; no stores or expansion.
-                    a2a.go owns experimental Agent Card declarations and validation. A2A is external/non-container,
-                    rejects replicas > 1, autoscale, and execution. Its flag is off by default.
+                    `a2a` is a tombstone key that validation refuses. A present value is not
+                    container-based for the pre-validation runtime-need read.
                     export.go owns the shared non-resolving ExportStack projection for CLI/API exports, with bounded
                     sensitive-literal rejection and source ancestry for CLI destination checks. A discovered
                     sibling override is named, not merged, unless the caller passes an override path.
@@ -176,20 +164,7 @@ pkg/mcp/            MCP protocol: gateway (router, tool aggregation, downstream 
                     server and then follow the same path. Stateless HTTP servers that declare `listChanged` are
                     consumed on `subscriptions/listen`, including an SSE URL pinned to stateless. Stateless stdio
                     and process servers are not. HTTP servers are not given a standalone GET listener.
-                    a2a_capabilities.go owns the gateway's shared CapabilityStore, atomic reservations, and teardown
-                    accounting; a2a_authority.go supplies private generation-bound authority and send/cancel slots.
-                    These are internal primitives with no capability tuning option. card_trust.go
-                    owns separate approved/pending immutable pin snapshots and generation/revision-bound approval.
-                    Registration and reconnect verify mandatory snapshot trust before optional legacy tool pins.
-                    a2a_client.go supplies the outbound adapter, generation-bound trust/admission, advisory tools,
-                    and atomic bounded envelopes. a2a_status.go projects local trust and aggregate authority only.
-                    sensitive.go supplies
-                    payload-free observations, safe errors, and shared code-mode sensitivity. Trusted construction
-                    metadata selects this path; raw observers, configured counters, and format conversion are skipped.
                     capability_allowlist.go filters upstream client capabilities on stateless downstream requests and withholds capabilities and extensions the gateway cannot carry, including Tasks.
-pkg/a2aclient/      Bounded outbound A2A 1.0/0.3 JSON-RPC codecs, card compatibility, origin/redirect policy,
-                    and registration-local freshness with a 30-second cap. AgentClient lives in pkg/mcp; no SDK dependency.
-                    Versioned SDK reference fixtures and attribution live in testdata/.
 pkg/servercard/     SEP-2127 Server Cards and the draft AI Catalog: build, validate, and a bounded fetch
                     that sends no credentials and refuses redirects. Advisory metadata only; not a trust
                     or credential source. The vendored schema and NOTICE live in testdata/.
@@ -252,12 +227,10 @@ pkg/vault/          Encrypted variable store (XChaCha20-Poly1305 + Argon2id). Th
 pkg/varrun/         Explicit stored-variable delivery to child processes, including output redaction and signal forwarding.
 pkg/varscan/        Exact stored-secret scanning for working-tree files and staged Git blobs.
 pkg/pins/           TOFU schema pinning for tool definitions; drift surfaces in pkg/pins + `gridctl pins`. Approval entries are recorded in `pins/approvals/tools/`.
-                    card_snapshot.go and card_store.go supply immutable digest-only card/identity evidence and
-                    fail-closed, cross-process-locked card transactions using the existing pin-file format.
 pkg/secreport/      Passive security evidence report DTO and assembler for `gridctl doctor --security` and GET /api/security-report.
 pkg/optimize/       Usage analysis: feeds `gridctl optimize` and the UI's findings panel with token-denominated findings.
-pkg/metrics/        In-memory usage accounting and observers, including the OTLP dispatch observer. Sensitive
-                    observations record local numeric estimates without client attribution. Read via
+pkg/metrics/        In-memory usage accounting and observers, including the OTLP dispatch observer. Token
+                    counting and client attribution apply to every call. Read via
                     /api/metrics/tokens and /api/tools/usage.
 pkg/telemetry/      Opt-in log, metric, and trace persistence, inventory, and wipe. Inventory is GET
                     /api/telemetry/inventory; DELETE /api/telemetry wipes persisted signals.
@@ -269,7 +242,7 @@ pkg/reload/         Stack hot-reload (file watcher + diff-and-apply path). secur
                     preflight before no-op detection or mutation; rejected saved YAML is retained on disk.
                     Accepted execution transitions retire old routes before source preparation; failed replacement retains
                     desired intent, and execution-only recreation preserves schema pins, including combined pool tuning.
-                    A2A edits and removal preserve card pins; external-source handling skips container operations.
+                    External-source handling skips container operations.
                     Handler.Plan compares the stack file with the loaded configuration and does not apply, preflight,
                     or serialize resolved values. Reload resolves `${secret:}` references before preflight and the
                     no-change return. Plan does not.
@@ -284,8 +257,7 @@ pkg/controller/     Application composition root: builds the gateway, mounts the
                     prefer non-empty GRIDCTL_GATEWAY_TOKEN as Bearer in every auth mode.
                     execution.go binds admission callbacks to the normalized contract, actual container ID, and inspected
                     IPv4 loopback HTTP endpoint.
-                    a2a.go maps declarations into runtime client config. Mandatory card storage is installed on the
-                    gateway and API independently of legacy pin switches, including stackless startup.
+                    installSchemaPinning wires the pin store when schema pinning is enabled.
 pkg/logging/        Shared structured log handlers and redaction, including a process-wide exact-value registry
                     used by the slog handler and RedactString, and typed capability strings in messages,
                     field/group names, and nested JSON-compatible values. Diagnostic copies do not alter policy inputs.
@@ -323,9 +295,6 @@ tests/integration/  Real-runtime suites (build tag `integration`). `hooks_pack_t
                     capability_diagnostics_test.go checks REST log/trace/usage/run observations with a real MCP subprocess.
                     capability_allowlist_test.go checks that Tasks declared by a stateless client is stripped on a real HTTP mock, that `server/discover` omits it, and that status lists the withheld name.
                     deferred_discovery_test.go checks deferred `tools/list`, `search_tools`, `call_tool`, per-link mode, and both notification generations with real HTTP mock subprocesses.
-                    a2a_wire_test.go checks both wire dialects, origin-bound credentials, sessions, and redirects with real HTTP.
-                    a2a_*_test.go adapter suites cover authority, atomic delivery, policy, trust, observation sinks,
-                    overlapping cancel, and actual daemon restart/reload with real HTTP and subprocesses.
                     pack_stack_test.go (`integration && !windows`) drives a real pack-carried local-process daemon through add, CLI launch, status, replace, and remove.
                     pack_composition_test.go (`integration && !windows`) drives booster composition through a real local-process daemon.
                     pack_lock_test.go (`integration && !windows`) covers lock honoring across homes against a local git HTTP fixture.
@@ -333,7 +302,7 @@ tests/integration/  Real-runtime suites (build tag `integration`). `hooks_pack_t
                     upgrade_rollback_test.go (`integration && !windows`) upgrades and rolls back two race-built children through a local release server, with no Docker. It also checks a status version mismatch, `--rollback --restart`, and exit 2 when a project lock, tool pin file, approvals log, or proposal file version is hand-bumped, plus `--force` and a target that does not advertise `proposals`. It also builds the pre-OpenCode-target, pre-Copilot-target, and pre-Antigravity-target binaries from pinned commits (fetched when absent) to check how they read, and fail to unsync, `opencode`, `copilot`, and `antigravity` hook records. A locked-store case checks that `--restart` refuses an unlocked daemon without a terminal or against a pre-`--passphrase-stdin` target and leaves it running.
                     vault_session_test.go (`integration && !windows`) hands a store passphrase to a race-built daemon child over `--passphrase-stdin`, checks `unlock_source`, argv, and `/proc` environ, and covers the empty and held-open pipe refusals, runs `var list`, `get`, `set`, `export`, `sets list`, `run`, and `delete` through that unlocked daemon with no passphrase variable (and the locked-store message after `destroy`), and drives `var lock` and `var unlock` through the CLI against two daemons (`POST /api/var/relock`, `status` VARS, and `doctor`), with no Docker.
                     proposals_test.go (`integration && !windows`) drives `propose` and `proposals` with a race-built CLI child against a real registry, context store, and pin stores: apply and record paths, stale base, pin drift, findings, refusals, fragment render normalization, a newer proposal file, and a skill approve routed through a real foreground daemon with no Docker.
-examples/           Example stack YAMLs grouped by surface (getting-started, transports, openapi, a2a, mcp-apps, registry, secrets-vault,
+examples/           Example stack YAMLs grouped by surface (getting-started, transports, openapi, mcp-apps, registry, secrets-vault,
                     code-mode, platforms, tracing, access-control, autoscale, declarative-link, gateways, portable-stack,
                     portable-pack, booster-pack, python-sources, python-runtime, execution, security-evidence, stack-configs, stack-declaration-policy, runs).
                     examples/portable-pack ships hooks/block-force-push (hook.json and a PreToolUse script) with requires.gridctl >=1.0.0-rc.5.
@@ -356,29 +325,26 @@ scripts/            Build/test helpers and release tooling: release.py owns gate
 docs/               User-facing documentation (cli-reference, config-schema, api-reference, concepts, skills, hooks, packs, tools-workspace,
                     global-context, scaling, usage-observability, installation, release-verification,
                     project-status, troubleshooting, proposals, execution, mcp-runtime-python, security/threat-model, security-evidence,
-                    stack-declaration-policy, adversarial-regression-gates, capability-primitives, a2a-verification,
+                    stack-declaration-policy, adversarial-regression-gates,
                     deferred-discovery-verification,
                     security/practical-guide).
 images/             OCI recipes that are not the gateway binary. images/mcp-runtime-python is the Python 3.12 runtime base.
 ```
 
-End-to-end request flow for an upstream HTTP MCP tool call: client → HTTP listener built by `pkg/controller` (gateway_builder.go) → `internal/api.Server.Handler` (CORS, Host validation, configured auth, and route/group selection) → `pkg/mcp` Streamable HTTP transport (Host/Origin checks and protocol handling) → `mcp.Gateway` router → per-server `mcp.AgentClient` (process/stdio/SSE/HTTP/OpenAPI/A2A) → response, with telemetry, tracing, optional run recording, schema pinning, and (optional) output-format conversion attached on the way back. A2A dispatch additionally validates capabilities and card trust, uses payload-free observations, and bypasses format conversion for its atomic JSON envelope. Legacy SSE routes return a negotiation hint rather than dispatching tools.
+End-to-end request flow for an upstream HTTP MCP tool call: client → HTTP listener built by `pkg/controller` (gateway_builder.go) → `internal/api.Server.Handler` (CORS, Host validation, configured auth, and route/group selection) → `pkg/mcp` Streamable HTTP transport (Host/Origin checks and protocol handling) → `mcp.Gateway` router → per-server `mcp.AgentClient` (process/stdio/SSE/HTTP/OpenAPI) → response, with telemetry, tracing, optional run recording, schema pinning, and (optional) output-format conversion attached on the way back. Legacy SSE routes return a negotiation hint rather than dispatching tools.
 
 End-to-end for `gridctl call` and `gridctl tools search`: CLI → non-empty `GRIDCTL_GATEWAY_TOKEN` as Bearer, otherwise state-recorded credentials, on the selected daemon origin (redirects refused) → `POST /api/tools/call` or `GET /api/tools/discover` on `internal/api.Server.Handler` → `mcp.Gateway` canonical dispatch or `DiscoverTools` → versioned envelope. Discovery does not dispatch tools. REST success is not proof of upstream MCP protocol negotiation.
 
-In OAuth mode, the verified raw identity claim controls client scope on MCP and REST tool paths. Exact raw profile aliases precede normalized matches; declared client values stay display-only. Handshake sessions bind to their creator, and a different principal receives 404 `session expired` on POST, GET, or DELETE without changing the session. Run access labels, traces, and usage use the principal subject to existing observation bounds and sensitive-call exclusions. Bearer/API-key and unauthenticated identity resolution remain self-declared. All five OAuth fields join the restart-only security snapshot.
+In OAuth mode, the verified raw identity claim controls client scope on MCP and REST tool paths. Exact raw profile aliases precede normalized matches; declared client values stay display-only. Handshake sessions bind to their creator, and a different principal receives 404 `session expired` on POST, GET, or DELETE without changing the session. Run access labels, traces, and usage use the principal subject to existing observation bounds. Bearer/API-key and unauthenticated identity resolution remain self-declared. All five OAuth fields join the restart-only security snapshot.
 
 OAuth client rate limits use the resolved profile key, with exact raw alias
 precedence, while GateCall retains the raw access ID. Unlisted principals match
 no client-scoped bucket; server and tool limits still apply.
 
-Gateway diagnostics sanitize recognizable typed capability strings before log,
-trace, usage, and run recording. Code-mode failure logs contain local categories
-without source excerpts or thrown values, while caller-delivered execution
-errors and console output remain available. Sensitive downstream Go errors use
-safe categories with cancellation/deadline identity; ordinary source errors keep
-their caller-facing text. See `docs/capability-primitives.md` for lifecycle,
-counting, and privacy boundaries.
+Gateway diagnostics redact recognizable typed capability strings from logs,
+traces, usage, and run records on failed calls. Code-mode failure logs contain
+a category without source excerpts or thrown values, while the caller still
+receives the error. See `docs/usage-observability.md` (Diagnostic redaction).
 
 End-to-end for the web UI: component or React store action → shared gatewayRequest transport beneath endpoint parsers in `src/lib/api.ts` → `/api/...` handler in `internal/api/` → method on `Server` → call into the relevant `pkg/*` subsystem → JSON response → current-generation component or store state update → component re-render. Credential drafts verify against protected `/api/status` before active replacement/persistence. Gateway rejection pauses protected reads; verification resumes eligible reads without replaying mutations. The Stack spec view's Export YAML action calls `/api/stack/export` and downloads the non-resolving projection; raw spec retrieval and editing remain separate and may contain authored credentials. Verbose apply uses bounded controller diagnostic summaries, not resolved stack JSON.
 

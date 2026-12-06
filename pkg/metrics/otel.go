@@ -52,7 +52,7 @@ func (o *OTelObserver) ObserveDispatch(ctx context.Context, obs mcp.DispatchObse
 		attribute.String(string(tracing.AttrGenAIToolName), logging.RedactString(obs.ToolName)),
 		attribute.String(string(tracing.AttrServerName), logging.RedactString(obs.ServerName)),
 	}
-	if obs.ClientName != "" && !obs.Sensitive {
+	if obs.ClientName != "" {
 		serverAttrs = append(serverAttrs, attribute.String(string(tracing.AttrClientName), logging.RedactString(obs.ClientName)))
 	}
 	if obs.ErrorType != "" {
@@ -92,7 +92,7 @@ func (o *OTelObserver) ObserveDispatch(ctx context.Context, obs mcp.DispatchObse
 		attribute.String(string(tracing.AttrDispatchStage), obs.Stage),
 		attribute.String(string(tracing.AttrDispatchReason), obs.Reason),
 	}
-	if obs.ClientName != "" && !obs.Sensitive {
+	if obs.ClientName != "" {
 		callAttrs = append(callAttrs, attribute.String(string(tracing.AttrClientName), logging.RedactString(obs.ClientName)))
 	}
 	o.calls.Add(ctx, 1, metric.WithAttributes(callAttrs...))
@@ -126,7 +126,7 @@ func (o *OTelObserver) addTokens(ctx context.Context, obs mcp.DispatchObservatio
 		attribute.String(string(tracing.AttrServerName), logging.RedactString(obs.ServerName)),
 		attribute.String(string(tracing.AttrGenAIToolName), logging.RedactString(obs.ToolName)),
 	}
-	if obs.ClientName != "" && !obs.Sensitive {
+	if obs.ClientName != "" {
 		attrs = append(attrs, attribute.String(string(tracing.AttrClientName), logging.RedactString(obs.ClientName)))
 	}
 	o.tokens.Add(ctx, int64(n), metric.WithAttributes(attrs...))

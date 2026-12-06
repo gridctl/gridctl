@@ -760,8 +760,8 @@ func TestGateway_HealthMonitor_SkipsNonMCPServers(t *testing.T) {
 	ctrl := gomock.NewController(t)
 	g := NewGateway()
 
-	// Add a client without server metadata (e.g., A2A adapter)
-	mock := setupMockAgentClient(ctrl, "a2a-adapter", []Tool{{Name: "tool1"}})
+	// Add a client without server metadata.
+	mock := setupMockAgentClient(ctrl, "untracked", []Tool{{Name: "tool1"}})
 	client := &pingableClient{
 		AgentClient: mock,
 		pingFn:      func(ctx context.Context) error { return nil },
@@ -772,7 +772,7 @@ func TestGateway_HealthMonitor_SkipsNonMCPServers(t *testing.T) {
 	ctx := context.Background()
 	g.checkHealth(ctx)
 
-	hs := g.GetHealthStatus("a2a-adapter")
+	hs := g.GetHealthStatus("untracked")
 	if hs != nil {
 		t.Error("expected no health status for client without server meta")
 	}
@@ -2414,7 +2414,7 @@ func TestGateway_Status_ExcludesNonMCPClients(t *testing.T) {
 	ctrl := gomock.NewController(t)
 	g := NewGateway()
 
-	// Add a client without server metadata (e.g., an A2A adapter)
+	// Add a client without server metadata.
 	client := setupMockAgentClient(ctrl, "adapter1", []Tool{{Name: "t1"}})
 	g.Router().AddClient(client)
 	// Don't call SetServerMeta for adapter1
@@ -3268,11 +3268,11 @@ func TestGateway_HandleInitialize_InstructionsFiltersNonMCP(t *testing.T) {
 	g.SetServerMeta(MCPServerConfig{Name: "mcp-server"})
 	g.Router().AddClient(mcpClient)
 
-	// A2A adapter: registered in router only, no serverMeta entry
-	a2aClient := setupMockAgentClient(ctrl, "a2a-adapter", []Tool{
+	// Router-only client: no serverMeta entry, so it is not an MCP server.
+	other := setupMockAgentClient(ctrl, "router-only", []Tool{
 		{Name: "skill1", Description: "Skill 1"},
 	})
-	g.Router().AddClient(a2aClient)
+	g.Router().AddClient(other)
 	g.Router().RefreshTools()
 
 	result, _, err := g.HandleInitialize(InitializeParams{
@@ -3286,8 +3286,8 @@ func TestGateway_HandleInitialize_InstructionsFiltersNonMCP(t *testing.T) {
 	if !strings.Contains(result.Instructions, "mcp-server") {
 		t.Errorf("Instructions missing MCP server name: %q", result.Instructions)
 	}
-	if strings.Contains(result.Instructions, "a2a-adapter") {
-		t.Errorf("Instructions must not include A2A adapter: %q", result.Instructions)
+	if strings.Contains(result.Instructions, "router-only") {
+		t.Errorf("Instructions must not include a router-only client: %q", result.Instructions)
 	}
 }
 

@@ -18,7 +18,6 @@ const (
 	kindLocal
 	kindSSH
 	kindOpenAPI
-	kindA2A
 )
 
 var knownServerKeys = map[string]struct{}{
@@ -467,8 +466,7 @@ func interpretServer(node *yaml.Node, alias string, index int) mcpSubject {
 	openAPIDynamic := openAPIPresent && nodeDynamic(openAPINode) && openAPINode.Kind != yaml.MappingNode
 	a2aNode := mappingValue(node, "a2a")
 	a2aPresent := a2aNode != nil && !isNull(a2aNode)
-	a2aDynamic := a2aPresent && nodeDynamic(a2aNode) && a2aNode.Kind != yaml.MappingNode
-	if sshDynamic || openAPIDynamic || a2aDynamic {
+	if sshDynamic || openAPIDynamic {
 		subj.kindUnknown = true
 	}
 
@@ -501,12 +499,6 @@ func interpretServer(node *yaml.Node, alias string, index int) mcpSubject {
 	if hasOpenAPI {
 		count++
 	}
-	if a2aPresent {
-		count++
-		if sshPresent && !hasSSH {
-			count++
-		}
-	}
 	switch {
 	case subj.kind == kindMalformed:
 	case subj.kindUnknown && count <= 1:
@@ -524,8 +516,13 @@ func interpretServer(node *yaml.Node, alias string, index int) mcpSubject {
 		subj.kind = kindSSH
 	case hasOpenAPI:
 		subj.kind = kindOpenAPI
-	case a2aPresent:
-		subj.kind = kindA2A
+	}
+	// A leftover a2a key is malformed whatever the sibling fields say, including
+	// a dynamic command or a dynamic scalar value that would otherwise leave
+	// applicability unknown.
+	if a2aPresent {
+		subj.kind = kindMalformed
+		subj.kindUnknown = false
 	}
 
 	if pin := mappingValue(node, "pin_schemas"); pin != nil && !isNull(pin) {

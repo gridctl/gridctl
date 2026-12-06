@@ -4,10 +4,6 @@ Gridctl ships with a skill registry that delivers active [`SKILL.md`](https://ag
 
 Skills are prose. Author them as markdown with agentskills.io-compliant frontmatter and store them in the registry directory. Which channel reaches a given client depends on the client: prompt-rendering clients (Gemini CLI, Cursor, Windsurf) see skills as invocable prompts, file-based clients (Antigravity, Grok Build) only see projected files, and several clients support both. See the per-client matrix below.
 
-Agent Skills advertised by a remote [A2A Agent Card](config-schema.md#a2a) are
-separate: the adapter exposes advisory `skill-*` message tools, not registry
-documents, MCP prompts, or projected files.
-
 ## What a skill looks like
 
 A skill is one directory under `~/.gridctl/registry/skills/<name>/`. `SKILL.md` is the only required file (frontmatter on top, markdown body below), and a prose skill needs nothing else. A skill may also ship any other files and directories the body refers to. `scripts/`, `references/`, and `assets/` are organizing conventions from the Agent Skills specification. They limit what gridctl installs only when a git skill's `SKILL.md` sits at the clone root.

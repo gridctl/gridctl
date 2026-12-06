@@ -49,13 +49,12 @@ var (
 // It is safe for concurrent use: in-memory access is guarded by a RWMutex,
 // and disk writes are serialized via state.WithLock.
 type PinStore struct {
-	stackName  string
-	path       string
-	logPath    string
-	log        *pinapprovals.Log
-	mu         sync.RWMutex
-	data       *PinFile
-	loadFailed bool // mandatory card trust cannot use legacy empty-store recovery
+	stackName string
+	path      string
+	logPath   string
+	log       *pinapprovals.Log
+	mu        sync.RWMutex
+	data      *PinFile
 
 	// scanEnabled controls the poisoning heuristics run at pin and verify
 	// time (default on); scanIgnore drops findings by code (e.g. "P004").
@@ -157,14 +156,13 @@ func (ps *PinStore) ScanIgnoreCodes() []string {
 func (ps *PinStore) Load() error {
 	ps.mu.Lock()
 	defer ps.mu.Unlock()
-	ps.loadFailed = true
 
 	if err := ps.ensurePath(); err != nil {
 		return err
 	}
 	pinErr := ps.loadPinFileLocked()
-	// Load has no caller context. Approve and card transactions pass theirs
-	// into the log write.
+	// Load has no caller context. Cancellation of a later Approve still
+	// applies to the log write; this read is the startup and CLI path.
 	logErr := ps.loadApprovalsLocked(context.Background())
 	if logErr != nil {
 		return logErr
@@ -173,7 +171,6 @@ func (ps *PinStore) Load() error {
 		return pinErr
 	}
 	ps.projectApprovalsLocked()
-	ps.loadFailed = false
 	return nil
 }
 

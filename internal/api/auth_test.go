@@ -220,14 +220,14 @@ func TestAuthMiddleware_TimingSafe(t *testing.T) {
 }
 
 func TestIsProtectedPath(t *testing.T) {
-	protected := []string{"/api/status", "/api/tools", "/api/mcp-servers", "/mcp", "/sse", "/message", "/groups/release/mcp", "/groups/release/sse", "/groups/unknown/mcp", "/a2a/agent1", "/.well-known/agent.json"}
+	protected := []string{"/api/status", "/api/tools", "/api/mcp-servers", "/mcp", "/sse", "/message", "/groups/release/mcp", "/groups/release/sse", "/groups/unknown/mcp", "/.well-known/agent.json"}
 	for _, path := range protected {
 		if !isProtectedPath(path) {
 			t.Errorf("expected %s to be protected", path)
 		}
 	}
 
-	unprotected := []string{"/", "/index.html", "/assets/main.js", "/favicon.png", "/health", "/ready", "/groups-lookalike/release/mcp", "/mcpx", "/apiary/status"}
+	unprotected := []string{"/", "/index.html", "/assets/main.js", "/favicon.png", "/health", "/ready", "/groups-lookalike/release/mcp", "/mcpx", "/apiary/status", "/a2a/x"}
 	for _, path := range unprotected {
 		if isProtectedPath(path) {
 			t.Errorf("expected %s to be unprotected", path)

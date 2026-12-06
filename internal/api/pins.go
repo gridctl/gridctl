@@ -1,7 +1,6 @@
 package api
 
 import (
-	"context"
 	"encoding/json"
 	"errors"
 	"fmt"
@@ -107,9 +106,6 @@ type scanContext struct {
 // nil when the scanner is disabled.
 func (s *Server) newScanContext() *scanContext {
 	store := s.pinStore
-	if store == nil {
-		store = s.cardPinStore
-	}
 	if store == nil || !store.ScanEnabled() {
 		return nil
 	}
@@ -123,51 +119,6 @@ func (s *Server) newScanContext() *scanContext {
 		inventory[client.Name()] = names
 	}
 	return &scanContext{inventory: inventory, ignore: store.ScanIgnoreCodes()}
-}
-
-func (s *Server) cardSnapshot(ctx context.Context, server string) mcp.PinSnapshot {
-	snapshot, err := s.gateway.CardTrust().Snapshot(ctx, server)
-	if err != nil {
-		return nil
-	}
-	return snapshot
-}
-
-func (s *Server) pinsForServer(ctx context.Context, name string) *pins.PinStore {
-	if s.cardSnapshot(ctx, name) != nil {
-		return s.cardPinStore
-	}
-	if s.cardPinStore != nil {
-		if stored, ok := s.cardPinStore.GetServer(name); ok && hasCardRecord(stored) {
-			return s.cardPinStore
-		}
-	}
-	return s.pinStore
-}
-
-func (s *Server) hasCardPins(name string, store *pins.PinStore) bool {
-	if store != nil {
-		if stored, ok := store.GetServer(name); ok && hasCardRecord(stored) {
-			return true
-		}
-	}
-	_, hasSnapshot := s.gateway.Router().GetClient(name).(mcp.PinSnapshotSource)
-	return hasSnapshot
-}
-
-// Ordinary MCP tools may share the reserved record's name. Only the digest-only
-// representation identifies persisted card trust when no registration is live.
-func hasCardRecord(stored *pins.ServerPins) bool {
-	record := stored.Tools["_agent_card"]
-	if record == nil || !strings.HasPrefix(record.Description, "sha256:") || len(record.Description) != 71 {
-		return false
-	}
-	for _, c := range record.Description[7:] {
-		if (c < '0' || c > '9') && (c < 'a' || c > 'f') {
-			return false
-		}
-	}
-	return (record.InputSchema == "" || record.InputSchema == "{}") && (record.OutputSchema == "" || record.OutputSchema == "{}")
 }
 
 // shadowFindings runs the P006 check for the given tools of serverName.
@@ -196,12 +147,6 @@ func (s *Server) handleListPins(w http.ResponseWriter, r *http.Request) {
 	servers := make(map[string]*pins.ServerPins)
 	if s.pinStore != nil {
 		servers = s.pinStore.GetAll()
-	} else if s.cardPinStore != nil {
-		for name, record := range s.cardPinStore.GetAll() {
-			if hasCardRecord(record) {
-				servers[name] = record
-			}
-		}
 	}
 	sc := s.newScanContext()
 	for name, sp := range servers {
@@ -251,7 +196,7 @@ func decorateServerPins(sc *scanContext, serverName string, sp *pins.ServerPins)
 // GET /api/pins/{server}
 func (s *Server) handleGetServerPins(w http.ResponseWriter, r *http.Request) {
 	serverName := r.PathValue("server")
-	store := s.pinsForServer(r.Context(), serverName)
+	store := s.pinStore
 	if store == nil {
 		writeJSONError(w, "Pin store not available", http.StatusServiceUnavailable)
 		return
@@ -273,7 +218,7 @@ func (s *Server) handleGetServerPins(w http.ResponseWriter, r *http.Request) {
 // GET /api/pins/{server}/diff
 func (s *Server) handlePinsDiff(w http.ResponseWriter, r *http.Request) {
 	serverName := r.PathValue("server")
-	store := s.pinsForServer(r.Context(), serverName)
+	store := s.pinStore
 	if store == nil {
 		writeJSONError(w, "Pin store not available", http.StatusServiceUnavailable)
 		return
@@ -286,21 +231,12 @@ func (s *Server) handlePinsDiff(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 
-	var tools []mcp.Tool
-	if snapshot := s.cardSnapshot(r.Context(), serverName); snapshot != nil {
-		tools = snapshot.Records()
-	} else {
-		if s.hasCardPins(serverName, store) {
-			writeJSONError(w, "A2A trust registration unavailable", http.StatusConflict)
-			return
-		}
-		client := s.gateway.Router().GetClient(serverName)
-		if client == nil {
-			writeJSONError(w, "Server not found in gateway: "+serverName, http.StatusNotFound)
-			return
-		}
-		tools = client.Tools()
+	client := s.gateway.Router().GetClient(serverName)
+	if client == nil {
+		writeJSONError(w, "Server not found in gateway: "+serverName, http.StatusNotFound)
+		return
 	}
+	tools := client.Tools()
 	vr, err := store.Verify(serverName, tools)
 	if err != nil {
 		writeJSONError(w, "Failed to compute diff: "+err.Error(), http.StatusInternalServerError)
@@ -395,7 +331,7 @@ func writeApproveJSON(w http.ResponseWriter, fields map[string]any, approvedBy, 
 // approve for existing callers.
 func (s *Server) handleApprovePins(w http.ResponseWriter, r *http.Request) {
 	serverName := r.PathValue("server")
-	store := s.pinsForServer(r.Context(), serverName)
+	store := s.pinStore
 	if store == nil {
 		writeJSONError(w, "Pin store not available", http.StatusServiceUnavailable)
 		return
@@ -417,10 +353,7 @@ func (s *Server) handleApprovePins(w http.ResponseWriter, r *http.Request) {
 		writeJSONError(w, "Invalid request body: "+err.Error(), http.StatusBadRequest)
 		return
 	}
-	// Validate before either branch so a refused reference or approver is 400
-	// and never reaches ApproveCard. A log failure on the card path still
-	// surfaces as the trust service's "a2a: card pin approval failed" message,
-	// which this handler maps to 409.
+	// Validate before approval so a refused reference or approver is 400.
 	if err := pinapprovals.ValidateReason(body.Reason); err != nil {
 		writeJSONError(w, err.Error(), http.StatusBadRequest)
 		return
@@ -433,32 +366,6 @@ func (s *Server) handleApprovePins(w http.ResponseWriter, r *http.Request) {
 	approvedBy, approvedBySource, err := resolveApprovalAttribution(r, body.ApprovedBy)
 	if err != nil {
 		writeJSONError(w, err.Error(), http.StatusBadRequest)
-		return
-	}
-
-	if snapshot := s.cardSnapshot(r.Context(), serverName); snapshot != nil {
-		if body.ExpectedServerHash == "" {
-			writeJSONError(w, "A2A approval requires expected_server_hash", http.StatusBadRequest)
-			return
-		}
-		if err := s.gateway.CardTrust().Approve(r.Context(), serverName, body.ExpectedServerHash, mcp.CardApproval{
-			ApprovedBy:       approvedBy,
-			ApprovedBySource: approvedBySource,
-			Reason:           body.Reason,
-			Evidence:         evidence,
-		}); err != nil {
-			writeJSONError(w, err.Error(), http.StatusConflict)
-			return
-		}
-		writeApproveJSON(w, map[string]any{
-			"server":     serverName,
-			"tool_count": len(snapshot.Records()),
-			"status":     "approved",
-		}, approvedBy, approvedBySource, len(evidence))
-		return
-	}
-	if s.hasCardPins(serverName, store) {
-		writeJSONError(w, "A2A trust registration unavailable", http.StatusConflict)
 		return
 	}
 
@@ -525,10 +432,6 @@ func (s *Server) handleApprovePins(w http.ResponseWriter, r *http.Request) {
 // DELETE /api/pins/{server}
 func (s *Server) handleResetPins(w http.ResponseWriter, r *http.Request) {
 	serverName := r.PathValue("server")
-	if s.cardSnapshot(r.Context(), serverName) != nil || s.hasCardPins(serverName, s.pinsForServer(r.Context(), serverName)) {
-		writeJSONError(w, "A2A card trust requires hash-bound approval", http.StatusConflict)
-		return
-	}
 	if s.pinStore == nil {
 		writeJSONError(w, "Pin store not available", http.StatusServiceUnavailable)
 		return

@@ -334,8 +334,6 @@ func (r *ServerRegistrar) buildReplicaConfigs(server runtime.MCPServerResult, se
 			LocalProcess:    server.LocalProcess,
 			SSH:             server.SSH,
 			OpenAPI:         server.OpenAPI,
-			A2A:             server.A2A,
-			A2AConfig:       server.A2AConfig,
 			URL:             server.URL,
 			Command:         server.Command,
 			SSHHost:         server.SSHHost,
@@ -415,9 +413,6 @@ func (r *ServerRegistrar) buildServerConfig(server runtime.MCPServerResult, serv
 			cfg.SSHJumpHost = serverCfg.SSH.JumpHost
 		}
 		return cfg
-	}
-	if server.A2A {
-		return buildA2AConfig(serverCfg)
 	}
 	if server.OpenAPI {
 		cfg := r.buildOpenAPIConfig(server.Name, server.OpenAPIConfig, serverCfg.Tools, serverCfg.Headers)
@@ -508,9 +503,6 @@ func (r *ServerRegistrar) buildConfigFromMCPServer(server config.MCPServer, host
 			ProtocolGeneration: server.ProtocolGeneration,
 			ProtocolExtensions: server.ProtocolExtensions,
 		}
-	}
-	if server.IsA2A() {
-		return buildA2AConfig(server)
 	}
 	if server.IsOpenAPI() {
 		cfg := r.buildOpenAPIConfig(server.Name, server.OpenAPI, server.Tools, server.Headers)
@@ -655,7 +647,6 @@ func expectedFromConfig(server config.MCPServer) mcp.ExpectedRegistration {
 		LocalProcess: server.IsLocalProcess(),
 		SSH:          server.IsSSH(),
 		OpenAPI:      server.IsOpenAPI(),
-		A2A:          server.IsA2A(),
 	}
 }
 
@@ -671,9 +662,8 @@ func expectedFromResult(server runtime.MCPServerResult, stack *config.Stack) mcp
 		LocalProcess: server.LocalProcess,
 		SSH:          server.SSH,
 		OpenAPI:      server.OpenAPI,
-		A2A:          server.A2A,
 	}
-	if decl.External || decl.LocalProcess || decl.SSH || decl.OpenAPI || decl.A2A {
+	if decl.External || decl.LocalProcess || decl.SSH || decl.OpenAPI {
 		return decl
 	}
 	transport := ""

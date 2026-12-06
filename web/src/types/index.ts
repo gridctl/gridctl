@@ -239,7 +239,7 @@ export interface MCPServerStatus {
   enabled?: boolean;
   // Field names applied from the active override file.
   overrides?: string[];
-  // Downstream subscriptions/listen stream. Absent for handshake, stdio, process, OpenAPI, and A2A servers.
+  // Downstream subscriptions/listen stream. Absent for handshake, stdio, process, and OpenAPI servers.
   subscriptionStream?: 'open' | 'closed' | 'unsupported';
 }
 

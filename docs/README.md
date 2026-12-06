@@ -45,17 +45,14 @@ New to gridctl? Read in this order:
 | [Global Context Sync](global-context.md) | Manage the global context (one canonical AGENTS.md, or an opt-in rule fragment library with per-client assembly) via `gridctl ctx`, the Library Context segment, or the REST API |
 | [Scaling stdio servers](scaling.md) | Run multiple replicas of a single MCP server - policies, trade-offs, observability |
 | [MCP execution controls](execution.md) | Included in v1.0.0-rc.2: opt-in container restrictions, local environment hygiene, and per-replica evidence |
-| [Outbound A2A](config-schema.md#a2a) | Experimental, included in v1.0.0-rc.2: remote agent tools, mandatory card trust, secret handles, and conversation lifecycle |
 | [Python MCP runtime base](mcp-runtime-python.md) | Recipe included in v1.0.0-rc.2: downstream Python 3.12 foundation image, derived-image recipes, and publication policy. Not a published supported image |
-| [Usage Observability](usage-observability.md) | Token and call metrics, tokenizer options, format savings, `gridctl optimize` heuristics, opt-in run records included in v1.0.0-rc.2, and OpenTelemetry attribute conventions and OTLP metrics export included in v1.0.0-rc.3 |
-| [Capability and sensitive-call primitives](capability-primitives.md) | Included in v1.0.0-rc.2: internal shared authority accounting, generation lifecycle, payload-free observations, and diagnostic privacy |
+| [Usage Observability](usage-observability.md) | Token and call metrics, tokenizer options, format savings, `gridctl optimize` heuristics, opt-in run records included in v1.0.0-rc.2, OpenTelemetry attribute conventions and OTLP metrics export included in v1.0.0-rc.3, and diagnostic redaction |
 
 ## Operations
 
 | Document | Description |
 |----------|-------------|
 | [Project Status](project-status.md) | Per-feature stability tiers and currently known limitations |
-| [External A2A Verification](a2a-verification.md) | Real-agent rehearsal identities, workflow and session observations, limitations, and pending final acceptance |
 | [Deferred discovery verification](deferred-discovery-verification.md) | Host procedure for `search_tools` then `call_tool`. Evidence is pending; real-host interoperability remains required before merge |
 | [Practical Security Guide](security/practical-guide.md) | Operator workflow for verified installation, private deployment, credentials, execution, content review, and diagnostic privacy |
 | [Security Threat Model](security/threat-model.md) | Current trust boundaries, security defaults, source/test evidence, and residual risks |
@@ -66,6 +63,6 @@ New to gridctl? Read in this order:
 
 ## Quick Links
 
-- [Examples](../examples/) - example stacks and repos (transports, generated Python sources, OpenAPI, A2A, MCP Apps, skills registry, portable pack, variables, tracing, run records, autoscale, code mode, deferred discovery, access control, declarative linking)
+- [Examples](../examples/) - example stacks and repos (transports, generated Python sources, OpenAPI, MCP Apps, skills registry, portable pack, variables, tracing, run records, autoscale, code mode, deferred discovery, access control, declarative linking)
 - [Contributing](../CONTRIBUTING.md) - development setup and conventions
 - [Changelog](../CHANGELOG.md) - release history

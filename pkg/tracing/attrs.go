@@ -93,7 +93,6 @@ const (
 	TransportHTTP    = "http"
 	TransportSSE     = "sse"
 	TransportOpenAPI = "openapi"
-	TransportA2A     = "a2a"
 )
 
 // OTLP signal names for the export-failure counter.

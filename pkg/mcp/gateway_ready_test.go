@@ -53,7 +53,7 @@ func TestGateway_ExpectedRegistration_StatusRow(t *testing.T) {
 	if row.Healthy != nil {
 		t.Errorf("Healthy = %v, want nil", *row.Healthy)
 	}
-	if !row.LocalProcess || row.External || row.SSH || row.OpenAPI || row.A2A {
+	if !row.LocalProcess || row.External || row.SSH || row.OpenAPI {
 		t.Errorf("kind flags = %+v, want LocalProcess only", row)
 	}
 	if row.Tools == nil || len(row.Tools) != 0 {
@@ -141,13 +141,13 @@ func TestGateway_ExpectedRegistration_RegisterClears(t *testing.T) {
 
 func TestGateway_ExpectedRegistration_RedeclarationReplacesFlags(t *testing.T) {
 	g := NewGateway()
-	// A leftover registration-time kind record must not supply A2A, or
-	// an endpoint, for the transient awaiting row. That record is filled
-	// only by RegisterMCPReplicaSet, which runs after this declaration.
+	// A leftover registration-time kind record must not supply an endpoint
+	// for the transient awaiting row. That record is filled only by
+	// RegisterMCPReplicaSet, which runs after this declaration.
 	g.pendingMu.Lock()
 	g.registrationKinds = map[string]registrationKind{
 		"echo": {
-			ExpectedRegistration: ExpectedRegistration{A2A: true},
+			ExpectedRegistration: ExpectedRegistration{LocalProcess: true},
 			Endpoint:             "http://agent.example/rpc",
 		},
 	}
@@ -165,8 +165,8 @@ func TestGateway_ExpectedRegistration_RedeclarationReplacesFlags(t *testing.T) {
 	if row.Name != "echo" {
 		t.Fatal("Status() missing redeclared echo")
 	}
-	if !row.External || row.LocalProcess || row.A2A || row.Transport != TransportSSE || row.Endpoint != "" {
-		t.Errorf("row = %+v, want External transport sse, A2A false, and no endpoint", row)
+	if !row.External || row.LocalProcess || row.Transport != TransportSSE || row.Endpoint != "" {
+		t.Errorf("row = %+v, want External transport sse and no endpoint", row)
 	}
 }
 
@@ -203,7 +203,7 @@ func TestNeedsAuthKind_AfterResolvedDeclaration(t *testing.T) {
 	if !row.External || row.Transport != TransportSSE || row.Endpoint != endpoint {
 		t.Fatalf("kind = external:%v transport:%q endpoint:%q, want external sse %s", row.External, row.Transport, row.Endpoint, endpoint)
 	}
-	if row.LocalProcess || row.SSH || row.OpenAPI || row.A2A {
+	if row.LocalProcess || row.SSH || row.OpenAPI {
 		t.Fatalf("unexpected kind flags: %+v", row)
 	}
 	if row.AuthStatus != AuthStatusNeedsAuth || row.RegistrationFailed || row.Healthy != nil || row.Initialized {
@@ -235,7 +235,7 @@ func TestNeedsAuthKind_DeclarationShadowsRicherRow(t *testing.T) {
 	if n != 1 {
 		t.Fatalf("Status() notion rows = %d, want 1", n)
 	}
-	if !row.External || row.LocalProcess || row.SSH || row.OpenAPI || row.A2A {
+	if !row.External || row.LocalProcess || row.SSH || row.OpenAPI {
 		t.Fatalf("kind flags = %+v, want External only", row)
 	}
 	if row.AuthStatus != AuthStatusNeedsAuth || row.Healthy != nil || row.RegistrationFailed {
@@ -258,7 +258,7 @@ func TestNeedsAuthKind_NewerDeclarationIgnoresRecord(t *testing.T) {
 	if n != 1 {
 		t.Fatalf("Status() notion rows = %d, want 1", n)
 	}
-	if !row.LocalProcess || row.External || row.A2A || row.Transport != TransportStdio || row.Endpoint != "" {
+	if !row.LocalProcess || row.External || row.Transport != TransportStdio || row.Endpoint != "" {
 		t.Fatalf("row = %+v, want local-process stdio and nothing from the record", row)
 	}
 }
@@ -279,7 +279,7 @@ func TestNeedsAuthKind_AgreeingDeclarationTakesRecordEndpoint(t *testing.T) {
 	if n != 1 {
 		t.Fatalf("Status() notion rows = %d, want 1", n)
 	}
-	if !row.External || row.LocalProcess || row.SSH || row.OpenAPI || row.A2A {
+	if !row.External || row.LocalProcess || row.SSH || row.OpenAPI {
 		t.Fatalf("kind flags = %+v, want External only", row)
 	}
 	if row.Transport != TransportSSE || row.Endpoint != endpoint {
@@ -324,7 +324,7 @@ func TestNeedsAuthKind_UnregisterDropsRecord(t *testing.T) {
 	if n != 1 {
 		t.Fatalf("Status() notion rows = %d, want 1", n)
 	}
-	if row.External || row.LocalProcess || row.SSH || row.OpenAPI || row.A2A || row.Transport != "" || row.Endpoint != "" {
+	if row.External || row.LocalProcess || row.SSH || row.OpenAPI || row.Transport != "" || row.Endpoint != "" {
 		t.Fatalf("stale kind on unlabeled row: %+v", row)
 	}
 }
@@ -384,7 +384,6 @@ func TestNeedsAuthKind_RecordSuppliesDeclaredKind(t *testing.T) {
 		{ExpectedRegistration: ExpectedRegistration{Name: "local-process", LocalProcess: true, Transport: TransportStdio}},
 		{ExpectedRegistration: ExpectedRegistration{Name: "ssh", SSH: true}},
 		{ExpectedRegistration: ExpectedRegistration{Name: "openapi", OpenAPI: true, Transport: TransportHTTP}, Endpoint: "http://openapi.example/spec"},
-		{ExpectedRegistration: ExpectedRegistration{Name: "a2a", A2A: true}},
 	}
 	for _, rec := range cases {
 		t.Run(rec.Name, func(t *testing.T) {
@@ -399,7 +398,7 @@ func TestNeedsAuthKind_RecordSuppliesDeclaredKind(t *testing.T) {
 			if n != 1 {
 				t.Fatalf("rows = %d, want 1", n)
 			}
-			if row.External != rec.External || row.LocalProcess != rec.LocalProcess || row.SSH != rec.SSH || row.OpenAPI != rec.OpenAPI || row.A2A != rec.A2A {
+			if row.External != rec.External || row.LocalProcess != rec.LocalProcess || row.SSH != rec.SSH || row.OpenAPI != rec.OpenAPI {
 				t.Fatalf("flags = %+v, want %+v", row, rec)
 			}
 			if row.Transport != rec.Transport || row.Endpoint != rec.Endpoint {
@@ -409,29 +408,6 @@ func TestNeedsAuthKind_RecordSuppliesDeclaredKind(t *testing.T) {
 				t.Fatalf("auth row = %+v", row)
 			}
 		})
-	}
-}
-
-func TestNeedsAuthKind_A2AEndpointStaysBlank(t *testing.T) {
-	g := NewGateway()
-	err := g.RegisterMCPServer(context.Background(), MCPServerConfig{
-		Name:     "agent",
-		A2A:      true,
-		Endpoint: "http://agent.example/rpc",
-	})
-	if err == nil {
-		t.Fatal("expected A2A registration to fail without configuration")
-	}
-	g.SetServerAuthState("agent", ServerAuthState{Status: AuthStatusNeedsAuth})
-	// Drop the failure row so the auth-state row is the one Status emits.
-	g.ClearRegistrationFailure("agent")
-
-	row, n := statusByName(g, "agent")
-	if n != 1 {
-		t.Fatalf("Status() agent rows = %d, want 1", n)
-	}
-	if !row.A2A || row.Endpoint != "" || row.External || row.RegistrationFailed || row.AuthStatus != AuthStatusNeedsAuth {
-		t.Fatalf("A2A needs-auth row = %+v, want A2A with a blank endpoint", row)
 	}
 }
 
@@ -451,7 +427,7 @@ func TestRegistrationFailure_KindRecordLabelsFailedRow(t *testing.T) {
 	if n != 1 {
 		t.Fatalf("rows = %d, want 1", n)
 	}
-	if !row.RegistrationFailed || !row.External || row.LocalProcess || row.SSH || row.OpenAPI || row.A2A ||
+	if !row.RegistrationFailed || !row.External || row.LocalProcess || row.SSH || row.OpenAPI ||
 		row.Transport != TransportSSE || row.Endpoint != "http://example.test/mcp" ||
 		row.Healthy == nil || *row.Healthy {
 		t.Fatalf("failed row = %+v, want external sse with the retained endpoint", row)
@@ -461,7 +437,7 @@ func TestRegistrationFailure_KindRecordLabelsFailedRow(t *testing.T) {
 	if n != 1 {
 		t.Fatalf("early rows = %d, want 1", n)
 	}
-	if !early.RegistrationFailed || early.External || early.Transport != "" || early.Endpoint != "" || early.A2A || early.Healthy == nil || *early.Healthy {
+	if !early.RegistrationFailed || early.External || early.Transport != "" || early.Endpoint != "" || early.Healthy == nil || *early.Healthy {
 		t.Fatalf("failed row = %+v, want unlabeled RegistrationFailed", early)
 	}
 }

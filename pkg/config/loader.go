@@ -515,13 +515,6 @@ func walkExpandedStrings(s *Stack, fn func(Consumer, string) string) {
 			srv.SSH.KnownHostsFile = fn(site("ssh.knownHostsFile"), srv.SSH.KnownHostsFile)
 			srv.SSH.JumpHost = fn(site("ssh.jumpHost"), srv.SSH.JumpHost)
 		}
-		if srv.A2A != nil {
-			srv.A2A.Card = fn(site("a2a.card"), srv.A2A.Card)
-			srv.A2A.Endpoint = fn(site("a2a.endpoint"), srv.A2A.Endpoint)
-			if srv.A2A.Auth != nil {
-				srv.A2A.Auth.Token = fn(site("a2a.auth.token"), srv.A2A.Auth.Token)
-			}
-		}
 		if srv.OpenAPI != nil {
 			srv.OpenAPI.Spec = fn(site("openapi.spec"), srv.OpenAPI.Spec)
 			srv.OpenAPI.BaseURL = fn(site("openapi.baseUrl"), srv.OpenAPI.BaseURL)

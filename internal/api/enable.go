@@ -296,8 +296,8 @@ func disabledStatus(srv config.MCPServer, overrides []string) MCPServerStatus {
 }
 
 // disabledTransport reports a transport value registered rows already use.
-// Kind stays on the external, localProcess, ssh, openapi, and a2a booleans.
-// Local, SSH, OpenAPI, and A2A registration leave transport empty. URL and
+// Kind stays on the external, localProcess, ssh, and openapi booleans.
+// Local, SSH, and OpenAPI registration leave transport empty. URL and
 // container servers default to http unless the config names stdio or sse.
 func disabledTransport(srv config.MCPServer) string {
 	switch srv.Transport {
@@ -305,7 +305,7 @@ func disabledTransport(srv config.MCPServer) string {
 		return srv.Transport
 	}
 	switch {
-	case srv.IsLocalProcess(), srv.IsSSH(), srv.IsOpenAPI(), srv.IsA2A():
+	case srv.IsLocalProcess(), srv.IsSSH(), srv.IsOpenAPI():
 		return ""
 	default:
 		return "http"

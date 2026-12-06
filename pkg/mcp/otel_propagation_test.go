@@ -19,57 +19,8 @@ import (
 	"go.opentelemetry.io/otel/trace"
 	"go.uber.org/mock/gomock"
 
-	"github.com/gridctl/gridctl/pkg/a2aclient"
 	"github.com/gridctl/gridctl/pkg/tracing"
 )
-
-func TestSensitiveExecution_ToolNameIsCategory(t *testing.T) {
-	buf := tracing.NewBuffer(10, time.Hour)
-	restore := installTracer(t, buf)
-	defer restore()
-
-	ctrl := gomock.NewController(t)
-	g := NewGateway()
-	client := setupMockAgentClient(ctrl, "agent", []Tool{{Name: "create_issue"}})
-	client.EXPECT().CallTool(gomock.Any(), "create_issue", gomock.Any()).Return(
-		&ToolCallResult{Content: []Content{NewTextContent("ok")}}, nil,
-	)
-	g.Router().AddClient(client)
-	g.Router().RefreshTools()
-	g.serverMeta["agent"] = MCPServerConfig{sensitiveCalls: true}
-	var seen []DispatchObservation
-	g.SetDispatchObserver(dispatchSpy{fn: func(obs DispatchObservation) { seen = append(seen, obs) }})
-
-	if _, err := g.HandleToolsCall(context.Background(), ToolCallParams{Name: "agent__create_issue"}); err != nil {
-		t.Fatal(err)
-	}
-	tr := buf.GetRecent(1)[0]
-	for _, sp := range tr.Spans {
-		for key, value := range sp.Attrs {
-			if strings.Contains(value, "create_issue") {
-				t.Errorf("span %s attr %s = %q contains the real tool name", sp.Name, key, value)
-			}
-		}
-		if sp.ParentID == "" || strings.HasPrefix(sp.Name, "tools/call") {
-			if sp.Attrs[string(tracing.AttrGenAIToolName)] != "skill" {
-				t.Errorf("span %s gen_ai.tool.name = %q, want skill", sp.Name, sp.Attrs[string(tracing.AttrGenAIToolName)])
-			}
-			if sp.Attrs[string(tracing.AttrLegacyToolName)] != "skill" || sp.Attrs[string(tracing.AttrLegacyBareToolName)] != "skill" {
-				t.Errorf("legacy tool aliases = %v", sp.Attrs)
-			}
-		}
-	}
-	if len(seen) != 1 {
-		t.Fatalf("observations = %d, want 1", len(seen))
-	}
-	if seen[0].ToolName != "skill" || strings.Contains(seen[0].ServerName, "create_issue") {
-		t.Fatalf("observation tool = %q server = %q", seen[0].ToolName, seen[0].ServerName)
-	}
-	blob, _ := json.Marshal(seen[0])
-	if strings.Contains(string(blob), "create_issue") {
-		t.Fatalf("observation leaked the tool name: %s", blob)
-	}
-}
 
 func TestResolveTransportAttrs(t *testing.T) {
 	tests := []struct {
@@ -86,7 +37,6 @@ func TestResolveTransportAttrs(t *testing.T) {
 		{"http", MCPServerConfig{Transport: TransportHTTP, Endpoint: "http://example.test:8080/mcp"}, true, tracing.TransportHTTP, tracing.NetworkTCP, "example.test", 8080},
 		{"sse", MCPServerConfig{Transport: TransportSSE, Endpoint: "http://example.test/sse"}, true, tracing.TransportSSE, tracing.NetworkTCP, "example.test", 0},
 		{"openapi", MCPServerConfig{OpenAPI: true, OpenAPIConfig: &OpenAPIClientConfig{BaseURL: "https://api.example.test/v1"}}, true, tracing.TransportOpenAPI, tracing.NetworkTCP, "api.example.test", 0},
-		{"a2a", MCPServerConfig{A2A: true, A2AConfig: &A2AClientConfig{Endpoint: "https://agent.example.test/rpc"}}, true, tracing.TransportA2A, tracing.NetworkTCP, "agent.example.test", 0},
 		{"ssh", MCPServerConfig{SSH: true, SSHHost: "bastion.internal", SSHPort: 2222}, true, tracing.TransportSSH, tracing.NetworkTCP, "bastion.internal", 2222},
 	}
 	for _, tt := range tests {
@@ -274,7 +224,7 @@ func TestClientCall_StatelessMetaComposesTraceContext(t *testing.T) {
 	}
 }
 
-func TestOpenAPIAndA2A_InjectHeaders(t *testing.T) {
+func TestOpenAPI_InjectHeaders(t *testing.T) {
 	restore := installPropagator(t)
 	defer restore()
 	ctx, span := otel.Tracer("test").Start(context.Background(), "down")
@@ -306,24 +256,6 @@ func TestOpenAPIAndA2A_InjectHeaders(t *testing.T) {
 	}
 	if got.Get("traceparent") == "" || !strings.Contains(got.Get("baggage"), "tenant=acme") {
 		t.Fatalf("openapi headers traceparent=%q baggage=%q", got.Get("traceparent"), got.Get("baggage"))
-	}
-
-	var a2aHeader http.Header
-	a2aSrv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
-		a2aHeader = r.Header.Clone()
-		w.Header().Set("Content-Type", "application/json")
-		_, _ = w.Write([]byte(`{"jsonrpc":"2.0","id":1,"result":{}}`))
-	}))
-	defer a2aSrv.Close()
-	ac, err := a2aclient.New(a2aclient.Options{Card: a2aSrv.URL + "/card", Endpoint: a2aSrv.URL + "/rpc"})
-	if err != nil {
-		t.Fatal(err)
-	}
-	if _, _, err := ac.RPC(ctx, a2aSrv.URL+"/rpc", "1.0", "", []byte(`{"jsonrpc":"2.0","id":1,"method":"tasks/get"}`)); err != nil {
-		t.Fatal(err)
-	}
-	if a2aHeader.Get("traceparent") == "" || !strings.Contains(a2aHeader.Get("baggage"), "tenant=acme") {
-		t.Fatalf("a2a headers traceparent=%q baggage=%q", a2aHeader.Get("traceparent"), a2aHeader.Get("baggage"))
 	}
 }
 

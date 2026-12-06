@@ -151,7 +151,7 @@ func notCarriedEntries(in NotCarriedInput) []NotCarriedItem {
 }
 
 // notCarriedFor reads only what the client already recorded. A nil client,
-// or a client with an empty generation, returns no entries. A2A and OpenAPI
+// or a client with an empty generation, returns no entries. OpenAPI
 // clients report an empty generation, so they take this path and no other.
 func notCarriedFor(client AgentClient, stripped []string) []NotCarriedItem {
 	if client == nil {

@@ -282,7 +282,7 @@ Sockets checked:
   - /run/podman/podman.sock
 ```
 
-That detection error does not list workloads. A later `gridctl apply` ping failure does: `A container runtime is required but not available` names workloads that need a runtime and those that can run without one (external URL, local process, SSH, OpenAPI, and A2A sources). A2A registration failures concern card discovery, compatibility, or trust; installing a container runtime does not resolve them.
+That detection error does not list workloads. A later `gridctl apply` ping failure does: `A container runtime is required but not available` names workloads that need a runtime and those that can run without one (external URL, local process, SSH, and OpenAPI sources). A leftover `a2a:` server fails validation before apply and does not need a container runtime.
 
 On macOS the same error names `$TMPDIR/podman/*-api.sock` when no machine socket is present. When `CONTAINER_HOST` is set, the sockets list names it. A non-unix scheme is labeled `non-unix scheme, unsupported`. Start the machine, then point gridctl at it if the shell temp directory differs:
 
@@ -777,27 +777,9 @@ Other failures use the same `secret <provider>/<path>: <category>` shape. The ca
 
 ---
 
-## A2A calls
+## Removed `a2a` server
 
-The experimental adapter requires `experimental.a2a: true` or
-`GRIDCTL_EXPERIMENTAL_A2A=true`. Its safe error categories appear in JSON text
-inside the tool result; a completed adapter error makes `gridctl call` exit two.
-Outer gateway policy or transport failures retain their own outcome and exit.
-
-| Diagnostic | Resolution |
-|------------|------------|
-| `card_approval_required` | Review `gridctl pins diff <server>` and approve the current complete hash with `gridctl pins approve <server> --expect <live_server_hash>`. Fix pin-store errors rather than disabling schema pinning. Old handles remain invalid after drift approval |
-| `capability_unavailable` | Use the exact task/context handles delivered for this server and live instance. Unknown, expired, mismatched, or retired handles share this error; `--as`, raw IDs, and run history cannot recover them |
-| `operation_in_progress` | Let conflicting calls finish. Only explicit cancellation of the same known task being resumed can overlap its send |
-| `operation_superseded` or `operation_uncertain` | Once active calls drain, use an authorized get to reconcile a known task. Working/submitted state does not clear uncertainty; an ambiguous context-only new turn cannot be reconciled through a sibling task |
-| `result_budget_too_small` | Increase `gateway.maxToolResultBytes` enough to hold the atomic envelope and handles. The refused call did not dispatch |
-
-A healthy A2A status reports local trust, not remote liveness. Card refresh occurs
-on authorized calls, with at most 30 seconds of freshness; fetch errors block RPC
-without serving stale data. Local timeout or shutdown does not cancel remote work.
-Use provider-native cleanup for orphan work, and do not blindly retry mutations.
-See [A2A configuration](config-schema.md#a2a) for destination policy, private-file
-arguments, and lifecycle limits.
+A stack that still declares `a2a:` fails `gridctl validate`, `gridctl apply`, export, and reload with `the experimental A2A adapter was removed in v1.0.0-rc.11; remove this server`. Remove the server. `experimental.a2a` warns, and `GRIDCTL_EXPERIMENTAL_A2A` is ignored. See [Removed: `a2a`](config-schema.md#removed-a2a).
 
 ## Hot Reload
 
@@ -1254,7 +1236,7 @@ gateway:
       scan_ignore: [P004]
 ```
 
-Set `scan: false` to disable the scanner: stack-time findings, API decoration, and add-server wizard probe findings all honor it, as does `scan_ignore`. (If tool schema pinning itself is disabled, the wizard probe still scans candidate servers with default settings, since its legacy pin store is not installed. The separate card-trust store does not supply probe scan settings.) Both settings are advisory-only knobs; they never affect fingerprinting or drift detection.
+Set `scan: false` to disable the scanner: stack-time findings, API decoration, and add-server wizard probe findings all honor it, as does `scan_ignore`. If tool schema pinning itself is disabled, the wizard probe still scans candidate servers with default settings, since the pin store is not installed. Both settings are advisory-only knobs; they never affect fingerprinting or drift detection.
 
 ### A finding reports "hidden characters" I cannot see
 

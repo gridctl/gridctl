@@ -19,8 +19,6 @@ type toolCallFinish struct {
 	bareTool            string
 	rpcCode             *int
 	downstreamIsError   bool
-	sensitive           bool
-	sensitiveCategory   string
 	resolvedServer      string
 	resolvedTool        string
 	replicaID           int
@@ -61,12 +59,7 @@ func (g *Gateway) finishToolCallSpan(ctx context.Context, root trace.Span, state
 	}
 	errorType := SelectErrorType(in)
 	if root != nil && root.IsRecording() {
-		if fin.sensitive {
-			root.SetName(toolsCallSpanName(fin.sensitiveCategory))
-			tracing.SetAttributesWithAliases(root,
-				attribute.String(string(tracing.AttrGenAIToolName), fin.sensitiveCategory),
-			)
-		} else if clientID := attributionID(ctx); clientID != "" {
+		if clientID := attributionID(ctx); clientID != "" {
 			tracing.SetAttributesWithAliases(root,
 				attribute.String(string(tracing.AttrClientName), logging.RedactString(clientID)),
 			)
@@ -103,12 +96,7 @@ func (g *Gateway) notifyDispatch(ctx context.Context, fin toolCallFinish, outcom
 	}
 	clientName := logging.RedactString(attributionID(ctx))
 	server := logging.RedactString(serverName)
-	if fin.sensitive {
-		tool = fin.sensitiveCategory
-		clientName = ""
-	} else {
-		tool = logging.RedactString(tool)
-	}
+	tool = logging.RedactString(tool)
 	record := DispatchObservation{
 		ServerName:          server,
 		ToolName:            tool,
@@ -130,7 +118,6 @@ func (g *Gateway) notifyDispatch(ctx context.Context, fin toolCallFinish, outcom
 		Stage:               outcome.Stage,
 		Reason:              outcome.Reason,
 		ErrorType:           errorType,
-		Sensitive:           fin.sensitive,
 		Usage:               fin.usage,
 		HasUsage:            fin.hasUsage,
 	}
@@ -172,14 +159,6 @@ func resolveTransportAttrs(cfg MCPServerConfig, hasMeta bool) transportAttrs {
 		out.Gridctl = tracing.TransportOpenAPI
 		if cfg.OpenAPIConfig != nil {
 			applyEndpoint(&out, cfg.OpenAPIConfig.BaseURL)
-		}
-		if out.Address == "" {
-			applyEndpoint(&out, cfg.Endpoint)
-		}
-	case cfg.A2A:
-		out.Gridctl = tracing.TransportA2A
-		if cfg.A2AConfig != nil {
-			applyEndpoint(&out, cfg.A2AConfig.Endpoint)
 		}
 		if out.Address == "" {
 			applyEndpoint(&out, cfg.Endpoint)

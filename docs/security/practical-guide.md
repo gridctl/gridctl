@@ -89,25 +89,9 @@ Hardened containers default to network none, read-only root, all capabilities dr
 
 A saved declaration, successful container creation, or healthy MCP connection does not prove the requested controls are effective. Check per-replica execution reports through `gridctl status --json` or server details. Missing required evidence refuses routing. Observations are snapshots; a process can act before post-start verification, and checks cannot undo those actions. Do not remove restrictions merely to turn a refused or unknown state green.
 
-### Experimental remote A2A agents
+### Removed outbound A2A adapter
 
-The [A2A adapter](../config-schema.md#a2a), included in v1.0.0-rc.2, is off by default. Review
-the Agent Card destination and any explicit RPC endpoint before enabling it.
-Card-byte drift blocks calls even when ordinary schema pinning is disabled or
-set to warn. Review the complete pin diff and use hash-bound approval; approval
-never revives old task/context handles.
-
-Handles are bearer secrets within current gateway policy. Store handle-bearing
-arguments in user-managed mode-`0600` files, protect stdout and transcripts, and
-use a confidential channel for remote gateway access. `--as` cannot grant or
-recover task access. Replacement or restart invalidates handles without canceling
-remote work. Separate Bedrock sessions do not isolate an agent's shared external
-memory; tenant confidentiality requires downstream enforcement or separate
-deployments and credentials.
-
-Consult the [external verification record](../a2a-verification.md) for the tested
-agents, observed isolation, and limits of the September 21, 2026 rehearsal.
-Final exact-PR-head acceptance remains pending; fixture tests cannot replace it.
+The experimental outbound adapter was removed in v1.0.0-rc.11. A leftover `a2a:` server fails validation. Remove the server. The September 21, 2026 real-agent rehearsal is retired and is not re-run. See [Removed: `a2a`](../config-schema.md#removed-a2a).
 
 ## Handle secrets and shared configuration deliberately
 
@@ -155,10 +139,8 @@ Logs, traces, metrics, run records, exports, and screenshots can disclose operat
 Recognizable typed capability strings are now masked in gateway diagnostic
 names, labels, and errors. Code-mode logs omit source excerpts and thrown values;
 the requesting client still receives execution errors and console output.
-Correlate by generated attempt/trace IDs and outcome categories. Internal
-sensitive-call handling excludes payloads from observers and API-backed token
-counting, but it is not a user-configurable privacy switch for existing sources.
-See [diagnostic privacy and migration](../usage-observability.md#diagnostic-privacy-and-migration).
+Correlate by generated attempt/trace IDs and outcome categories. Token counting
+and client attribution apply to every call. See [Diagnostic redaction](../usage-observability.md#diagnostic-redaction).
 
 Security reports exclude raw credentials and payloads, but operator-authored identifiers may themselves contain sensitive text. Review reports before sharing. Logs, traces, and run records are not a complete or tamper-proof security audit trail; do not use them to claim every attempt was recorded or that a downstream real-world effect succeeded.
 

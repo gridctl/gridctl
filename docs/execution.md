@@ -1,6 +1,6 @@
 # MCP execution controls
 
-Execution controls are opt-in per MCP server. Omit `execution` to retain compatibility behavior. Supporting resource containers are not covered. External URL, OpenAPI, and experimental A2A sources reject execution declarations as externally managed sources; SSH does not provide locally verifiable remote confinement.
+Execution controls are opt-in per MCP server. Omit `execution` to retain compatibility behavior. Supporting resource containers are not covered. External URL and OpenAPI sources reject execution declarations as externally managed sources; SSH does not provide locally verifiable remote confinement. A leftover `a2a:` server fails validation before execution is resolved.
 
 ## Container profile
 

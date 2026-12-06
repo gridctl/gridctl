@@ -54,7 +54,6 @@ func TestSecretRef_ParityAcrossExpandableFields(t *testing.T) {
 			Env:     map[string]string{"TOKEN": probe},
 			Command: []string{probe},
 			Auth:    &ServerAuth{Token: probe, ClientSecret: probe},
-			A2A:     &A2AConfig{Auth: &A2AAuth{Token: probe}},
 		}},
 		Resources: []Resource{{Name: "db", Env: map[string]string{"PASSWORD": probe}}},
 		Secrets:   &Secrets{Providers: []SecretProvider{{Name: "op", Type: "onepassword"}}},
@@ -67,7 +66,7 @@ func TestSecretRef_ParityAcrossExpandableFields(t *testing.T) {
 	for _, c := range stack.References["secret:op/a/b"] {
 		got[secretConsumerField(stack, c)] = true
 	}
-	for _, field := range []string{"name", "gateway.auth.token", "gateway.bind", "gateway.allowed_origins[0]", "network.name", "mcp-servers[0].env.TOKEN", "mcp-servers[0].command[0]", "mcp-servers[0].auth.token", "mcp-servers[0].a2a.auth.token", "resources[0].env.PASSWORD"} {
+	for _, field := range []string{"name", "gateway.auth.token", "gateway.bind", "gateway.allowed_origins[0]", "network.name", "mcp-servers[0].env.TOKEN", "mcp-servers[0].command[0]", "mcp-servers[0].auth.token", "resources[0].env.PASSWORD"} {
 		if !got[field] {
 			t.Errorf("missing indexed site %s", field)
 		}
@@ -195,11 +194,6 @@ mcp-servers:
       type: bearer
       token: ${var:AUTH}
       client_secret: ${vault:CLIENT}
-    a2a:
-      card: https://example.invalid
-      endpoint: https://example.invalid
-      auth:
-        token: ${secret:op/a2a/token}
 `
 	path := filepath.Join(dir, "stack.yaml")
 	if err := os.WriteFile(path, []byte(body), 0o644); err != nil {
