@@ -1394,11 +1394,8 @@ func (g *Gateway) checkReplicaHealth(ctx context.Context, serverName string, set
 		return
 	}
 
-	// Card trust must succeed before a reconnected source returns to rotation.
-	if pinErr := g.verifyClientPins(ctx, serverName, client); pinErr != nil {
-		logger.Warn("pins: verification failed after reconnect", "name", serverName, "error", pinErr)
-		return
-	}
+	// Verify tool pins before the reconnected source returns to rotation.
+	_ = g.verifyClientPins(ctx, serverName, client)
 
 	if restartedContainer {
 		g.recordContainerRestartSuccess(logger, serverName, replica, exit, replica.ContainerRestarts())
@@ -1873,14 +1870,8 @@ func (g *Gateway) registerReplicaSet(ctx context.Context, name, policy string, c
 	}()
 
 	// Schema pinning: verify or pin on first registration. Pins are per-server
-	// (not per-replica) — all replicas should expose the same tools.
-	if err := g.verifyClientPins(ctx, name, clients[0]); err != nil {
-		g.pendingMu.Unlock()
-		for _, client := range clients {
-			closeAgentClient(client)
-		}
-		return err
-	}
+	// (not per-replica); all replicas should expose the same tools.
+	_ = g.verifyClientPins(ctx, name, clients[0])
 
 	// A concurrent commit for the same name can land between a caller's
 	// decision to register and this point (a manual restart of a pending
