@@ -22,7 +22,6 @@ gridctl apply examples/python-sources/pypi.yaml
 | [Security evidence](security-evidence/) | Included in v1.0.0-rc.2: partial, stale, suppressed, unknown, and N/A states for `gridctl doctor --security` |
 | [Stack declaration policy](stack-declaration-policy/) | Opt-in included in v1.0.0-rc.2: offline `validate --policy` fixture, policy file, and CI workflow design |
 | [🔗 openapi/](openapi/) | Turn REST APIs into MCP tools via OpenAPI specs |
-| [A2A](a2a/) | Experimental outbound Agent Card adapter, included in v1.0.0-rc.2, with secret task/context handles |
 | [MCP Apps](mcp-apps/) | Remote MCP App server with the UI client extension |
 | [🔐 access-control/](access-control/) | Tool filtering, per-tool call policy, and per-client scoping |
 | [⚡ code-mode/](code-mode/) | Reduce context window with search + execute, or with deferred `search_tools` and `call_tool` |
@@ -75,7 +74,6 @@ gridctl apply examples/python-sources/pypi.yaml
 | zapier-mcp | http (remote URL) | Hosted platform server with OAuth brokering |
 | openapi-basic | openapi | REST API as MCP tools, operation filtering |
 | openapi-auth | openapi | Bearer, header, query, OAuth2, basic auth, and mTLS |
-| a2a/stack | A2A JSON-RPC | Off-by-default remote agent tools, card trust, and capability-based task access |
 | mcp-apps/stack | http (remote URL) | Downstream resources and prompts, MCP Apps client extension |
 | tool-filtering | http (containers) | Server-level tool whitelists |
 | read-only-secrets | http (container) | Per-tool `policy:` that blocks `vault__*` and allows `vault__list_paths`; alpine placeholder |

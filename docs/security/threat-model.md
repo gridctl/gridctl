@@ -19,23 +19,11 @@ Security evidence reports were updated on September 13, 2026, against implementa
 Python MCP runtime image evidence was updated on September 16, 2026, against implementation commits `420d8a5` and `ba9fd55`. The recipe, derivatives, and dedicated OCI workflow are included in v1.0.0-rc.2. Hosted amd64/arm64 acceptance, candidate publication, and anonymous evidence remain pending. This is not a supported public image.
 
 Capability and diagnostic privacy evidence was updated on September 18, 2026,
-against implementation commit `f9a198b`. The shared authority store and
-sensitive-observation primitives are internal and included in v1.0.0-rc.2, with no capability
-tuning option. Diagnostic wording changed in that release; log and trace text is
-not a versioned contract.
-
-A2A wire and card-trust evidence was updated on September 18, 2026, against
-implementation commits `7331b9f` and `a1090f8`; outbound adapter evidence was
-updated against `e16549e`. The adapter, included in v1.0.0-rc.2, uses these controls for MCP
-calls. It remains experimental and off by default. Real HTTP fixtures do not establish hosted-agent compatibility or
-downstream shared-memory isolation.
-
-A September 21, 2026 [external A2A rehearsal](../a2a-verification.md) against
-`da8073bb3c3eaf18367849d6a5d09f3bb4f6ca5d` recorded genuine generic 1.0 and
-hosted AgentCore bearer workflows, session relationships, invalid-authority
-dispatch rejection, and bidirectional memory checks. Final PR-head acceptance
-remains pending. Those observations do not establish arbitrary shared-agent
-isolation or general hosted compatibility.
+against implementation commit `f9a198b`. Diagnostic wording is not a versioned
+contract. Recognizable typed capability strings are still redacted from logs,
+traces, usage, and run records. The experimental outbound A2A adapter was
+removed in v1.0.0-rc.11. The September 21, 2026 real-agent rehearsal is retired
+and is not re-run.
 
 | State | Evidence at this baseline |
 |-------|---------------------------|
@@ -64,7 +52,7 @@ Threat actors considered here include a malicious website, an unauthorized netwo
 Upstream MCP client / browser / CLI
   -> HTTP listener and management API
   -> MCP routing, exposure policies, and call gates
-  -> remote MCP/OpenAPI/A2A service, container, local process, or SSH process
+  -> remote MCP/OpenAPI service, container, local process, or SSH process
 
 Git repository / local skill source
   -> import
@@ -98,7 +86,7 @@ Release workflow -> published archives and evidence -> local installation
 |---------|----------------------------------|----------|-------------|
 | Listener and published ports | Gateway binds to `127.0.0.1`; container published ports also default to loopback. A non-loopback gateway bind without shared-token or OAuth authentication, or without an explicit `gateway.allowed_origins` list that does not contain `*`, is refused unless the explicit insecure override is set. | [Gateway builder](../../pkg/controller/gateway_builder.go), [builder tests](../../pkg/controller/gateway_builder_test.go), [container creation](../../pkg/runtime/docker/container.go), and [container tests](../../pkg/runtime/docker/container_test.go) | Loopback is network reachability control, not caller authentication. Local processes can connect. Containers with published ports can also be reached directly by local clients, bypassing gateway policies. |
 | Host validation | Requests arriving on loopback must use a loopback Host or an explicitly allowed host; known listener ports are checked for loopback names. The API and MCP transport share the validator. `/health` and `/ready` are exempt at the API layer. | [API assembly](../../internal/api/api.go), [Host validator](../../pkg/mcp/streamable.go), and [Host gate tests](../../internal/api/host_gate_test.go) | This is a DNS-rebinding defense for loopback arrivals. It does not validate Host on non-loopback arrivals and does not authenticate local callers. |
-| Gateway authentication | Opt-in on loopback. Constant-time shared-token comparison or OAuth issuer JWT verification protects `/api/`, `/groups/`, `/mcp`, `/sse`, `/message`, `/a2a/`, and `/.well-known/`, except enumerated discovery routes. OAuth verifies signature, issuer, audience, times, type, and scopes. | [Auth middleware](../../internal/api/auth.go), [OAuth middleware](../../internal/api/auth_oauth.go), [assembled route tests](../../internal/api/auth_routes_test.go), and [real Dex tests](../../tests/integration/oauth_resource_test.go) | Gateway credentials grant operational API access, not just a tool group. UI files, probes, preflight, the state-validated downstream OAuth callback, Server Cards, and the AI Catalog remain public. OAuth adds public RFC 9728 root, MCP, and group metadata with wildcard CORS and Host checks. Key revocation is limited by caching; open streams are not revalidated at expiry. A session ID is never a credential. |
+| Gateway authentication | Opt-in on loopback. Constant-time shared-token comparison or OAuth issuer JWT verification protects `/api/`, `/groups/`, `/mcp`, `/sse`, `/message`, and `/.well-known/`, except enumerated discovery routes. OAuth verifies signature, issuer, audience, times, type, and scopes. | [Auth middleware](../../internal/api/auth.go), [OAuth middleware](../../internal/api/auth_oauth.go), [assembled route tests](../../internal/api/auth_routes_test.go), and [real Dex tests](../../tests/integration/oauth_resource_test.go) | Gateway credentials grant operational API access, not just a tool group. UI files, probes, preflight, the state-validated downstream OAuth callback, Server Cards, and the AI Catalog remain public. OAuth adds public RFC 9728 root, MCP, and group metadata with wildcard CORS and Host checks. Key revocation is limited by caching; open streams are not revalidated at expiry. A session ID is never a credential. |
 | Origin handling | Loopback binds default to wildcard allowed origins. A non-loopback bind requires an explicit `gateway.allowed_origins` list that does not contain `*`, or the named insecure override, which logs one warning and keeps the wildcard. REST CORS controls response headers and terminates preflight; MCP also checks Origin, allowing loopback origins and requests without Origin. Enumerated public discovery GETs answer `Access-Control-Allow-Origin: *` and do not carry credentials. | [Builder origin configuration](../../pkg/controller/gateway_builder.go), [CORS middleware/tests](../../internal/api/api_test.go), [discovery routes](../../internal/api/discovery.go), and [MCP transport](../../pkg/mcp/streamable.go) | CORS is not authorization or a general CSRF defense. REST requests with an unlisted Origin still reach handlers. An explicit origin list narrows browser response access but does not replace auth. The wildcard does not expose the stored web UI credential: CORS does not send `Access-Control-Allow-Credentials`, and that credential is same-origin localStorage. |
 | Client and group exposure | `clients:` and `groups:` are opt-in. With no client policy, clients see all tools. A configured policy denies unmatched identities unless `default: allow`. Group and client scope apply to direct calls, code-mode inner calls, and REST discovery. Stateless `tasks/get`, `tasks/update`, and `tasks/cancel` use the same server visibility on `/mcp` and group endpoints. A caller who cannot see the declaring server gets the no-server error, and nothing is sent downstream. A caller who can see exactly one of several task servers is routed to it. OAuth uses the raw verified identity claim, exact aliases before normalized matches, and principal-bound sessions. Stateless `tools/list`, `prompts/list`, `resources/list`, `resources/templates/list`, and `server/discover` stamp `cacheScope` as `private` on a group endpoint or when a `clients:` block is configured. `tools/list` and `server/discover` also stamp `private` when code mode is on, discovery is deferred, or the request carries a `discovery` override. | [Client scope](../../pkg/mcp/clientscope.go), [client identity extraction](../../pkg/mcp/clientid.go), [gateway dispatch](../../pkg/mcp/gateway.go), [task relay](../../pkg/mcp/stateless.go), [scope integration tests](../../tests/integration/per_client_scope_test.go), [task scope tests](../../tests/integration/task_relay_scope_test.go), and [list cache scope tests](../../tests/integration/list_cache_scope_test.go) | OAuth query/header/client-name and `--as` values are display-only. In other modes, identity is self-declared and can select broader profiles: scoping remains a guardrail for cooperating clients. OAuth client scope does not isolate operational REST management or provide general tenant isolation. Scope aliases do not share rate-limit buckets. Task handles are not bound to the creating caller. `server/discover` and status `extensions` do not declare Tasks. The gateway strips that extension on stateless downstream requests. Gateway authentication alone does not force list `cacheScope` to `private`. |
 | Per-server tool whitelist | A server `tools:` list is a name filter. Names it omits are absent from listings and rejected before routing on every `tools/call` path (`/mcp`, group endpoints, code-mode direct calls, and canonical REST/CLI), with the same unknown-tool error as a name that does not exist. The check runs after client scope and before rate limits, so a hidden name does not consume a token or cold-start a server whose filtered surface is already known. | [Dispatch check](../../pkg/mcp/gateway.go), [unit tests](../../pkg/mcp/whitelist_dispatch_test.go), and [integration tests](../../tests/integration/whitelist_dispatch_test.go) | Name-based only. Tool output is not inspected. Client identity is authenticated only in OAuth mode. Prompts and resources are not filtered by the whitelist. Stateless task methods on `/mcp` are not filtered by it either. On a group endpoint they follow group membership, so a server with no aggregated tools is refused. The check uses the last tool-index refresh, not the live listing, so a name can be listed and still rejected until that refresh finishes. A never-started server has no filtered surface yet; only a configured `tools:` list can reject a hidden name before the first cold start. |
@@ -137,27 +125,6 @@ Public discovery documents (`GET /mcp/server-card`, `GET /groups/{name}/mcp/serv
 | Downstream resources and prompts | The gateway lists and reads resources and prompts from servers that declare those capabilities, then applies server membership derived from the same client and group rules. A tool whitelist does not filter that server's prompts or resources. A server with no aggregated tools is never a group member. Registry skills stay on the skill policy only. Resource URIs are not rewritten. Out-of-scope reads return the resource not-found code. Out-of-scope prompt gets use the same unknown-skill error as an absent prompt. | [Resource routing](../../pkg/mcp/resources.go), [prompt aggregation](../../pkg/mcp/prompts.go), and [aggregation tests](../../tests/integration/resource_aggregation_test.go) | Resource and prompt bodies are a new disclosure surface. They are relayed verbatim, including `blob`, HTML, and `_meta`. Logs and traces name the server and method, not contents, prompt text, or arguments. MIME types, including `text/html;profile=mcp-app`, pass through unchanged. Subscriptions are not implemented. A compromised downstream server can publish hostile HTML or documents to any client allowed to see that server. A prompt-only or resource-only server does not appear on a group endpoint. |
 
 For server-side request forgery (SSRF), distinguish agent-controlled code-mode fetch from operator-configured URLs. MCP endpoints, OAuth discovery, build sources, and OpenAPI URLs can cause outbound requests by the daemon. The OpenAPI preview disables external `$ref` following, while deployment supports it; see [preview tests](../../internal/openapipreview/preview_test.go) and [OpenAPI client](../../pkg/mcp/openapi_client.go). Do not assume fetch's blocklist protects these other request paths. Restrict daemon egress and review destination URLs when operating against untrusted sources.
-
-The internal A2A wire client enforces origin-bound credentials, same-origin
-discovery redirects, RPC redirect refusal, and bounded response reads. Its card
-cache allows at most 30 seconds of freshness and never serves stale on error.
-The gateway's separate card-trust service retains approved and pending immutable
-snapshots; approval binds a fresh fetch to the complete hash and current
-generation/revision before persistence and publication. Neither legacy pin
-disablement nor `action: warn` disables that service. Every adapter operation
-checks capability authority before discovery, then rechecks trust before dispatch
-and result commit. Evidence: [adapter acceptance](../../tests/integration/a2a_adapter_test.go),
-[real HTTP wire tests](../../tests/integration/a2a_wire_test.go),
-[trust lifecycle tests](../../pkg/mcp/card_trust_test.go), and
-[independent store installation](../../pkg/controller/schema_pinning_test.go).
-
-A2A task/context handles authorize possession within current gateway policy,
-not an authenticated client identity. They expire and are invalidated by card
-drift, replacement, or restart. Remote agents remain a shared trust domain:
-known-ID collision checks cannot establish the provenance of unseen IDs or
-prevent shared-memory disclosure. See [capability bounds and isolation](../config-schema.md#bounds-uncertainty-and-downstream-isolation),
-[response-injection tests](../../tests/integration/a2a_injection_test.go), and
-[restart/reload tests](../../tests/integration/a2a_restart_test.go).
 
 Generated builds inspect Python metadata without executing it on the host and verify selected package metadata against recorded hashes. Building and running a package still executes publisher-controlled code in the build/runtime environment. Content-addressed images, commit pins, and provenance labels help identify inputs; they do not prove those inputs harmless. See [Python build examples and guidance](../../examples/python-sources/README.md) and [builder tests](../../pkg/builder/plan_test.go).
 
@@ -231,18 +198,13 @@ caller-delivered errors and console output retain their debugging content.
 Evidence: [capability redaction tests](../../pkg/logging/capability_redact_test.go)
 and [real REST/subprocess diagnostic checks](../../tests/integration/capability_diagnostics_test.go).
 
-Trusted private construction metadata selects sensitive dispatch. Both raw
-observer interfaces are skipped; the optional payload-free observer receives
-local numeric usage estimates without caller labels, payloads, or error objects.
-Configured counters and format conversion are bypassed for that path, and a
-shared execution context propagates sensitivity through code-mode inner calls.
-The A2A adapter uses this path, including code-mode inner calls; other sources
-retain payload-bearing observation. [Adapter disclosure tests](../../tests/integration/a2a_diagnostics_test.go)
-and [network disclosure tests](../../pkg/mcp/sensitive_network_test.go)
-inspect file/UI logs, run records, traces, and an actual OTLP receiver while
-preserving successful caller delivery. Recognition alone cannot find encoded or
-split secrets, and these primitives do not prevent deliberate disclosure through
-application output or sandbox fetch. See [the primitives contract](../capability-primitives.md).
+Failed calls redact recognizable typed capability strings before log, trace,
+usage, and run recording. Code-mode failure logs carry a category without source
+excerpts or thrown values, while the caller still receives the error.
+[Diagnostic checks](../../tests/integration/capability_diagnostics_test.go)
+inspect REST observations. Recognition alone cannot find encoded or split
+secrets, and redaction does not prevent deliberate disclosure through
+application output or sandbox fetch. See [Diagnostic redaction](../usage-observability.md#diagnostic-redaction).
 
 ## Release and Dependency Boundary
 

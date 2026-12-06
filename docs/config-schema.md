@@ -120,7 +120,7 @@ gateway:
 | `code_mode` | string | No | `"off"` | Enable code mode: `"on"` or `"off"`. Restart-only. A reload that changes it returns `restart_required` and names `gateway.code_mode`, unless the daemon was started with `--code-mode`, in which case the flag wins and the edit is ignored |
 | `code_mode_timeout` | int | No | `30` | Code mode execution timeout in seconds. Must be >= 0. Restart-only. A reload that changes it returns `restart_required` and names `gateway.code_mode_timeout` |
 | `output_format` | string | No | `"json"` | Default output format for tool call results: `"json"`, `"toon"`, `"csv"`, or `"text"`. Conversion rewrites text blocks only; non-text blocks are left intact. Per-server `output_format` overrides this value. Hot-reloaded, including a change back to unset |
-| `maxToolResultBytes` | int | No | `65536` | Maximum size of a tool-result text block in bytes before truncation. The limit applies to text blocks. Image, audio, resource link, embedded resource, and other non-text blocks are exempt and are not dropped. Ordinary text over the limit is truncated with a suffix noting the original size; [A2A envelopes](#tools-and-capability-delivery) retain atomic JSON and mark omitted content. `0` uses the default (64 KB). Hot-reloaded, including a change back to unset |
+| `maxToolResultBytes` | int | No | `65536` | Maximum size of a tool-result text block in bytes before truncation. The limit applies to text blocks. Image, audio, resource link, embedded resource, and other non-text blocks are exempt and are not dropped. Ordinary text over the limit is truncated with a suffix noting the original size. `0` uses the default (64 KB). Hot-reloaded, including a change back to unset |
 | `name` | string | No | `"gridctl-gateway"` | Identity announced to MCP clients in the initialize response (`serverInfo.name`). Some clients (VS Code / GitHub Copilot) display this instead of the entry key in their own config, so give distinct gateways distinct names. Group endpoints announce `<name>/<group>`. The Server Card sanitizes this value for its `name` and does not require it to already match that pattern. Restart-only. A reload that changes it returns `restart_required` and names `gateway.name` |
 | `description` | string | No | generated | Optional Server Card description, 1 to 100 characters when set. Unset uses `MCP gateway for stack <name>`, truncated to 100 characters. Read only by the card builder. Restart-only. A reload that changes it returns `restart_required` and names `gateway.description` |
 | `public_url` | string | No | - | Absolute `http` or `https` URL the Server Card advertises, with an optional port and path prefix and no userinfo, query, or fragment. Unset leaves the card to a loopback Host or a Host in `allowed_hosts`, and omits `remotes` otherwise. Inbound OAuth uses it as the base for metadata challenges and for the resource URL when the audience is not an HTTP(S) URL; its fallback is the request Host with scheme `http`. Downstream OAuth uses `<public_url>/oauth/callback` as the authorization `redirect_uri`, path prefix included (the proxy must strip that prefix before forwarding). A pre-registered `client_id` must allow that redirect URI on the provider. Unset, the redirect stays `http://localhost:<port>/oauth/callback`. A non-loopback `http` value logs one warning that the redirect is not TLS and providers may refuse it; startup still uses the value. Not used for link URLs or the gateway address. Restart-only. A reload that changes it returns `restart_required` and names `gateway.public_url`, applies nothing, and leaves the callback on the startup value until the daemon is restarted |
@@ -132,11 +132,7 @@ gateway:
 
 `gridctl plan` reports a live gateway change as `output_format: json → toon`, `maxToolResultBytes changed`, `security.schema_pinning.action: block → warn`, `security.schema_pinning.scan: true → false`, or `security.schema_pinning.scan_ignore changed`. A restart-only field also adds `restart required: gateway.<field>`. Header values, API keys, and URLs with userinfo are not printed. Stackless initialize does not apply these live fields. They take effect on a later reload that changes them, or at the next startup.
 
-The internal sensitive-call classification bypasses the configured tokenizer and
-format conversion, using local numeric estimates without client attribution.
-The A2A adapter selects it through trusted construction metadata, not a separate
-YAML option; other sources retain the ordinary path. See
-[sensitive-call counting](usage-observability.md#sensitive-call-counting).
+Recognizable typed capability strings are redacted from logs, traces, usage, and run records on failed calls. See [Diagnostic redaction](usage-observability.md#diagnostic-redaction).
 
 ### Tool discovery
 
@@ -171,7 +167,7 @@ On the stateless generation, continue an `input_required` result by retrying `ca
 
 ### Auth
 
-When configured, authentication covers `/mcp`, `/sse`, `/message`, `/groups/{name}/mcp`, `/groups/{name}/sse`, and the `/api/` namespace. The `/groups/`, `/a2a/`, and `/.well-known/` namespaces are classified as protected, including unknown paths, except the enumerated public discovery documents: `GET /mcp/server-card`, `GET /groups/{name}/mcp/server-card`, and `GET /.well-known/ai-catalog.json`. Those three are GET-only, carry no credential, session, or user data, and are not configurable from the stack file. Host checks still apply to them. Missing or incorrect credentials receive HTTP 401 before operational handling, including initialization, discovery, tool calls, stream establishment or replay, and session deletion.
+When configured, authentication covers `/mcp`, `/sse`, `/message`, `/groups/{name}/mcp`, `/groups/{name}/sse`, and the `/api/` namespace. The `/groups/` and `/.well-known/` namespaces are classified as protected, including unknown paths, except the enumerated public discovery documents: `GET /mcp/server-card`, `GET /groups/{name}/mcp/server-card`, and `GET /.well-known/ai-catalog.json`. Those three are GET-only, carry no credential, session, or user data, and are not configurable from the stack file. Host checks still apply to them. Missing or incorrect credentials receive HTTP 401 before operational handling, including initialization, discovery, tool calls, stream establishment or replay, and session deletion.
 
 The UI shell, assets, and UI deep links remain public so the browser can load. `/health` and `/ready` do not require the gateway token (readiness can still return 503). CORS preflight terminates without dispatching an operation. When downstream OAuth brokering is enabled, the exact `GET /oauth/callback` route uses single-use OAuth state instead of the gateway token; this does not exempt `/api/auth/` or `/api/servers/{name}/auth/`. Host checks and the MCP transport's Origin checks remain independent of authentication; native clients do not need an Origin header.
 
@@ -272,7 +268,7 @@ Protects against rug pull attacks (CVE-2025-54136 class) by hashing tool definit
 
 | Field | Type | Required | Default | Description |
 |-------|------|----------|---------|-------------|
-| `enabled` | bool | No | `true` | Enable tool schema pinning globally; does not disable mandatory A2A card trust. Restart-only. A reload that changes it returns `restart_required` and names `gateway.security.schema_pinning.enabled` |
+| `enabled` | bool | No | `true` | Enable tool schema pinning globally. Restart-only. A reload that changes it returns `restart_required` and names `gateway.security.schema_pinning.enabled` |
 | `action` | string | No | `"warn"` | Drift response: `"warn"` logs the diff and keeps serving the changed definitions; `"block"` withholds the drifted server's tools, prompts, and resources from every client-facing list and refuses its calls until approved. Hot-reloaded. A change to `block` re-verifies registered servers so an existing drift becomes a hold; a change away from `block` releases every hold. A reload that leaves the action at `block` does not re-verify |
 | `scan` | bool | No | `true` | Run poisoning heuristics over tool definitions at pin and drift time; findings are advisory and never block anything. Hot-reloaded on the tool, skill, and daemon context-pin stores |
 | `scan_ignore` | string list | No | `[]` | Finding codes to suppress everywhere (e.g. `["P004"]`). Hot-reloaded with `scan` |
@@ -283,7 +279,7 @@ When `scan` is on, each tool's name, description, and both schemas are checked a
 
 With `action: block`, a drifted server stays registered so a direct call is refused (`server "<name>" is blocked pending schema approval; run 'gridctl pins approve <name>' to resume`), but its tools, prompts, and resources are withheld from `tools/list` (including group endpoints and the deferred `always_expose` set), `search_tools`, code mode, and `GET /api/tools/discover`. Operator surfaces still show the held definitions: `GET /api/tools`, `GET /api/tools/catalog`, `/api/groups`, and the pins diff. Clients are notified when the hold is set and when it is released, except a full-mode session under code mode, which is not fingerprinted. `gridctl status` reports the hold. `gridctl pins approve <server>` or `gridctl pins reset <server>` releases it without a daemon restart when re-verification is clean. Re-verify reads the registered client's cached tools, so an unhealthy replica is included. A registered server with no live client is not re-verified and stays held. A re-verify failure leaves the server held. If the live definitions changed again, approve still succeeds and the server stays held. `action: warn` only logs; lists, calls, and status are unchanged. A tool added after the first pin is pinned on sight and listed, in both modes.
 
-Pin files are stored in `~/.gridctl/pins/{stackName}.json`. Approval history lives in `~/.gridctl/pins/approvals/tools/{stackName}.json`; reset deletes the pin record and leaves that log. Use `gridctl pins` subcommands to inspect, approve, or reset tool pins. In the web UI's Pins workspace, server drift shows each new tool's description and schemas from the live tool catalog, labeled as catalog content rather than hash-bound to the diff, or says the definition is not available. Per-server tool-pin opt-out is available via `pin_schemas: false`. Neither switch disables the separate [A2A card-trust service](#a2a), whose records require hash-bound approval and cannot be reset through the pins API.
+Pin files are stored in `~/.gridctl/pins/{stackName}.json`. Approval history lives in `~/.gridctl/pins/approvals/tools/{stackName}.json`; reset deletes the pin record and leaves that log. Use `gridctl pins` subcommands to inspect, approve, or reset tool pins. In the web UI's Pins workspace, server drift shows each new tool's description and schemas from the live tool catalog, labeled as catalog content rather than hash-bound to the diff, or says the definition is not available. Per-server tool-pin opt-out is available via `pin_schemas: false`. An old pin file may still hold adapter records (`_agent_card`, `_agent_identity`, and the adapter's tool names). They read as ordinary pin records. `gridctl pins reset <server>` clears them. If an ordinary server later takes the same name, those records read as removed tools and do not drift unless a live tool name collides with an old record.
 
 Pins recorded before output schemas were fingerprinted are upgraded in place: each pin verifies under the scheme it was recorded with, and clean pins are silently rewritten to the current scheme (which pins the output schema for the first time) on the next verify cycle. A fingerprint-scheme change never surfaces as drift.
 
@@ -727,7 +723,7 @@ networks:
 
 ## MCP Servers
 
-MCP server definitions. Each server must be exactly one type: container, external URL, local process, SSH, OpenAPI, or experimental A2A.
+MCP server definitions. Each server must be exactly one type: container, external URL, local process, SSH, or OpenAPI. A leftover `a2a:` key is refused; see [Removed: `a2a`](#removed-a2a).
 
 ### Container Server (image)
 
@@ -854,7 +850,7 @@ values. Export refuses an inline literal and reports
 the name and value are not printed. A change reconnects that server.
 `gridctl plan` reports `headers changed` without values.
 
-`headers:` is rejected on image, source, local-process, SSH, and A2A
+`headers:` is rejected on image, source, local-process, and SSH
 servers. Names must be HTTP tokens. `Mcp-*`, `Content-Type`, `Accept`,
 `Host`, `Content-Length`, `Transfer-Encoding`, and `Connection` are
 reserved. `Authorization` is rejected when `auth:` is set; without `auth:`
@@ -965,26 +961,26 @@ In the web wizard, the OpenAPI Configuration section's Operations Filter loads t
 | `network` | string | Conditional | - | Network to join (required in advanced network mode) |
 | `ssh` | object | Conditional | - | SSH connection config (see [SSH](#ssh)) |
 | `openapi` | object | Conditional | - | OpenAPI spec config (see [OpenAPI](#openapi)) |
-| `a2a` | object | Conditional | - | Experimental outbound Agent Card adapter (see [A2A](#a2a)); requires `experimental.a2a` |
+| `a2a` | object | No | - | Removed. Any present value fails validation; see [Removed: `a2a`](#removed-a2a) |
 | `auth` | object | No | - | External-server authentication: `type: bearer`, `header`, or `oauth` (see [External Server Authentication](#external-server-authentication)). URL servers only |
 | `headers` | map | No | - | Extra HTTP headers for external URL and OpenAPI servers (see [Custom headers](#custom-headers)). Values are sensitive. Omitted means no extra headers |
 | `description` | string | No | - | Operator note. Accepted on every server kind, exported, and shown in status JSON. Not sent downstream |
 | `enabled` | bool | No | `true` | When `false`, the server is validated but not built, started, registered, health-checked, or pinned. It is absent from `tools/list`, prompts, resources, and code-mode search, and it appears in status as `disabled`. `enabled: true` and an omitted key are the same state. A `groups:`, `clients:`, or `limits:` entry that names it stays valid. A disabled container server consumes no `--base-port` index; `--base-port` is only the starting port, and a later enable takes the next free port |
 | `tools` | []string | No | - | Tool whitelist. Empty exposes all tools. Hidden tools are rejected on `tools/call` with the same error as an unknown tool. The web wizard populates this from the live stack for running servers, and offers an optional probe of external-URL servers to discover their tools before deploy. Container / stdio / local-process / SSH servers are curated from the Stack sidebar after deploy; OpenAPI servers are curated before deploy with the wizard's Operations Filter (see [OpenAPI](#openapi-server)). Editable live from the Stack sidebar's Tools editor and the Tools workspace. `PUT /api/mcp-servers/{name}/tools` rewrites this field atomically and triggers a hot reload. A candidate that would hide a tool a group `tools:` entry or override names is refused (`400 hidden_tool_reference`) and the file is left unchanged |
 | `output_format` | string | No | - | Output format override: `"json"`, `"toon"`, `"csv"`, or `"text"`. Overrides `gateway.output_format` for this server |
-| `pin_schemas` | bool | No | - | Override tool schema pinning for this server. `false` disables tool pinning; `true` requires the global verifier to be enabled. Omit to inherit from `gateway.security.schema_pinning.enabled`. Mandatory A2A card trust is independent |
+| `pin_schemas` | bool | No | - | Override tool schema pinning for this server. `false` disables tool pinning; `true` requires the global verifier to be enabled. Omit to inherit from `gateway.security.schema_pinning.enabled` |
 | `ready_timeout` | duration | No | `30s` | Readiness wait for container-based HTTP/SSE servers. Accepts any `time.Duration` string (e.g. `"60s"`, `"2m"`). When a container does not become ready within this window, the container is stopped and removed; re-provisioning it requires a reload or re-apply (the automatic registration retry loop covers external, local process, SSH, OpenAPI, and stdio servers, but cannot respawn a removed container). Ignored for stdio, external, local process, SSH, and OpenAPI servers, which always use the 30s default; a server unreachable past that window is retried automatically once it comes up |
 | `ping_timeout` | duration | No | `5s` | Per-ping deadline used by the gateway health monitor. Accepts any `time.Duration` string (e.g. `"10s"`). Tune this when a server's real `Ping` latency can exceed 5s - e.g. HTTP upstreams with many tools or under autoscale spawn load where the default flakes into spurious `context deadline exceeded` errors. Applies to every pingable transport (HTTP, SSE, stdio, local process, SSH, OpenAPI) |
 | `restart` | string | No | `always` | Automatic restart for a managed stdio container the health monitor finds stopped. `always` (the default when the field is absent) restarts on any non-running inspect, including a container an operator stopped with `docker stop` or `podman stop`. gridctl cannot see the runtime's manual-stop flag, so unlike Docker's own `always` this revives that container on the next health tick. `on-failure` restarts only a non-zero exit or an OOM kill, with no cap. `on-failure:N` (N from 1 through 4294967295) allows N monitor-initiated restart attempts since registration or the last manual restart, including attempts that fail; a successful handshake does not refill that budget. `no` never restarts automatically. `POST /api/mcp-servers/{name}/restart` and re-apply still work. Invalid values, including `unless-stopped`, `on-failure:0`, and an N above 4294967295, fail validation at `mcp-servers[N].restart`. `unless-stopped` is rejected because gridctl cannot tell an operator stop from a crash. A removed container is not recreated; re-apply does that. Autoscaled servers are not restarted by this policy, and status omits `restartPolicy` for them. The field is accepted and unused on every other server kind, including container HTTP/SSE. Editing it hot-reloads as a server change. Under `always`, a process that exits after every handshake is restarted once per health interval, with no hidden cap |
 | `protocol_generation` | string | No | `"auto"` | MCP protocol generation for this server: `"auto"` probes `server/discover` and falls back to the legacy `initialize` handshake; `"handshake"` and `"stateless"` skip the probe and force one generation. An escape hatch for peers the probe misclassifies; leave absent for normal auto-negotiation |
-| `protocol_extensions` | []string | No | empty | Client extensions the gateway declares downstream. The only accepted value is `io.modelcontextprotocol/ui`, which sends `mimeTypes: ["text/html;profile=mcp-app"]` on the handshake `initialize`. On a stateless downstream leg the same extension is added only when the gateway synthesizes client capabilities. When an upstream client declares capabilities, those replace the synthesized object after an allowlist: elicitation, sampling, roots, and the UI extension pass with their value bytes unchanged. Anything else, including Tasks, is stripped. Duplicate keys are not forwarded verbatim; a capability present only in an earlier duplicate is still stripped. Handshake `initialize` is not filtered. Absent leaves the handshake unchanged. Any other value fails validation with `must be io.modelcontextprotocol/ui`. A2A and OpenAPI servers fail with `server <name> does not run the MCP handshake` |
-| `replicas` | int | No | `1` | Number of independent processes to spawn for this server. Values >1 load-balance JSON-RPC tool calls across replicas using `replica_policy`. Range: 1–32. Not supported for external URL, OpenAPI, or A2A sources. Mutually exclusive with `autoscale`. See [Scaling](scaling.md) |
+| `protocol_extensions` | []string | No | empty | Client extensions the gateway declares downstream. The only accepted value is `io.modelcontextprotocol/ui`, which sends `mimeTypes: ["text/html;profile=mcp-app"]` on the handshake `initialize`. On a stateless downstream leg the same extension is added only when the gateway synthesizes client capabilities. When an upstream client declares capabilities, those replace the synthesized object after an allowlist: elicitation, sampling, roots, and the UI extension pass with their value bytes unchanged. Anything else, including Tasks, is stripped. Duplicate keys are not forwarded verbatim; a capability present only in an earlier duplicate is still stripped. Handshake `initialize` is not filtered. Absent leaves the handshake unchanged. Any other value fails validation with `must be io.modelcontextprotocol/ui`. OpenAPI servers fail with `server <name> does not run the MCP handshake` |
+| `replicas` | int | No | `1` | Number of independent processes to spawn for this server. Values >1 load-balance JSON-RPC tool calls across replicas using `replica_policy`. Range: 1–32. Not supported for external URL or OpenAPI sources. Mutually exclusive with `autoscale`. See [Scaling](scaling.md) |
 | `replica_policy` | string | No | `"round-robin"` | Dispatch policy when `replicas > 1` or `autoscale` is set: `"round-robin"` or `"least-connections"` |
-| `autoscale` | object | No | - | Reactive autoscaling block. Mutually exclusive with `replicas`. Not supported for external URL, OpenAPI, or A2A sources. See [Autoscale](#autoscale) |
+| `autoscale` | object | No | - | Reactive autoscaling block. Mutually exclusive with `replicas`. Not supported for external URL or OpenAPI sources. See [Autoscale](#autoscale) |
 | `telemetry` | object | No | - | Per-server telemetry persistence overrides. See [Per-server Overrides](#per-server-overrides) |
 
 **Type determination rules:**
-- Must have exactly one of: `image`, `source`, `url`, `command` (alone), `ssh` + `command`, `openapi`, or `a2a`
+- Must have exactly one of: `image`, `source`, `url`, `command` (alone), `ssh` + `command`, or `openapi`
 - Multiple types in the same server definition is an error
 
 **Transport constraints by type:**
@@ -996,7 +992,6 @@ In the web wizard, the OpenAPI Configuration section's Operations Filter loads t
 | Local process (command) | `stdio` | Not allowed | Not allowed |
 | SSH (ssh + command) | `stdio` | Not allowed | Not allowed |
 | OpenAPI (openapi) | Not applicable | Not allowed | Not allowed |
-| A2A (a2a) | Not applicable | Not allowed | Not allowed |
 
 ### Configs
 
@@ -1028,7 +1023,7 @@ At most 64 entries per server. The engine creates a missing parent directory. An
 
 ### Execution
 
-Optional per-MCP-server block. Omission preserves existing launch behavior. `mode: hardened` applies to image and source containers; `mode: local` applies to host processes. External URL, OpenAPI, A2A, and SSH servers reject execution declarations. Resources are not covered.
+Optional per-MCP-server block. Omission preserves existing launch behavior. `mode: hardened` applies to image and source containers; `mode: local` applies to host processes. External URL, OpenAPI, and SSH servers reject execution declarations. Resources are not covered.
 
 ```yaml
 execution:
@@ -1249,188 +1244,13 @@ SSH connection parameters for remote MCP servers.
 | `knownHostsFile` | string | No | - | Path to a known_hosts file. When set, enables `StrictHostKeyChecking=yes` instead of the default TOFU (`accept-new`). Supports `~` expansion. Pre-populate with `ssh-keyscan <host> >> <file>` |
 | `jumpHost` | string | No | - | Bastion/jump host to route the connection through (`[user@]host[:port]`). Maps to the SSH `-J` flag |
 
-### A2A
+### Removed: `a2a`
 
-The optional `a2a:` declaration is experimental and off by default. Enable
-`experimental.a2a: true` or `GRIDCTL_EXPERIMENTAL_A2A=true` to use it.
-Without enablement, both validation and apply fail with an error naming the
-flag. The outbound adapter supports A2A 1.0 and 0.3 JSON-RPC with bounded text
-and inline JSON data. It exposes MCP tools after Agent Card discovery and
-mandatory trust verification. No inbound A2A listener, streaming, file download,
-SigV4, or interactive authorization flow is provided. Local fixture acceptance
-does not establish hosted-agent compatibility or downstream conversation isolation.
-See the [example stack](../examples/a2a/stack.yaml) and the
-[external verification record](a2a-verification.md) for the real-agent rehearsal
-and pending final PR-head acceptance.
+The experimental outbound A2A adapter was removed in v1.0.0-rc.11. A server that still declares `a2a:` fails validation, export, and reload with:
 
-| Field | Type | Required | Default | Description |
-|-------|------|----------|---------|-------------|
-| `card` | string | Yes | - | HTTPS Agent Card URL; loopback HTTP is allowed only for local fixtures |
-| `endpoint` | string | No | Advertised JSON-RPC URL | Explicit operator-authorized RPC destination; does not override card protocol evidence |
-| `dialect` | string | No | `auto` | `auto`, `1.0`, or `0.3`; auto prefers compatible 1.0 JSON-RPC interfaces |
-| `profile` | string | No | Empty | Empty or `bedrock`; enables Bedrock discovery/session requirements and its `text` media alias |
-| `include` | []string | No | Empty | Original skill IDs to expose; empty selects every compatible skill. Generic `send` remains available |
-| `timeout` | duration | No | `5m` | Positive RPC timeout |
-| `auth` | object | No | No credentials | `type: bearer` and `token: ${var:A2A_TOKEN}` or `${A2A_TOKEN}`; no automatic OAuth acquisition |
+`the experimental A2A adapter was removed in v1.0.0-rc.11; remove this server`
 
-The block is mutually exclusive with `image`, `source`, `url`, `command`,
-`ssh`, and `openapi`. It requires no container runtime. Replicas greater than
-one, autoscale, execution contracts, transport, port, and network are rejected.
-Use `a2a.auth`, not server-level `auth`. An explicitly supplied
-`a2a.auth.session_id`, even empty or null, is rejected.
-
-`card`, `endpoint`, and `auth.token` support environment and stored-variable
-references. Export preserves authored references and rejects literal bearer
-tokens. Apply summaries and CLI status classify the source as `a2a`; server
-status JSON includes `a2a: true` and `a2aStatus` with negotiated dialect, card
-trust state, safe skill omission reasons, and aggregate live/expired/uncertain
-counts. It does not expose card/RPC destinations, sessions, or handles.
-Health checks report local card trust, not remote task progress or fresh remote
-liveness. They do not poll the card in the background.
-
-Destination validation rejects userinfo, fragments, file URLs, and non-loopback
-HTTP. Fixture HTTP requires a loopback dial destination, including `localhost`
-resolution. The wire transport uses no environment proxy or cookies. Card GET
-credentials attach only to the configured card origin. Discovery follows at
-most three same-origin redirects. RPC credentials attach only to the explicit
-endpoint, or to a card-advertised endpoint with the card's origin. Origin means
-normalized scheme, hostname, and effective port. Cross-origin advertisement
-without an explicit endpoint fails closed; RPC redirects are never followed.
-Bedrock card paths use
-`/runtimes/{escaped-arn}/invocations/.well-known/agent-card.json` with the runtime
-ARN URL-encoded as a path segment.
-
-The discovery session is random and private to the wire client. Bedrock RPC
-requires a separate conversation session; generic endpoints receive no Bedrock
-session header. Caller labels, including `--as`, are not task authority. The
-capability primitives described in [capability primitives](capability-primitives.md)
-are process-local bearer authority, with absolute expiry and replacement/restart
-invalidation. Lost handles cannot be recovered from labels or run history.
-Each fresh conversation gets a separate Bedrock session, even with the same
-caller label. Only verified handles select an existing session. Unrelated reloads
-that keep the adapter instance preserve handles; timeout, token, or include edits
-replace the instance and invalidate its handles while retaining card trust.
-
-The installed card-trust service is mandatory independently of global schema pinning and
-`pin_schemas: false`. Hidden `_agent_card` and `_agent_identity` digest records
-belong only to pin evidence, never callable inventories. Identity includes the
-canonical configured card URL, full explicit endpoint (including path/query),
-dialect, and profile. Timeout, token rotation, and include edits preserve trust.
-Configured identity changes report new first-use trust; changed card bytes under
-the same identity require approval. Existing pins missing the identity record
-also require approval. Storage failures fail closed. Approval requires the
-complete `expected_server_hash` (`gridctl pins approve --expect`), performs a
-fresh bounded GET, and checks the registration generation and candidate revision
-before persistence and publication. Persistence records one bound entry in the
-tool approvals log. A stale approval cannot release a newer
-candidate or another policy block. Reload preserves card pins on A2A edits and
-removal. Observed card drift retires all affected handles immediately. Approval
-publishes new authority; it never revives handles from the previous card.
-
-The wire cache caps freshness at 30 seconds, honors shorter HTTP lifetimes,
-and coalesces full GETs at expiry with a five-second deadline. `no-cache` and
-`no-store` require another fetch. Errors never serve stale data; failure backoff
-is one second or valid `Retry-After` up to 30 seconds. Approval bypasses success
-reuse but honors failure backoff. Full GETs deliberately replace conditional
-revalidation so version-based ETags cannot hide byte-only drift. Idle agents
-are not polled. The wire subset supports text and inline JSON; required unknown
-extensions, tenants, authentication schemes, and unattested nonempty scopes
-are incompatible. Alternative supported media/authentication choices remain
-usable, and no authentication or artifact URL is fetched.
-
-#### Tools and capability delivery
-
-The router prefixes each local tool with `server__`:
-
-| Local tool | Arguments | Authority |
-|------------|-----------|-----------|
-| `send` | Required string `message`; optional object `data`; optional strings `skill_id`, `context_handle`, and `task_handle`; optional boolean `return_immediately` (default false) | No handles starts a conversation; context alone starts new work; both matching handles resume an interrupted task |
-| `skill-<sanitized-id>` | Same as `send`, except no `skill_id` | Advisory entry point; sends the original skill ID in metadata, without restricting remote behavior |
-| `task_get` | Required string `task_handle`; optional integer `history_length` (zero by default, 0–100) | Reads only the supplied task; never returns its context capability |
-| `task_cancel` | Required string `task_handle` | Requests cancellation; only a remote canceled state confirms it |
-
-Unknown properties, raw task/context IDs, caller-selected sessions, and task-only
-continuation are rejected. Skills need compatible text input and text/JSON output;
-optional `data` additionally requires JSON input. Missing or incompatible explicit
-includes fail registration. Otherwise incompatible skills are omitted with safe
-reasons. Generic `send` also checks compatibility and any selected `skill_id`.
-The include list controls discovery, not semantic authorization inside the agent.
-
-Skill names preserve case and replace each run outside ASCII letters, digits,
-underscore, and hyphen with `-`. Empty or duplicate IDs, sanitized collisions,
-and generated names longer than 64 ASCII bytes including `server__skill-` fail
-registration. The same final name bound applies to send/get/cancel.
-
-```bash
-gridctl call agent__send '{"message":"Hello","return_immediately":true}' --format json
-gridctl call agent__task_get @private-args.json --format json
-```
-
-Create handle-bearing argument files with mode `0600`, manage them yourself, and
-protect stdout. Never put handles in shared command examples, shell history, or
-projected client configuration. Use HTTPS or another confidential channel for
-remote upstream access. Client transcripts, browser devtools, and stdout capture
-are outside gateway diagnostic confidentiality. Possession of a valid capability
-authorizes its operation only within current group, client, whitelist, rate-limit,
-and pin policy. `--as` does not grant task access.
-
-Each result is one JSON envelope in MCP text content. `kind` is `message` or
-`task`; direct messages contain ordered `parts`, while tasks preserve separate
-`status_messages`, `artifacts`, and `history`. Accepted text and application JSON
-remain content, never routing authority. The envelope carries optional handles
-(`task_handle`, `context_handle`) and UTC expiration timestamps
-(`task_expires_at`, `context_expires_at`), without raw routing IDs. Get and cancel
-echo only the verified task handle supplied by the caller, never the parent
-context handle. Parts are ordered objects with `type: text` and `text`, or
-`type: data` and an application JSON `data` object. Message entries retain
-`role` (`user` or `agent`) and `parts`; artifacts retain optional `name` and
-`description` alongside their `parts`. Absent collections are omitted.
-States are `submitted`,
-`working`, `input-required`, `auth-required`, `completed`, `failed`, `canceled`,
-or `rejected`. `input-required` and `auth-required` do not create MCP Tasks or
-MCP continuation requests: the REST/CLI invocation can complete while remote
-work remains interrupted. Out-of-band authorization is the operator's concern.
-
-Messages plus serialized data are limited to 256 KiB. RPC bodies are capped at
-10 MiB, and cards at 1 MiB. Unsupported file/raw/URL response parts fail the whole
-result. The configured gateway output limit applies to atomic envelopes: whole
-application parts, messages, or artifacts can be omitted with
-`content_truncated: true`, while every issued handle and valid JSON are retained.
-A budget too small for the minimal envelope refuses before dispatch. Non-JSON
-format conversion does not rewrite A2A envelopes. Call responses use `no-store`.
-
-#### Bounds, uncertainty, and downstream isolation
-
-The fixed bounds require no tuning fields: per adapter, 1,024 live roots, 8,192
-live tasks, and 65,536 retired-ID tombstones; gateway-wide, 4,096 roots, 32,768
-tasks, and 262,144 tombstones. Capacity exhaustion refuses new work before send.
-Root expiry is absolute at 24 hours, inherited by tasks without sliding renewal.
-Terminal tasks remain readable until expiry. Undelivered fresh sends with unknown
-outcomes retain capacity for up to 10 minutes, bounded by root expiry. Reclaiming
-that lease does not cancel remote work or recover a lost handle.
-
-One send per conversation may run at a time. A verified cancellation for the
-same task being resumed has an independent control slot and may overlap that
-send. Other conflicting operations fail fast with retryable
-`operation_in_progress`. An overlapping cancel supersedes the send's state
-update; after both finish, an authorized get must reconcile an interrupted or
-terminal state before another new/resume send. Explicit cancellation remains
-available after active calls drain. A working/submitted read cannot clear
-uncertainty. An ambiguous context-only new turn cannot be recovered through a
-sibling task and blocks new/resume mutations until root expiry.
-
-Local timeout, disconnect, or shutdown is not remote cancellation. Fresh blocking
-work exposes no handle until its response arrives; choose `return_immediately`
-for early polling/cancel access. No automatic mutation retry or exactly-once
-guarantee is provided. Operators need provider-native cleanup and quota controls
-for orphan work.
-
-Capabilities prevent unauthorized gateway routing by known IDs. They cannot stop
-a remote agent from using shared memory, responding to natural-language requests
-for another conversation, or inventing previously unseen foreign IDs. Separate
-Bedrock runtime sessions reduce accidental sharing but do not isolate external
-shared stores or malicious agents. Workloads requiring tenant confidentiality
-need downstream enforcement or separate deployments and credentials.
+Remove the server. A null `a2a:` (or `a2a: ~`) still decodes as absent. `experimental.a2a` is a removed-stage flag: setting it warns, and `GRIDCTL_EXPERIMENTAL_A2A` is ignored without a warning. The `a2a:` key carries the refusal whether or not the flag is set. Old pin files may still hold `_agent_card`, `_agent_identity`, and the adapter's tool records. `gridctl pins reset <server>` clears them. With `schema_pinning.enabled: false` the pins API has no store, reset answers "Pin store not available", and the records are inert.
 
 ### OpenAPI
 
@@ -1482,7 +1302,7 @@ Cannot use both `include` and `exclude`.
 
 ### Autoscale
 
-Reactive autoscaling block - replaces the static `replicas: N` field with a policy that spawns and reaps replicas based on live in-flight load. Supported on container, local-process, and SSH servers. Rejected on external URL, OpenAPI, and A2A sources with a precise YAML-path validation error. `autoscale` and `replicas` are mutually exclusive on the same server.
+Reactive autoscaling block - replaces the static `replicas: N` field with a policy that spawns and reaps replicas based on live in-flight load. Supported on container, local-process, and SSH servers. Rejected on external URL and OpenAPI sources with a precise YAML-path validation error. `autoscale` and `replicas` are mutually exclusive on the same server.
 
 ```yaml
 mcp-servers:
@@ -2082,7 +1902,7 @@ Registered flags:
 
 | Flag | Stage | Since | Description |
 |------|-------|-------|-------------|
-| `a2a` | experimental | 1.0.0 | Outbound A2A JSON-RPC tools with mandatory card trust and bearer capabilities. Off by default; graduation decision due by 1.1.0 |
+| `a2a` | removed | 1.0.0 | Removed in 1.0.0-rc.11. Setting the flag warns. `GRIDCTL_EXPERIMENTAL_A2A` is ignored without a warning. An `a2a:` server fails validation; remove the server |
 | `transport_dual_stack` | graduated | 0.1.0 | MCP 2026-07-28 transport dual-stack; always on, per-server pinning via `protocol_generation` |
 
 Semantics:
@@ -2091,8 +1911,9 @@ Semantics:
   and `gridctl validate` and is ignored; the warning lists the valid names
   when any experimental flags are registered, and says "no experimental
   flags are registered in this build" otherwise. A graduated or removed
-  flag name warns with a specific migration message. Feature-specific validation
-  still applies: an `a2a:` declaration without effective `a2a` enablement is an error.
+  flag name warns with a specific migration message. `GRIDCTL_EXPERIMENTAL_A2A`
+  is ignored without a warning. An `a2a:` key carries the removal refusal
+  whether or not the flag is set.
 - **Env override.** Each flag can be overridden per process with
   `GRIDCTL_EXPERIMENTAL_<NAME>` (upper snake_case), accepting the
   `strconv.ParseBool` vocabulary: `1`, `t`, `T`, `TRUE`, `true`, `True`,

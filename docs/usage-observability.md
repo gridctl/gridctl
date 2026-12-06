@@ -12,18 +12,9 @@ Token counting defaults to an embedded `cl100k_base` BPE tokenizer (`gateway.tok
 
 For exact counts, set `gateway.tokenizer: api` to route counting through Anthropic's `count_tokens` endpoint, with the key from `gateway.tokenizer_api_key` or the `ANTHROPIC_API_KEY` environment variable. On any API error the counter falls back to the embedded tokenizer rather than dropping the measurement.
 
-### Sensitive-call counting
+### Diagnostic redaction
 
-The internal sensitive-call classification uses trusted server construction
-metadata, with no stack setting or caller annotation. The experimental A2A adapter
-uses this path for every call; other sources retain ordinary counting. Classified
-calls skip payload-bearing observer callbacks and the configured tokenizer,
-including API-backed counting. They retain local estimates
-at four bytes per token, attributed to server, replica, and operation category
-(`send`, `task_get`, `task_cancel`, or `skill`), without client or individual skill
-attribution. Failures also contribute usage. Format conversion is skipped for
-these calls. See [capability and sensitive-call primitives](capability-primitives.md#observations-and-diagnostics)
-for the observer contract and counting boundary.
+Recognizable typed capability strings are redacted from logs, traces, usage, and run records on failed calls. Code-mode failure logs carry a category (`code_execution_failed`) without source excerpts or thrown values. The caller still receives the error text. Token counting and client attribution apply to every call.
 
 ## Where usage surfaces
 
@@ -47,10 +38,6 @@ Opt-in `runs.enabled` stores one metadata-only final disposition per returning g
 
 Records are saved after dispatch returns. Recording is best-effort. Attempts interrupted by a crash may leave no record, and older records may have been removed by retention or wipe. A transport failure does not prove the remote action did not execute. Input-required is the disposition of one round, not human approval.
 
-A2A `input-required` and `auth-required` are remote states inside an ordinary
-completed tool result, not the run's `input_required` disposition. Run records
-cannot recover task or context handles. See [A2A result delivery](config-schema.md#tools-and-capability-delivery).
-
 A policy denial is recorded as disposition `denied`, stage `gate`, reason `policy_blocked`. Rate-limit denials stay `gate_denied`. An outer `search_tools` or `call_tool` attempt is stage `discovery` with reason `search_tools` or `call_tool`. The inner dispatch is a separate attempt with `parent_attempt_id` set. The outer frame records no token usage of its own. The allowlist is generated IDs, timestamps, total dispatch duration, bounded target names, disposition/stage/reason, optional replica and sampled trace IDs, and optional attribution labels. Argument and result values, hashes, code, raw errors, tokens, headers, and host paths are excluded. Names and labels may still be sensitive. OAuth run records retain the declared display label separately from the verified raw principal in `access_label`; traces and usage attribute to that principal. Subjects can contain URL-like text or base64 punctuation. Stored access labels remain limited to 128 bytes, with invalid UTF-8 and control characters omitted. Labels in other auth modes are caller-declared.
 
 Default retention is seven days and 100 MiB of logical record bytes per stack, including the active file and rotated segments. Age pruning runs at writer start and hourly while the process is up, compacting old records out of the active file. Physical filesystem overhead is extra. Wipe is stack-wide, is not secure erasure, and does not remove exports or backups. The Runs tab asks before wiping. The confirm names the stack and the stored file count and size, and states that the wipe is stack-wide and ignores the current filters. Disabling recording does not delete retained history. While recording is disabled and records exist on disk, the Runs tab still offers Wipe history and the retention fields. Retention is not pruned while recording is off; a retention change saved then applies when recording is next enabled. Retention fields accept whole numbers only (1 to 3650 days and 1 to 1048576 MiB), and a successful save shows a confirmation. A stalled disk syscall can outlive the two-second shutdown drain; remaining queued events are counted as dropped.
@@ -66,8 +53,8 @@ The Runs tab filters by server, disposition, tool, client, and time range (Any t
 Gateway logs, trace names/attributes, usage identifiers, and run metadata mask
 recognizable typed capability strings before recording them. Policy checks still
 use the original names and labels. Recognition does not cover arbitrary encoded
-or split secrets, and ordinary payload-bearing observers retain their existing
-access. Sensitive executions exclude payloads instead of relying on recognition.
+or split secrets. Token counting and client attribution apply to every call.
+See [Diagnostic redaction](#diagnostic-redaction).
 
 Code-mode failure logs now contain a local category, such as
 `code_execution_failed`, rather than a parser excerpt or thrown value. The
@@ -101,7 +88,7 @@ Span attributes follow the OpenTelemetry MCP semantic conventions where those co
 
 `gen_ai.usage.*` is emitted only as that legacy alias during the window. After 1.1.0 the UI fallback for those four keys goes away with the alias. `mcp.session.id` is never emitted. Token counts are tokenizer estimates, not a model call, so they live under `gridctl.usage.*`.
 
-Keys with no old name include `mcp.method.name`, `gen_ai.operation.name` (`execute_tool` on a tool call), `mcp.protocol.version` (the negotiated version), `error.type`, `rpc.response.status_code`, `server.address`, and `server.port`. `server.address` and `server.port` come from the endpoint URL for HTTP, SSE, OpenAPI, and A2A, and from `SSHHost` and `SSHPort` for SSH. An unset SSH port is recorded as 22. A URL with no explicit port omits `server.port`.
+Keys with no old name include `mcp.method.name`, `gen_ai.operation.name` (`execute_tool` on a tool call), `mcp.protocol.version` (the negotiated version), `error.type`, `rpc.response.status_code`, `server.address`, and `server.port`. `server.address` and `server.port` come from the endpoint URL for HTTP, SSE, and OpenAPI, and from `SSHHost` and `SSHPort` for SSH. An unset SSH port is recorded as 22. A URL with no explicit port omits `server.port`.
 
 `network.transport` keeps its key. Only the values change, so an alias cannot preserve the old label. Dashboards that filter on `stdio` or `http` need to move to `pipe` or `tcp` now. `gridctl.transport` keeps the gridctl label.
 
@@ -113,17 +100,16 @@ Keys with no old name include `mcp.method.name`, `gen_ai.operation.name` (`execu
 | `sse` | `tcp` | `sse` | 1.1.0 |
 | `ssh` | `tcp` | `ssh` | 1.1.0 |
 | (OpenAPI was `http`) | `tcp` | `openapi` | 1.1.0 |
-| (A2A was `http`) | `tcp` | `a2a` | 1.1.0 |
 
 `error.type` is a partial adoption of the convention, not a copy of the runs vocabulary. When the downstream returned a JSON-RPC error whose code classifies as an error, the value is the decimal string of that code (for example `-32603`). The codes `-32700`, `-32600`, `-32601`, `-32602`, and `-32002` do not set `error.type`; `rpc.response.status_code` still records them. A downstream result with `isError` is `tool_error`. Every other failure uses the runs disposition when one was recorded (`denied`, `routing_failed`, `transport_error`, `cancelled`, `timeout`, and so on), and the runs reason only when no failure disposition was set (`deadline_exceeded`, `context_canceled`). There is no `canceled` value. The runs constant is `cancelled`.
 
-The root tool-call span is kind SERVER and is named `tools/call` before routing and `tools/call <tool>` after. The downstream span is kind CLIENT with the same name. Routing stays `mcp.routing`, format conversion stays `mcp.format_conversion`, and cold start stays `mcp.autoscale.cold_start`. Span names are not a versioned contract. `GET /api/traces` returns that root name in `operation`. The Traces list still shows the tool name, with the span name only as a fallback. The Traces waterfall shows a span named `tools/call` as `tools/call <tool>` when the span carries a tool name attribute. `gridctl traces` detail prints the span name, and its transport sub-line prints `network.transport` (`pipe` or `tcp` on a new trace). A sensitive execution (an A2A server, or a server flagged for sensitive calls) sets `gen_ai.tool.name` to the operation category (`skill`, `send`, `task_get`, or `task_cancel`) on every span and metric row, and omits `gridctl.client.name`. The resolved tool name is not exported.
+The root tool-call span is kind SERVER and is named `tools/call` before routing and `tools/call <tool>` after. The downstream span is kind CLIENT with the same name. Routing stays `mcp.routing`, format conversion stays `mcp.format_conversion`, and cold start stays `mcp.autoscale.cold_start`. Span names are not a versioned contract. `GET /api/traces` returns that root name in `operation`. The Traces list still shows the tool name, with the span name only as a fallback. The Traces waterfall shows a span named `tools/call` as `tools/call <tool>` when the span carries a tool name attribute. `gridctl traces` detail prints the span name, and its transport sub-line prints `network.transport` (`pipe` or `tcp` on a new trace). Recognizable typed capability strings are redacted before a failed call is recorded. See [Diagnostic redaction](#diagnostic-redaction).
 
 ### Trace context
 
 Upstream extraction prefers `params._meta`. A valid `traceparent` there is the parent of the root span. When `_meta` has none, the HTTP `traceparent` header is the parent. When both are present, `_meta` is the parent and the header context is a span link on that request's root only. A code-mode inner call does not inherit the link. Handshake sessions and the stateless path both extract.
 
-Every downstream transport injects `traceparent`, `tracestate`, and `baggage`. Stdio and process inject them in `params._meta`. Streamable HTTP and SSE inject them in both the request headers and `params._meta`, composed with the stateless-era keys when that era is in use. OpenAPI and A2A inject headers only, because the far end is not MCP.
+Every downstream transport injects `traceparent`, `tracestate`, and `baggage`. Stdio and process inject them in `params._meta`. Streamable HTTP and SSE inject them in both the request headers and `params._meta`, composed with the stateless-era keys when that era is in use. OpenAPI injects headers only, because the far end is not MCP.
 
 Baggage is forwarded verbatim and capped at 8192 bytes. A larger value is dropped whole, and the drop is counted in a debug log that records the byte count, not the value. Baggage is never written to span attributes, logs, run records, or the trace buffer, and it does not affect routing.
 
@@ -131,7 +117,7 @@ Baggage is forwarded verbatim and capped at 8192 bytes. A larger value is droppe
 
 ### Metrics export
 
-`gateway.metrics.otlp` exports HTTP/protobuf metrics. There is no gRPC protocol and no Prometheus scrape endpoint. The resource is the same three attributes as traces: `service.name` (the stack name, or `gridctl-gateway`), `service.version`, and `service.instance.id`. Attribute values pass through the same redaction as trace attributes. A sensitive execution uses the operation category for `gen_ai.tool.name` and omits `gridctl.client.name`.
+`gateway.metrics.otlp` exports HTTP/protobuf metrics. There is no gRPC protocol and no Prometheus scrape endpoint. The resource is the same three attributes as traces: `service.name` (the stack name, or `gridctl-gateway`), `service.version`, and `service.instance.id`. Attribute values pass through the same redaction as trace attributes. Client attribution applies to every recorded call.
 
 | Instrument | Unit | Attributes |
 |------------|------|------------|
