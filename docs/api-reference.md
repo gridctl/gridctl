@@ -252,8 +252,6 @@ Each registered server with a live client also reports `notCarried` when the gat
 
 A registration-failed row (`registrationFailed: true`, `healthy: false`, no replicas) carries the same kind fields as a needs-auth row when a registration record was retained: `external`, `localProcess`, `ssh`, `openAPI`, `transport`, and `endpoint`. A failure before that record is written leaves those fields empty. `gridctl status` shows that kind in Type, and a dash only when the row has no kind flag and an empty transport.
 
-Server rows no longer carry `a2a` or `a2aStatus`.
-
 **Experimental flag fields** appear at the top level when any experimental flag is enabled (via the stack's `experimental:` block or a `GRIDCTL_EXPERIMENTAL_*` env override), and are omitted otherwise:
 
 | Field | Type | Description |
