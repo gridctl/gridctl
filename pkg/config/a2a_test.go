@@ -41,6 +41,14 @@ func TestValidate_A2ARemoved(t *testing.T) {
 			name: "beside execution",
 			body: "version: \"1\"\nname: demo\nmcp-servers:\n  - name: agent\n    a2a: {}\n    execution:\n      mode: hardened\n",
 		},
+		{
+			name: "scalar",
+			body: "version: \"1\"\nname: demo\nmcp-servers:\n  - name: agent\n    a2a: hello\n",
+		},
+		{
+			name: "sequence",
+			body: "version: \"1\"\nname: demo\nmcp-servers:\n  - name: agent\n    a2a: [1, 2]\n",
+		},
 	}
 	for _, tc := range cases {
 		for _, experimental := range []bool{false, true} {
