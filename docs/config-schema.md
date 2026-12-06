@@ -961,7 +961,7 @@ In the web wizard, the OpenAPI Configuration section's Operations Filter loads t
 | `network` | string | Conditional | - | Network to join (required in advanced network mode) |
 | `ssh` | object | Conditional | - | SSH connection config (see [SSH](#ssh)) |
 | `openapi` | object | Conditional | - | OpenAPI spec config (see [OpenAPI](#openapi)) |
-| `a2a` | object | No | - | Removed. Any present value fails validation; see [Removed: `a2a`](#removed-a2a) |
+| `a2a` | any | No | - | Removed. A mapping, scalar, or sequence fails validation; a null value is absent. See [Removed: `a2a`](#removed-a2a) |
 | `auth` | object | No | - | External-server authentication: `type: bearer`, `header`, or `oauth` (see [External Server Authentication](#external-server-authentication)). URL servers only |
 | `headers` | map | No | - | Extra HTTP headers for external URL and OpenAPI servers (see [Custom headers](#custom-headers)). Values are sensitive. Omitted means no extra headers |
 | `description` | string | No | - | Operator note. Accepted on every server kind, exported, and shown in status JSON. Not sent downstream |
@@ -1246,7 +1246,7 @@ SSH connection parameters for remote MCP servers.
 
 ### Removed: `a2a`
 
-The experimental outbound A2A adapter was removed in v1.0.0-rc.11. A server that still declares `a2a:` fails validation, export, and reload with:
+The experimental outbound A2A adapter was removed in v1.0.0-rc.11. A server that still declares a non-null `a2a` value (a mapping, a scalar, or a sequence) fails validation, export, and reload with:
 
 `the experimental A2A adapter was removed in v1.0.0-rc.11; remove this server`
 

@@ -1236,7 +1236,7 @@ gateway:
       scan_ignore: [P004]
 ```
 
-Set `scan: false` to disable the scanner: stack-time findings, API decoration, and add-server wizard probe findings all honor it, as does `scan_ignore`. (If tool schema pinning itself is disabled, the wizard probe still scans candidate servers with default settings, since its legacy pin store is not installed. The separate card-trust store does not supply probe scan settings.) Both settings are advisory-only knobs; they never affect fingerprinting or drift detection.
+Set `scan: false` to disable the scanner: stack-time findings, API decoration, and add-server wizard probe findings all honor it, as does `scan_ignore`. If tool schema pinning itself is disabled, the wizard probe still scans candidate servers with default settings, since the pin store is not installed. Both settings are advisory-only knobs; they never affect fingerprinting or drift detection.
 
 ### A finding reports "hidden characters" I cannot see
 

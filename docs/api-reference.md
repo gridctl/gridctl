@@ -2715,9 +2715,9 @@ curl -H "Authorization: Bearer $TOKEN" http://localhost:8180/api/pins
 
 **Status values:** `"pinned"` | `"drift"` | `"approved_pending_redeploy"`
 
-Returns `200` with `{}` when no pin store is installed. With tool schema pinning
-disabled, returns only persisted card-trust records, or `{}` when none exist;
-ordinary tool pins remain hidden.
+Returns `200` with `{}` when no pin store is installed. Schema pinning disabled
+leaves the store unset, so the response is `{}`. Leftover adapter records are
+not listed from a separate store.
 
 #### `GET /api/pins/{server}`
 
@@ -2729,9 +2729,9 @@ Returns the pin record for a specific server.
 curl -H "Authorization: Bearer $TOKEN" http://localhost:8180/api/pins/github
 ```
 
-Returns `404` if no pins exist for that server, or `503` if its applicable pin
-store is unavailable. Persisted card records remain readable when tool schema
-pinning is disabled.
+Returns `404` if no pins exist for that server, or `503` (`Pin store not available`)
+if the pin store is not installed. Schema pinning disabled is that 503. Leftover
+adapter records are not readable until pinning is enabled and the store is installed.
 
 #### `GET /api/pins/{server}/diff`
 
@@ -2837,7 +2837,6 @@ curl -X DELETE -H "Authorization: Bearer $TOKEN" http://localhost:8180/api/pins/
 
 **Errors:**
 - `404` - No pins found for that server
-- `409` - Card trust requires hash-bound approval
 - `500` - The pin was deleted, but re-verification of a held registered server failed (`Pins reset, but re-verification failed; the server is still held: ...`). The server stays held. A reset of a server that is not held, or of a held server with no live client, does not re-verify and returns 204. The no-client case stays held.
 - `503` - Pin store not available
 
