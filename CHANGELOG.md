@@ -12,6 +12,10 @@ All notable changes to gridctl will be documented in this file.
 
 - Gatekeeper's Docker and Podman integration jobs now give `go test` 45 minutes instead of 30, with a 50-minute job limit, and `task test:integration` uses the same 45 minutes. The suite had grown to about 24 minutes on Docker and 28 on Podman, so the Podman lane timed out on slower hosted runners with no test hung.
 
+### Documentation
+
+- Troubleshooting now states what the gateway changes on purpose when a server behaves differently through it, and lists the known relay gaps beside those rewrites. See [What the gateway changes on purpose](docs/troubleshooting.md#what-the-gateway-changes-on-purpose).
+
 ## [1.0.0-rc.10] - 2026-12-04
 
 ### Security
