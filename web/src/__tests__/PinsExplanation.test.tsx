@@ -145,12 +145,13 @@ afterEach(() => {
 });
 
 describe('pins explainer', () => {
-  it('shows the explainer, the block and A2A claims, and the schema reference on a first visit', () => {
+  it('shows the explainer, the block claim, and the schema reference on a first visit', () => {
     renderWorkspace();
     const about = screen.getByRole('region', { name: 'About pins' });
     expect(about).toHaveTextContent(
-      'Tool pins block calls only when the stack sets gateway.security.schema_pinning.action: block, and A2A agent card drift always refuses calls',
+      'Tool pins block calls only when the stack sets gateway.security.schema_pinning.action: block',
     );
+    expect(about).not.toHaveTextContent('A2A');
     expect(about).toHaveTextContent('Approving replaces the pin with the current content');
     expect(about).toHaveTextContent('There is no undo');
     const link = screen.getByRole('link', { name: 'Schema pinning reference' });
@@ -184,12 +185,12 @@ describe('pins explainer', () => {
 });
 
 describe('pin drift consequence', () => {
-  it('names warn and block, including A2A, on a drifted MCP server', async () => {
+  it('names warn and block on a drifted MCP server', async () => {
     renderWorkspace('/pins?server=zapier');
     const line = await screen.findByText(/While this drift is unapproved/);
     expect(line).toHaveTextContent('action: warn');
     expect(line).toHaveTextContent('schema_pinning.action: block');
-    expect(line).toHaveTextContent('A2A agent card drift refuses calls under either setting');
+    expect(line).not.toHaveTextContent('A2A');
     const heading = screen.getByRole('heading', { name: 'Schema drift' });
     expect(heading.compareDocumentPosition(line) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy();
   });

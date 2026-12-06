@@ -1,6 +1,6 @@
 // Copy is fixed to the runtime: warn is the default and does not stop
 // serving changed definitions, block refuses calls only when the stack says
-// so, and A2A card drift refuses calls before that switch is consulted.
+// so.
 // Do not claim the UI knows which policy is active, or that approving
 // resumes a blocked server.
 
@@ -10,7 +10,7 @@ const EXPLAINER =
 const SCHEMA_PINNING_BLOCK = 'gateway.security.schema_pinning.action: block';
 
 const EXPLAINER_REST =
-  ', and A2A agent card drift always refuses calls. Approving replaces the pin with the current content and adds an entry to the approval history. There is no undo.';
+  '. Approving replaces the pin with the current content and adds an entry to the approval history. There is no undo.';
 
 const SERVER_CONSEQUENCE_BEFORE =
   "While this drift is unapproved, the gateway keeps serving this MCP server's tools with the changed definitions (the default, ";
@@ -18,7 +18,7 @@ const SERVER_CONSEQUENCE_BEFORE =
 const SERVER_CONSEQUENCE_MID = '). If the stack sets ';
 
 const SERVER_CONSEQUENCE_AFTER =
-  ', calls to this server are refused instead. A2A agent card drift refuses calls under either setting. Approving pins the live definitions shown below as the new baseline.';
+  ', calls to this server are refused instead. Approving pins the live definitions shown below as the new baseline.';
 
 export function PinsExplainer({ onDismiss }: { onDismiss: () => void }) {
   return (
