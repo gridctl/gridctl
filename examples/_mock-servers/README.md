@@ -80,6 +80,8 @@ With `-protocol 2026-07-28 -list-changed`, `server/discover` declares `tools.lis
 
 `-tasks` is stateless-only. `server/discover` then declares `extensions["io.modelcontextprotocol/tasks"]`, and `tools/call` returns a SEP-2663 task result (`resultType: "task"`, `taskId`, `status: "working"`, `createdAt`, `lastUpdatedAt`, `ttlMs`, `pollIntervalMs`) when the request's client capabilities declare that extension. Otherwise the ordinary result is returned. Tool counts are unchanged. `GET /debug/last-capabilities` returns the raw `clientCapabilities` object from the most recent `tools/call`, or `{}` before any call. Handshake mode ignores `-tasks`.
 
+`-differential` adds the differential-suite surface on both generations and does not change tool counts when it is off. It serves extra tools (`diff_structured`, `diff_extra_keys`, `diff_is_error`, `diff_rpc_error`, `diff_json_text`, `diff_large_text`, `diff_no_args`, and `diff_rich`), one prompt (`greet`), and two resources, and it sets an `instructions` string on handshake `initialize` and stateless `server/discover`. `GET /debug/last-request?method=<method>` returns the raw `params` of the most recent request for that method, or `null` before any request. The route is registered only when the flag is set.
+
 ### OAuth Flags
 
 The server can simulate an OAuth 2.1 protected resource for exercising `auth.type: oauth` brokering:

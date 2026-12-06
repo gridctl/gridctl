@@ -661,15 +661,15 @@ The cross-generation MRTR gap is described at the end of [Protocol generation mi
 
 ### What the gateway changes on purpose
 
-A call through the gateway is not a byte copy of the downstream server's answer. The comparison below is what the gateway changes on purpose, and the gaps it still has. Row IDs match the differential suite. A row fires only when its condition holds.
+A call through the gateway is not a byte copy of the downstream server's answer. The comparison below is what the gateway changes on purpose, and the gaps it still has. Row IDs match the differential suite. A row fires only when its condition holds. See [POST /mcp](api-reference.md#post-mcp) for the tool-name, title, and list-cache rules.
 
 | ID | What changes | When |
 |---|---|---|
-| R01 | Tool and prompt names are prefixed `server__name`, and the name is rewritten back on the downstream request. On `tools/list`, each description is wrapped with the server name and the prefixed tool name, and `title` becomes the prefixed name when the server sent no title or a title equal to its own name | `tools/list`, `tools/call`, `prompts/list`, `prompts/get` |
+| R01 | Tool and prompt names are prefixed `server__name`, and the name is rewritten back on the downstream request. On `tools/list`, each description is wrapped with the server name and the prefixed tool name, and `title` becomes the prefixed name when the server sent no title or a title equal to the bare tool name | `tools/list`, `tools/call`, `prompts/list`, `prompts/get`, unless a group rename replaces the name |
 | R02 | An MRTR `requestState` is wrapped in a routing envelope on the way up and unwrapped on the way down | stateless client and stateless server, interim results and retries |
 | R03 | `instructions` is the gateway's own text, not the server's | `initialize`, `server/discover` |
 | R04 | A handshake server's result gains `resultType: complete` for a stateless client. `prompts/get` and `resources/read` also gain `ttlMs: 0` and `cacheScope: private` | stateless client, handshake server |
-| R05 | List cache metadata is the minimum TTL across the fleet, and `cacheScope` is `private` unless every server declared `public` and nothing about the caller shaped the list. The handshake edge drops `ttlMs`, `cacheScope`, and `resultType` | list results, `server/discover` |
+| R05 | List cache metadata is aggregated across the fleet rather than copied from one server. A group, deferred mode, or code mode forces `cacheScope` to `private`. The handshake edge drops `ttlMs`, `cacheScope`, and `resultType` | list results, `server/discover` |
 | R06 | A group rename replaces the exposed name, patches the quoted name in the routing wrapper, and retitles a synthesized title to the alias. A description override replaces the description | group endpoints |
 | R07 | Deferred mode replaces the tool list with `search_tools` and `call_tool`. Code mode replaces it with `search` and `execute` | that mode is on |
 | R08 | A text block whose text is JSON is converted to the configured output format | `output_format` is set, and is not `json` or `text` |
