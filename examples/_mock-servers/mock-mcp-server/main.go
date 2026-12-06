@@ -233,6 +233,10 @@ func handleMCP(w http.ResponseWriter, r *http.Request) {
 	}
 
 	log.Printf("Received request: method=%s", req.Method)
+	noteDifferentialRequest(req.Method, req.Params)
+	if !modernMode() && serveDifferential(w, req) {
+		return
+	}
 
 	// A body with an id and no method is the client's response to a
 	// server request. Answer 202 and do not treat it as a new call.
@@ -487,6 +491,9 @@ func handleModernMCP(w http.ResponseWriter, req Request) {
 	// Notifications are acknowledged with 202 and no body.
 	if len(req.ID) == 0 {
 		w.WriteHeader(http.StatusAccepted)
+		return
+	}
+	if serveDifferential(w, req) {
 		return
 	}
 
@@ -795,6 +802,9 @@ func handleHealth(w http.ResponseWriter, r *http.Request) {
 
 func main() {
 	flag.Parse()
+	if differentialMode {
+		enableDifferentialSurface()
+	}
 
 	// MOCK_ECHO_DESC overrides the echo tool's description so tests can simulate
 	// a downstream server silently changing its tool schema between connects
@@ -859,6 +869,9 @@ func main() {
 	mux.HandleFunc("/mcp", requireBearer(requireHeaders(handleMCP)))
 	mux.HandleFunc("/debug/last-headers", handleLastHeaders)
 	mux.HandleFunc("/debug/last-capabilities", handleLastCapabilities)
+	if differentialMode {
+		mux.HandleFunc("/debug/last-request", handleLastRequest)
+	}
 	mux.HandleFunc("/debug/calls", handleCalls)
 	mux.HandleFunc("/debug/listeners", handleListeners)
 	mux.HandleFunc("/health", handleHealth)

@@ -306,6 +306,35 @@ scenarios:
     budgets:
       max_payload_bytes: 65536
       max_duration: 60s
+  - id: differential-relay
+    owner_package: tests/integration
+    owner_issue: "1784"
+    package: github.com/gridctl/gridctl/tests/integration
+    test: TestDifferential
+    lanes: [integration, podman-integration]
+    prerequisites: [subprocess]
+    expected_boundary: a real HTTP fixture and a real HTTP client through the gateway differ only where a declared rewrite or recorded gap claims the difference
+    nonclaims:
+      - HTTP downstream only
+      - a fixture is not a third-party server
+      - not a completeness proof for the not-carried table
+    budgets:
+      max_payload_bytes: 262144
+      max_duration: 60s
+  - id: differential-comparator
+    owner_package: tests/integration
+    owner_issue: "1784"
+    package: github.com/gridctl/gridctl/tests/integration
+    test: TestDifferentialComparator_Negative
+    lanes: [integration, podman-integration]
+    prerequisites: []
+    expected_boundary: the comparator rejects an undeclared difference, a number re-encoding, and an out-of-case row claim, and accepts key order alone
+    nonclaims:
+      - the test itself starts no subprocess and needs none
+      - a passing comparator is not a relay proof
+    budgets:
+      max_payload_bytes: 8192
+      max_duration: 30s
   - id: schema-pin-poisoned
     owner_package: tests/integration
     owner_issue: "1227"
