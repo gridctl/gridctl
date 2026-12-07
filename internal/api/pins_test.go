@@ -224,7 +224,7 @@ func TestHandlePinsDiff_Clean(t *testing.T) {
 		t.Errorf("status = %q, want %q", result.Status, pins.VerifyStatusVerified)
 	}
 	// Empty deltas must serialize as [] rather than null.
-	if result.ModifiedTools == nil || result.NewTools == nil || result.RemovedTools == nil {
+	if result.ModifiedTools == nil || result.NewTools == nil || result.AddedTools == nil || result.RemovedTools == nil {
 		t.Error("expected empty slices, got nil")
 	}
 	if len(result.ModifiedTools)+len(result.NewTools)+len(result.RemovedTools) != 0 {

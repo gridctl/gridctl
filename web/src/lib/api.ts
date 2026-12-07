@@ -2783,6 +2783,16 @@ export interface PinsToolDiff {
   groups_rewriting?: string[];
 }
 
+/** One tool the server added after its pin. Optional fields tolerate an older daemon. */
+export interface PinsAddedTool {
+  name: string;
+  hash: string;
+  description: string;
+  input_schema: string;
+  output_schema: string;
+  findings?: PinFinding[];
+}
+
 export interface PinsDiff {
   server: string;
   status: string;
@@ -2791,6 +2801,8 @@ export interface PinsDiff {
   live_server_hash: string;
   modified_tools: PinsToolDiff[];
   new_tools: string[];
+  // Definitions of new_tools. Absent on a daemon that predates added_tools.
+  added_tools?: PinsAddedTool[];
   removed_tools: string[];
   last_approval?: PinApproval;
 }

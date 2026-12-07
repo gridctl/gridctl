@@ -5,6 +5,7 @@ import (
 	"crypto/sha256"
 	"encoding/hex"
 	"encoding/json"
+	"errors"
 	"sort"
 	"sync"
 	"time"
@@ -519,8 +520,10 @@ func (g *Gateway) stopDownstreamRefreshTimers() {
 }
 
 // refreshServerToolsFromNotification reloads one server off the reader
-// goroutine, verifies pins, then refreshes the router so the upstream
-// notification fires only after a block is in place.
+// goroutine. Replica 0, the client lists read, is verified before its new
+// list is published when the client can stage the fetch. Other replicas are
+// refreshed after that. The router index updates only after that verification
+// so a block is in place before the upstream notification.
 func (g *Gateway) refreshServerToolsFromNotification(ctx context.Context, name string) {
 	if ctx == nil || ctx.Err() != nil {
 		return
@@ -529,47 +532,116 @@ func (g *Gateway) refreshServerToolsFromNotification(ctx context.Context, name s
 	if set == nil {
 		return
 	}
-	for _, rep := range set.Replicas() {
-		if ctx.Err() != nil {
-			return
-		}
-		if rep == nil || !rep.Healthy() {
-			continue
-		}
-		client := rep.Client()
-		if client == nil {
-			continue
-		}
-		repCtx, cancel := context.WithTimeout(ctx, downstreamRefreshTimeout)
-		err := client.RefreshTools(repCtx)
-		cancel()
-		if err != nil && ctx.Err() == nil {
-			g.logger.Warn("downstream tool refresh failed",
-				"server", name,
-				"replica", rep.ID(),
-				"error", err)
-		}
-		if ctx.Err() != nil {
-			return
-		}
+	reps := set.Replicas()
+	if len(reps) > 0 && reps[0] != nil && reps[0].Healthy() && reps[0].Client() != nil {
+		g.refreshSurfaceFromNotification(ctx, name, reps[0])
 	}
 	if ctx.Err() != nil {
 		return
 	}
-	set = g.router.GetReplicaSet(name)
-	if set == nil {
-		return
-	}
-	if client := set.Client(); client != nil {
-		if err := g.verifyClientPins(ctx, name, client); err != nil {
-			g.logger.Warn("downstream tool refresh pin verification failed",
-				"server", name,
-				"error", err)
+	for i, rep := range reps {
+		if i == 0 || ctx.Err() != nil {
+			continue
 		}
+		if rep == nil || !rep.Healthy() || rep.Client() == nil {
+			continue
+		}
+		g.refreshReplicaTools(ctx, name, rep)
 	}
 	if ctx.Err() != nil || g.router.GetReplicaSet(name) == nil {
 		return
 	}
 	g.router.RefreshTools()
 	g.lintAlwaysExpose()
+}
+
+// refreshSurfaceFromNotification verifies replica 0's staged list before
+// publishing it when the client implements stagedToolRefresher. A client that
+// does not keeps today's order: RefreshTools, then verify. The hold is set
+// before the staged list is committed, and released only after it is, because
+// handlePinDrift notifies clients immediately.
+func (g *Gateway) refreshSurfaceFromNotification(ctx context.Context, name string, rep *Replica) {
+	client := rep.Client()
+	if stager, ok := client.(stagedToolRefresher); ok {
+		repCtx, cancel := context.WithTimeout(ctx, downstreamRefreshTimeout)
+		staged, commit, err := stager.stageTools(repCtx)
+		cancel()
+		if errors.Is(err, errStageUnavailable) {
+			g.refreshThenVerify(ctx, name, rep)
+			return
+		}
+		if err != nil {
+			if ctx.Err() == nil {
+				g.logger.Warn("downstream tool refresh failed",
+					"server", name,
+					"replica", rep.ID(),
+					"error", err)
+			}
+			return
+		}
+		if ctx.Err() != nil {
+			return
+		}
+		g.publishStagedTools(ctx, name, staged, commit)
+		return
+	}
+	g.refreshThenVerify(ctx, name, rep)
+}
+
+// publishStagedTools runs the verifier on a staged list, then commits and
+// applies the hold in the order the result requires. A verifier error or
+// disabled pinning commits and leaves the hold unchanged.
+func (g *Gateway) publishStagedTools(ctx context.Context, name string, staged []Tool, commit func()) {
+	if commit == nil {
+		return
+	}
+	if !g.pinningEnabledForServer(name) {
+		commit()
+		return
+	}
+	result, block, err := g.verifyToolPins(name, staged)
+	if err != nil {
+		commit()
+		if ctx.Err() == nil {
+			g.logger.Warn("pins: verification failed", "server", name, "error", err)
+		}
+		return
+	}
+	if pinResultHolds(block, result) {
+		g.handlePinDrift(name, result.Drifts, result.Added, block, false)
+		commit()
+		return
+	}
+	commit()
+	g.handlePinDrift(name, result.Drifts, result.Added, block, pinResultClean(result))
+}
+
+// refreshThenVerify is the non-staged order: write the cache, then verify
+// replica 0's list. gomock clients that do not implement stagedToolRefresher
+// keep this path.
+func (g *Gateway) refreshThenVerify(ctx context.Context, name string, rep *Replica) {
+	g.refreshReplicaTools(ctx, name, rep)
+	if ctx.Err() != nil {
+		return
+	}
+	if _, err := g.verifyClientPins(ctx, name, rep.Client()); err != nil {
+		g.logger.Warn("downstream tool refresh pin verification failed",
+			"server", name,
+			"error", err)
+	}
+}
+
+func (g *Gateway) refreshReplicaTools(ctx context.Context, name string, rep *Replica) {
+	if ctx.Err() != nil || rep == nil || rep.Client() == nil {
+		return
+	}
+	repCtx, cancel := context.WithTimeout(ctx, downstreamRefreshTimeout)
+	err := rep.Client().RefreshTools(repCtx)
+	cancel()
+	if err != nil && ctx.Err() == nil {
+		g.logger.Warn("downstream tool refresh failed",
+			"server", name,
+			"replica", rep.ID(),
+			"error", err)
+	}
 }

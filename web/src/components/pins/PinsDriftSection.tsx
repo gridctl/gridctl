@@ -15,12 +15,11 @@ import {
 import { cn } from '../../lib/cn';
 import { Tooltip } from '../ui/Tooltip';
 import { usePinsStore } from '../../stores/usePinsStore';
-import { useStackStore } from '../../stores/useStackStore';
-import { TOOL_NAME_DELIMITER } from '../../lib/constants';
 import {
   approveServerPins,
   fetchPinsDiff,
   fetchServerPins,
+  type PinsAddedTool,
   type PinsChangeKind,
   type PinsDiff,
   type PinsToolDiff,
@@ -195,7 +194,10 @@ export function DriftSection({ serverName }: { serverName: string }) {
 
   const truncated = useMemo(() => (diff ? serverDiffTruncated(diff) : false), [diff]);
   const risk = approvalRisk({
-    findings: diff?.modified_tools.flatMap((t) => t.findings ?? []),
+    findings: [
+      ...(diff?.modified_tools.flatMap((t) => t.findings ?? []) ?? []),
+      ...(diff?.added_tools?.flatMap((t) => t.findings ?? []) ?? []),
+    ],
     changes: changeCount,
     truncated,
   });
@@ -359,7 +361,12 @@ export function DriftSection({ serverName }: { serverName: string }) {
                 New tools (pinned on approve)
               </p>
               {diff.new_tools.map((n) => (
-                <NewToolCard key={n} serverName={serverName} name={n} />
+                <NewToolCard
+                  key={n}
+                  serverName={serverName}
+                  name={n}
+                  added={diff.added_tools?.find((t) => t.name === n)}
+                />
               ))}
             </div>
           )}
@@ -709,35 +716,36 @@ function SchemaDiffBlock({
 }
 
 // NewToolCard shows what approving will pin for a tool the server added.
-// The pins diff carries only the name, so the definition comes from the
-// polled tool catalog, read through a selector so the card fills in when the
-// catalog arrives. That content is not bound to the diff's live hash and has
-// no scan findings, so it is labeled as catalog content, not verified.
-function NewToolCard({ serverName, name }: { serverName: string; name: string }) {
-  const key = serverName + TOOL_NAME_DELIMITER + name;
-  const tool = useStackStore((s) => s.toolCatalog.find((t) => t.name === key));
+// The definition comes from the diff's added_tools entry, which is bound to
+// live_server_hash. An older daemon omits that entry; the card then shows the
+// name and the pins diff hint, with no catalog content.
+function NewToolCard({
+  serverName,
+  name,
+  added,
+}: {
+  serverName: string;
+  name: string;
+  added?: PinsAddedTool;
+}) {
   const shownName = escapeNonPrintable(name);
   return (
     <div className="rounded-md border border-border/40 bg-background/60 px-3 py-2 space-y-1.5">
       <div className="text-xs font-mono text-text-primary">{shownName}</div>
-      {tool ? (
+      {added ? (
         <>
-          <p className="text-3xs text-text-muted">Live definition from the tool catalog</p>
           <p className="text-2xs text-text-secondary whitespace-pre-wrap break-words">
-            {tool.description ? (
-              escapeNonPrintable(tool.description)
+            {added.description ? (
+              escapeNonPrintable(added.description)
             ) : (
               <em className="text-text-muted">no description</em>
             )}
           </p>
-          <SchemaBlock
-            label="New input schema"
-            toolName={shownName}
-            schema={tool.inputSchema ? JSON.stringify(tool.inputSchema) : ''}
-          />
-          {tool.outputSchema && (
-            <SchemaBlock label="New output schema" toolName={shownName} schema={JSON.stringify(tool.outputSchema)} />
-          )}
+          <SchemaBlock label="New input schema" toolName={shownName} schema={added.input_schema ?? ''} />
+          {added.output_schema ? (
+            <SchemaBlock label="New output schema" toolName={shownName} schema={added.output_schema} />
+          ) : null}
+          <FindingsList findings={added.findings} />
         </>
       ) : (
         <p className="text-2xs text-text-muted">

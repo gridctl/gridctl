@@ -288,14 +288,22 @@ func copyServerPins(sp *ServerPins) *ServerPins {
 // VerifyOrPin is the primary entry point called on RefreshTools.
 // On first use it pins the tools; on subsequent calls it verifies against pins.
 // New tools not in pins are auto-pinned; modified tools trigger VerifyStatusDrift.
+// It is VerifyOrPinWith with the zero options.
 func (ps *PinStore) VerifyOrPin(serverName string, tools []mcp.Tool) (*VerifyResult, error) {
+	return ps.VerifyOrPinWith(serverName, tools, VerifyOptions{})
+}
+
+// VerifyOrPinWith is VerifyOrPin with options. HoldAdditions leaves tools that
+// are not yet pinned unpinned, sets the server status to drift, and reports
+// them. First use (no pin record) still pins every tool in both modes.
+func (ps *PinStore) VerifyOrPinWith(serverName string, tools []mcp.Tool, opts VerifyOptions) (*VerifyResult, error) {
 	return ps.withFileLock(func() (*VerifyResult, error) {
 		ps.mu.Lock()
 		defer ps.mu.Unlock()
 
 		sp := ps.data.Servers[serverName]
 		if sp == nil {
-			// First time — pin everything.
+			// First time: pin everything, including when the caller holds additions.
 			result, err := ps.pinServer(serverName, tools)
 			if err != nil {
 				return nil, err
@@ -306,7 +314,7 @@ func (ps *PinStore) VerifyOrPin(serverName string, tools []mcp.Tool) (*VerifyRes
 			return result, nil
 		}
 
-		return ps.verifyAndUpdate(serverName, sp, tools)
+		return ps.verifyAndUpdate(serverName, sp, tools, opts)
 	})
 }
 
@@ -495,7 +503,7 @@ func (ps *PinStore) pinServer(serverName string, tools []mcp.Tool) (*VerifyResul
 
 // verifyAndUpdate compares current tools against stored pins, updates state, and saves.
 // Caller must hold ps.mu.Lock().
-func (ps *PinStore) verifyAndUpdate(serverName string, sp *ServerPins, tools []mcp.Tool) (*VerifyResult, error) {
+func (ps *PinStore) verifyAndUpdate(serverName string, sp *ServerPins, tools []mcp.Tool, opts VerifyOptions) (*VerifyResult, error) {
 	result, err := ps.buildVerifyResult(serverName, sp, tools)
 	if err != nil {
 		return nil, err
@@ -504,17 +512,27 @@ func (ps *PinStore) verifyAndUpdate(serverName string, sp *ServerPins, tools []m
 	now := time.Now().UTC()
 	sp.LastVerifiedAt = now
 
+	holdNew := opts.HoldAdditions && len(result.NewTools) > 0
 	if len(result.ModifiedTools) > 0 {
 		sp.Status = StatusDrift
 		slog.Warn("pins: schema drift detected",
 			"server", serverName,
 			"modified", len(result.ModifiedTools))
+	} else if holdNew {
+		// Additions are not modified tools, but a held addition is still drift:
+		// the else branch would otherwise reset status to pinned on every call.
+		sp.Status = StatusDrift
 	} else {
 		sp.Status = StatusPinned
 	}
 
-	// Auto-pin new tools (additions are not considered drift).
-	if len(result.NewTools) > 0 {
+	if holdNew {
+		result.HeldAdditions = true
+		slog.Warn("pins: added tools held pending approval",
+			"server", serverName,
+			"tools", result.NewTools)
+	} else if len(result.NewTools) > 0 {
+		// Auto-pin new tools (additions are not considered drift).
 		slog.Info("pins: new tools detected, pinning",
 			"server", serverName,
 			"tools", result.NewTools)
@@ -662,6 +680,28 @@ func (ps *PinStore) buildVerifyResult(serverName string, sp *ServerPins, tools [
 	sort.Slice(result.ModifiedTools, func(i, j int) bool {
 		return result.ModifiedTools[i].Name < result.ModifiedTools[j].Name
 	})
+
+	// AddedTools carries the definition for every unpinned tool, including
+	// the read-only Verify path the diff uses. Sorted by name to match NewTools.
+	for _, name := range result.NewTools {
+		t := current[name]
+		h, err := hashTool(t)
+		if err != nil {
+			return nil, fmt.Errorf("pins: hashing new tool %q: %w", name, err)
+		}
+		input, output, err := canonicalSchemas(t)
+		if err != nil {
+			return nil, err
+		}
+		result.AddedTools = append(result.AddedTools, AddedTool{
+			Name:         name,
+			Hash:         h,
+			Description:  t.Description,
+			InputSchema:  input,
+			OutputSchema: output,
+			Findings:     ps.scanFindings(t),
+		})
+	}
 
 	return result, nil
 }

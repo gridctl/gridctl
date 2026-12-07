@@ -78,8 +78,8 @@ type driftVerifier struct {
 	drifts []mcp.SchemaDrift
 }
 
-func (v driftVerifier) VerifyOrPin(string, []mcp.Tool) ([]mcp.SchemaDrift, error) {
-	return v.drifts, nil
+func (v driftVerifier) VerifyOrPin(string, []mcp.Tool, bool) (mcp.SchemaVerification, error) {
+	return mcp.SchemaVerification{Drifts: v.drifts}, nil
 }
 
 func TestHandleToolsCall_SchemaPinNamesServer(t *testing.T) {

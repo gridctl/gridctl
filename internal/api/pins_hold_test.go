@@ -39,12 +39,12 @@ type pinHoldErrVerifier struct {
 	calls int
 }
 
-func (v *pinHoldErrVerifier) VerifyOrPin(string, []mcp.Tool) ([]mcp.SchemaDrift, error) {
+func (v *pinHoldErrVerifier) VerifyOrPin(string, []mcp.Tool, bool) (mcp.SchemaVerification, error) {
 	v.calls++
 	if v.calls == 1 {
-		return []mcp.SchemaDrift{{Name: "echo", ChangeKinds: []string{"description"}}}, nil
+		return mcp.SchemaVerification{Drifts: []mcp.SchemaDrift{{Name: "echo", ChangeKinds: []string{"description"}}}}, nil
 	}
-	return nil, errPinHoldVerify
+	return mcp.SchemaVerification{}, errPinHoldVerify
 }
 
 type pinHoldError string

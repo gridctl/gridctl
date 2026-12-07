@@ -170,6 +170,9 @@ Exit codes:
 				fmt.Fprintln(os.Stderr, err)
 				os.Exit(pinsExitInfrastructure)
 			}
+			if !hit && addedToolFindingsAtOrAbove(doc, pinsDiffFailOn) {
+				hit = true
+			}
 			if hit {
 				fmt.Fprintf(os.Stderr, "scan findings at or above %q present on pinned tools (see 'gridctl pins list' or the Pins workspace)\n", pinsDiffFailOn)
 				exit = pinsExitDrift
@@ -185,8 +188,8 @@ Exit codes:
 // pinsRecordFindingsAtOrAbove reports whether any pinned tool record carries a
 // scan finding at or above the given severity. Records come from the running
 // daemon (not the on-disk file) so cross-server shadowing decoration (P006)
-// is included. Diff findings need no separate check: they only exist on
-// drifted tools, and drift already exits 1 on its own.
+// is included. Added-tool findings are not on a pin record; the caller also
+// checks the diff document.
 func pinsRecordFindingsAtOrAbove(st *state.DaemonState, server, threshold string) (bool, error) {
 	records, err := fetchPinsRecords(st, server)
 	if err != nil {
@@ -206,6 +209,23 @@ func pinsRecordFindingsAtOrAbove(st *state.DaemonState, server, threshold string
 		}
 	}
 	return false, nil
+}
+
+// addedToolFindingsAtOrAbove reports whether an added tool in the diff carries
+// a scan finding at or above threshold. A poisoned addition is not a pinned
+// record, so the pin-record check alone would treat it as clean.
+func addedToolFindingsAtOrAbove(doc pinsDiffDoc, threshold string) bool {
+	want := pins.SeverityRank(threshold)
+	for _, sv := range doc.Servers {
+		for _, tool := range sv.AddedTools {
+			for _, f := range tool.Findings {
+				if pins.SeverityRank(f.Severity) >= want {
+					return true
+				}
+			}
+		}
+	}
+	return false
 }
 
 // fetchPinsRecords retrieves pin records from the daemon: all servers, or one.
@@ -539,17 +559,30 @@ type pinsToolDiff struct {
 	GroupsRewriting []string `json:"groups_rewriting,omitempty"`
 }
 
+// pinsAddedTool is one unpinned live tool in a pins diff. An older daemon
+// omits the field; AddedToolsKnown distinguishes that from an empty list.
+type pinsAddedTool struct {
+	Name         string         `json:"name"`
+	Hash         string         `json:"hash"`
+	Description  string         `json:"description"`
+	InputSchema  string         `json:"input_schema"`
+	OutputSchema string         `json:"output_schema"`
+	Findings     []pins.Finding `json:"findings"`
+}
+
 // pinsDiffServer is one server's delta in the diff document. LiveServerHash
 // fingerprints the live definitions; pass it to 'pins approve --expect' to
 // bind the approval to this reviewed snapshot.
 type pinsDiffServer struct {
-	Name           string              `json:"name"`
-	Status         string              `json:"status"`
-	LiveServerHash string              `json:"live_server_hash"`
-	ModifiedTools  []pinsToolDiff      `json:"modified_tools"`
-	NewTools       []string            `json:"new_tools"`
-	RemovedTools   []string            `json:"removed_tools"`
-	LastApproval   *pinapprovals.Entry `json:"last_approval,omitempty"`
+	Name            string              `json:"name"`
+	Status          string              `json:"status"`
+	LiveServerHash  string              `json:"live_server_hash"`
+	ModifiedTools   []pinsToolDiff      `json:"modified_tools"`
+	NewTools        []string            `json:"new_tools"`
+	AddedTools      []pinsAddedTool     `json:"added_tools"`
+	RemovedTools    []string            `json:"removed_tools"`
+	LastApproval    *pinapprovals.Entry `json:"last_approval,omitempty"`
+	addedToolsKnown bool
 }
 
 // pinsDiffDoc is the machine-readable document emitted by `pins diff --format json`.
@@ -611,26 +644,44 @@ func fetchPinsDiff(st *state.DaemonState, server string) (*pinsDiffServer, error
 		LiveServerHash string              `json:"live_server_hash"`
 		ModifiedTools  []pinsToolDiff      `json:"modified_tools"`
 		NewTools       []string            `json:"new_tools"`
+		AddedTools     *[]pinsAddedTool    `json:"added_tools"`
 		RemovedTools   []string            `json:"removed_tools"`
 		LastApproval   *pinapprovals.Entry `json:"last_approval,omitempty"`
 	}
 	if err := json.Unmarshal(body, &wire); err != nil {
 		return nil, fmt.Errorf("parsing response: %w", err)
 	}
+	added := []pinsAddedTool{}
+	known := wire.AddedTools != nil
+	if known {
+		added = *wire.AddedTools
+		if added == nil {
+			added = []pinsAddedTool{}
+		}
+	}
 	return &pinsDiffServer{
-		Name:           wire.Server,
-		Status:         wire.Status,
-		LiveServerHash: wire.LiveServerHash,
-		ModifiedTools:  wire.ModifiedTools,
-		NewTools:       wire.NewTools,
-		RemovedTools:   wire.RemovedTools,
-		LastApproval:   wire.LastApproval,
+		Name:            wire.Server,
+		Status:          wire.Status,
+		LiveServerHash:  wire.LiveServerHash,
+		ModifiedTools:   wire.ModifiedTools,
+		NewTools:        wire.NewTools,
+		AddedTools:      added,
+		RemovedTools:    wire.RemovedTools,
+		LastApproval:    wire.LastApproval,
+		addedToolsKnown: known,
 	}, nil
 }
 
 // hasChanges reports whether a server's diff carries any delta.
 func (sv *pinsDiffServer) hasChanges() bool {
 	return len(sv.ModifiedTools)+len(sv.NewTools)+len(sv.RemovedTools) > 0
+}
+
+// serverDiffDrifted reports a drift the CLI should exit 1 for: a modified
+// tool, or a diff status of drift (block mode reports that for an unapproved
+// addition even when no pinned tool changed).
+func serverDiffDrifted(sv *pinsDiffServer) bool {
+	return sv != nil && (len(sv.ModifiedTools) > 0 || sv.Status == pins.StatusDrift)
 }
 
 // buildPinsDiffDoc assembles the diff report from the running gateway. With a
@@ -651,7 +702,7 @@ func buildPinsDiffDoc(st *state.DaemonState, server string) (pinsDiffDoc, []stri
 			return doc, nil, err
 		}
 		doc.Servers = append(doc.Servers, *sv)
-		doc.HasDrift = len(sv.ModifiedTools) > 0
+		doc.HasDrift = serverDiffDrifted(sv)
 		return doc, nil, nil
 	}
 
@@ -671,7 +722,7 @@ func buildPinsDiffDoc(st *state.DaemonState, server string) (pinsDiffDoc, []stri
 			continue
 		}
 		doc.Servers = append(doc.Servers, *sv)
-		if len(sv.ModifiedTools) > 0 {
+		if serverDiffDrifted(sv) {
 			doc.HasDrift = true
 		}
 	}
@@ -687,6 +738,11 @@ func pinsDiffExit(stdout, stderr io.Writer, doc pinsDiffDoc, warnings []string, 
 		fmt.Fprintln(stderr, "warning: "+wmsg)
 	}
 	if strings.EqualFold(format, "json") {
+		for i := range doc.Servers {
+			if doc.Servers[i].AddedTools == nil {
+				doc.Servers[i].AddedTools = []pinsAddedTool{}
+			}
+		}
 		if err := output.EncodeJSON(stdout, doc); err != nil {
 			fmt.Fprintln(stderr, err)
 			return pinsExitInfrastructure
@@ -745,8 +801,28 @@ func renderPinsDiffText(w io.Writer, doc pinsDiffDoc) {
 					escapeNonPrintable(group))
 			}
 		}
-		for _, name := range sv.NewTools {
-			fmt.Fprintf(w, "  + %s (new tool, pinned on approve)\n", escapeNonPrintable(name))
+		if !sv.addedToolsKnown {
+			for _, name := range sv.NewTools {
+				fmt.Fprintf(w, "  + %s (new tool, pinned on approve)\n", escapeNonPrintable(name))
+			}
+		} else {
+			for _, tool := range sv.AddedTools {
+				fmt.Fprintf(w, "  + %s\n", escapeNonPrintable(tool.Name))
+				fmt.Fprintf(w, "      %s\n", escapeNonPrintable(tool.Description))
+				fmt.Fprintf(w, "      input_schema: %s\n", escapeNonPrintable(tool.InputSchema))
+				fmt.Fprintf(w, "      output_schema: %s\n", escapeNonPrintable(tool.OutputSchema))
+				for _, f := range tool.Findings {
+					fmt.Fprintf(w, "      %s %s %s (%s, %s confidence): %s\n",
+						findingGlyph(f.Severity), f.Severity, f.Code, f.Field, f.Confidence,
+						escapeNonPrintable(f.Message))
+					if f.Snippet != "" {
+						fmt.Fprintf(w, "          snippet: %s\n", escapeNonPrintable(f.Snippet))
+					}
+					if f.Decoded != "" {
+						fmt.Fprintf(w, "          decoded: %s\n", escapeNonPrintable(f.Decoded))
+					}
+				}
+			}
 		}
 		for _, name := range sv.RemovedTools {
 			fmt.Fprintf(w, "  - %s (removed from server)\n", escapeNonPrintable(name))

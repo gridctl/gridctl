@@ -645,8 +645,10 @@ func (g *Gateway) SetFormatSavingsRecorder(recorder FormatSavingsRecorder) {
 
 // SetSchemaVerifier wires in a SchemaVerifier for TOFU schema pinning.
 // action must be "warn" (default) or "block". Leaving block mode, or
-// installing a nil verifier, releases every schema-pin hold. Notification
-// runs after g.mu is released.
+// installing a nil verifier, releases every schema-pin hold and starts a
+// listen loop for each server whose hold was actually released and that has
+// a pickable replica. Notification runs after g.mu is released. Must not be
+// called with g.mu or pendingMu held: the listen start takes pendingMu.
 //
 // Verification paths read schemaVerifier without g.mu. Call this before
 // those paths run. A later action change uses SetPinAction, which does not
@@ -668,7 +670,9 @@ func (g *Gateway) SetSchemaVerifier(sv SchemaVerifier, action string) {
 
 // SetPinAction changes the drift action without replacing the verifier.
 // "block" holds drifted servers. Any other value is warn and releases every
-// schema-pin hold. Notification runs after g.mu is released.
+// schema-pin hold, then starts a listen loop for each server whose hold was
+// actually released and that has a pickable replica. Notification runs after
+// g.mu is released. Must not be called with g.mu or pendingMu held.
 func (g *Gateway) SetPinAction(action string) {
 	g.mu.Lock()
 	if action == "block" {
@@ -804,7 +808,9 @@ func hasPickableReplica(set *ReplicaSet) bool {
 }
 
 // clearAllPinHolds releases every schema-pin hold. Names are snapshotted so
-// notification does not run under blockedMu.
+// notification does not run under blockedMu. A server whose hold was actually
+// released, and that has a pickable replica, gets the listen stream a held
+// registration skipped. Must not be called with pendingMu or g.mu held.
 func (g *Gateway) clearAllPinHolds() {
 	g.blockedMu.RLock()
 	names := make([]string, 0, len(g.blockedServers))
@@ -813,9 +819,25 @@ func (g *Gateway) clearAllPinHolds() {
 	}
 	g.blockedMu.RUnlock()
 	sort.Strings(names)
+	released := make([]string, 0, len(names))
 	for _, name := range names {
-		g.setServerPinHeld(name, false)
+		if g.setServerPinHeld(name, false) {
+			released = append(released, name)
+		}
 	}
+	for _, name := range released {
+		g.startListenAfterPinRelease(name, true)
+	}
+}
+
+// startListenAfterPinRelease opens a listen stream when a hold was actually
+// released and a replica can be picked. Must not be called with pendingMu or
+// g.mu held.
+func (g *Gateway) startListenAfterPinRelease(name string, released bool) {
+	if !released || !hasPickableReplica(g.router.GetReplicaSet(name)) {
+		return
+	}
+	g.startListenLoopIfAbsent(name)
 }
 
 // pinningEnabledForServer reports whether schema pinning should run for serverName.
@@ -833,14 +855,17 @@ func (g *Gateway) pinningEnabledForServer(serverName string) bool {
 	return true
 }
 
-// handlePinDrift applies the configured drift policy. verifiedClean is true
-// only when VerifyOrPin succeeded with zero drifts. A clean verification
-// clears a hold in either mode and reports whether one was actually released.
-// A verification error must not reach here. Must not refresh the router or
+// handlePinDrift applies the drift policy for one verification. block is the
+// action read once for that verification; this method does not read pinAction.
+// verifiedClean is true only when the verifier returned no drifts and no held
+// additions. A clean verification clears a hold in either mode and reports
+// whether one was actually released. Drifts or held additions set the hold in
+// block mode. A removed tool is not an argument here and never holds. A
+// verification error must not reach here. Must not refresh the router or
 // start a listen loop: registration and replica recovery call this with
-// pendingMu held.
-func (g *Gateway) handlePinDrift(serverName string, drifts []SchemaDrift, verifiedClean bool) bool {
-	if len(drifts) == 0 {
+// pendingMu held. The caller starts the listen loop after releasing that lock.
+func (g *Gateway) handlePinDrift(serverName string, drifts []SchemaDrift, added []SchemaAddition, block bool, verifiedClean bool) bool {
+	if len(drifts) == 0 && len(added) == 0 {
 		if !verifiedClean {
 			return false
 		}
@@ -850,45 +875,53 @@ func (g *Gateway) handlePinDrift(serverName string, drifts []SchemaDrift, verifi
 		}
 		return released
 	}
-	g.logger.Warn("schema drift detected",
-		"server", serverName,
-		"modified", len(drifts))
-	for _, d := range drifts {
-		// change_kinds names what moved; without it a schema-only drift
-		// logs two identical description strings.
-		g.logger.Warn("tool modified",
+	if len(drifts) > 0 {
+		g.logger.Warn("schema drift detected",
 			"server", serverName,
-			"tool", d.Name,
-			"change_kinds", strings.Join(d.ChangeKinds, ","),
-			"old_description", d.OldDescription,
-			"new_description", d.NewDescription)
-		for _, f := range d.Findings {
-			if f.Severity != "warn" && f.Severity != "critical" {
-				continue
-			}
-			g.logger.Warn("poisoning heuristic flagged drifted tool",
+			"modified", len(drifts))
+		for _, d := range drifts {
+			// change_kinds names what moved; without it a schema-only drift
+			// logs two identical description strings.
+			g.logger.Warn("tool modified",
 				"server", serverName,
 				"tool", d.Name,
-				"code", f.Code,
-				"severity", f.Severity,
-				"field", f.Field,
-				"finding", f.Message)
+				"change_kinds", strings.Join(d.ChangeKinds, ","),
+				"old_description", d.OldDescription,
+				"new_description", d.NewDescription)
+			logPinFindings(g, serverName, d.Name, d.Findings)
 		}
 	}
-	// Copy under the lock. setServerPinHeld must not run while g.mu is held.
-	g.mu.RLock()
-	block := g.pinAction == "block"
-	g.mu.RUnlock()
+	for _, a := range added {
+		g.logger.Warn("added tool held pending schema approval",
+			"server", serverName,
+			"tool", a.Name)
+		logPinFindings(g, serverName, a.Name, a.Findings)
+	}
 	if block {
 		g.setServerPinHeld(serverName, true)
 		g.logger.Warn("server blocked pending schema approval",
 			"server", serverName,
 			"hint", "run 'gridctl pins approve "+serverName+"' to resume")
-	} else {
+	} else if len(drifts) > 0 {
 		g.logger.Warn("run 'gridctl pins approve "+serverName+"' to accept these changes or investigate the server",
 			"server", serverName)
 	}
 	return false
+}
+
+func logPinFindings(g *Gateway, serverName, tool string, findings []ToolFinding) {
+	for _, f := range findings {
+		if f.Severity != "warn" && f.Severity != "critical" {
+			continue
+		}
+		g.logger.Warn("poisoning heuristic flagged drifted tool",
+			"server", serverName,
+			"tool", tool,
+			"code", f.Code,
+			"severity", f.Severity,
+			"field", f.Field,
+			"finding", f.Message)
+	}
 }
 
 // clientVisibleTools returns AggregatedTools minus tools of servers held for
@@ -943,9 +976,7 @@ func (g *Gateway) ReverifyServerPins(ctx context.Context, name string) error {
 	// A failed Pick still advances the cursor and cannot open a stream.
 	// Skip that call when no replica is pickable; approve of a later
 	// healthy server starts the loop.
-	if released && hasPickableReplica(g.router.GetReplicaSet(name)) {
-		g.startListenLoopIfAbsent(name)
-	}
+	g.startListenAfterPinRelease(name, released)
 	return nil
 }
 
@@ -1395,10 +1426,14 @@ func (g *Gateway) checkReplicaHealth(ctx context.Context, serverName string, set
 	}
 
 	// Verify tool pins before the reconnected source returns to rotation.
-	_ = g.verifyClientPins(ctx, serverName, client)
+	// A clean verification can release a hold. The listen stream that a held
+	// registration skipped starts after the replica is healthy again, on both
+	// exits below. Must not run while pendingMu is held.
+	released, _ := g.verifyClientPins(ctx, serverName, client)
 
 	if restartedContainer {
 		g.recordContainerRestartSuccess(logger, serverName, replica, exit, replica.ContainerRestarts())
+		g.startListenAfterPinRelease(serverName, released)
 		return
 	}
 
@@ -1416,6 +1451,7 @@ func (g *Gateway) checkReplicaHealth(ctx context.Context, serverName string, set
 	g.healthMu.Unlock()
 
 	g.router.RefreshTools()
+	g.startListenAfterPinRelease(serverName, released)
 	logger.Info("MCP server reconnected", "name", serverName)
 }
 
@@ -1871,7 +1907,7 @@ func (g *Gateway) registerReplicaSet(ctx context.Context, name, policy string, c
 
 	// Schema pinning: verify or pin on first registration. Pins are per-server
 	// (not per-replica); all replicas should expose the same tools.
-	_ = g.verifyClientPins(ctx, name, clients[0])
+	_, _ = g.verifyClientPins(ctx, name, clients[0])
 
 	// A concurrent commit for the same name can land between a caller's
 	// decision to register and this point (a manual restart of a pending
@@ -1917,10 +1953,9 @@ func (g *Gateway) registerReplicaSet(ctx context.Context, name, policy string, c
 	// Block mode holds the server before this point and withholds its tools,
 	// prompts, and resources from client lists. A drifted registration stays
 	// registered so calls fail closed, but it must not open a listen stream
-	// that would deliver the unapproved list. Approve and reset start the
-	// loop when they release the hold. A clean verification on reconnect or
-	// replica recovery releases the hold and does not open the stream that
-	// registration skipped.
+	// that would deliver the unapproved list. Approve, reset, a clean
+	// verification on reconnect or replica recovery, and leaving block mode
+	// start the loop when they release the hold.
 	if !g.serverBlocked(name) {
 		g.startListenLoop(name, regGen)
 	}

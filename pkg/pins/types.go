@@ -18,8 +18,11 @@ const (
 	VerifyStatusPinned       = "pinned"        // first pin, just stored
 	VerifyStatusVerified     = "verified"      // hashes match
 	VerifyStatusDrift        = "drift"         // tool hashes changed
-	VerifyStatusNewTools     = "new_tools"     // server added tools (no drift, auto-pinned)
 	VerifyStatusRemovedTools = "removed_tools" // server removed tools (warning only)
+	// VerifyStatusNewTools means the server added tools and no pinned tool
+	// changed. Additions are pinned on sight in warn mode and left unpinned
+	// for approval when the caller holds them.
+	VerifyStatusNewTools = "new_tools"
 )
 
 // PinFile is the top-level JSON structure stored at ~/.gridctl/pins/{stackName}.json.
@@ -62,6 +65,26 @@ type PinRecord struct {
 	OutputSchema string    `json:"output_schema,omitempty"`
 }
 
+// AddedTool is a live tool that is not in the pin record. Hash, schemas, and
+// findings are computed at verify time so a reviewer can see the definition
+// that approval would pin. AddedTools is sorted by name.
+type AddedTool struct {
+	Name         string
+	Hash         string
+	Description  string
+	InputSchema  string
+	OutputSchema string
+	Findings     []Finding
+}
+
+// VerifyOptions selects verify-or-pin behavior. The zero value keeps today's
+// warn-mode behavior: new tools are pinned on sight.
+type VerifyOptions struct {
+	// HoldAdditions leaves tools that are not yet pinned unpinned and reports
+	// them on AddedTools. First use still pins every tool.
+	HoldAdditions bool
+}
+
 // VerifyResult contains the result of a VerifyOrPin or Verify call.
 type VerifyResult struct {
 	ServerName    string
@@ -69,6 +92,12 @@ type VerifyResult struct {
 	ModifiedTools []ToolDiff
 	NewTools      []string
 	RemovedTools  []string
+	// AddedTools is every live tool that is not in the pin record, with the
+	// definition a reviewer would approve. Verify fills it even when the
+	// caller does not hold additions.
+	AddedTools []AddedTool
+	// HeldAdditions is true when this call left those tools unpinned.
+	HeldAdditions bool
 }
 
 // HasDrift returns true if any pinned tools have changed hashes.

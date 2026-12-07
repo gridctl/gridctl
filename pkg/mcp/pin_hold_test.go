@@ -49,16 +49,22 @@ func pinHoldRaw(t *testing.T, body string) []json.RawMessage {
 
 type pinHoldVerifier struct {
 	drifts []SchemaDrift
+	added  []SchemaAddition
 	err    error
 	calls  int
+	hold   bool
 }
 
-func (v *pinHoldVerifier) VerifyOrPin(string, []Tool) ([]SchemaDrift, error) {
+func (v *pinHoldVerifier) VerifyOrPin(_ string, _ []Tool, holdAdditions bool) (SchemaVerification, error) {
 	v.calls++
+	v.hold = holdAdditions
 	if v.err != nil {
-		return nil, v.err
+		return SchemaVerification{}, v.err
 	}
-	return append([]SchemaDrift(nil), v.drifts...), nil
+	return SchemaVerification{
+		Drifts: append([]SchemaDrift(nil), v.drifts...),
+		Added:  append([]SchemaAddition(nil), v.added...),
+	}, nil
 }
 
 func newPinHoldGateway(t *testing.T, action string) (*Gateway, *pinHoldVerifier, *pinHoldClient, *pinHoldClient) {
@@ -364,7 +370,7 @@ func TestPinHold_NotificationsAndRelease(t *testing.T) {
 
 	sink.waitQuiet(t, 1, 40*time.Millisecond)
 	v.drifts = nil
-	if err := g.verifyClientPins(context.Background(), "srv", srv); err != nil {
+	if _, err := g.verifyClientPins(context.Background(), "srv", srv); err != nil {
 		t.Fatal(err)
 	}
 	if g.ServerPinHeld("srv") {
@@ -434,7 +440,7 @@ func TestPinHold_VerifierAndUnregister(t *testing.T) {
 
 	t.Run("verifier error leaves the hold", func(t *testing.T) {
 		v.err = errors.New("boom")
-		if err := g.verifyClientPins(ctx, "srv", srv); err != nil {
+		if _, err := g.verifyClientPins(ctx, "srv", srv); err != nil {
 			t.Fatalf("verifier error returned: %v", err)
 		}
 		if !g.ServerPinHeld("srv") {
@@ -565,7 +571,7 @@ func TestPinHold_WarnUnchanged(t *testing.T) {
 	before := pinHoldSnapshot(t, g)
 	sink.waitQuiet(t, 0, 20*time.Millisecond)
 	v.drifts = []SchemaDrift{{Name: "echo", ChangeKinds: []string{"description"}, OldDescription: "old", NewDescription: "modified by mutate_tools"}}
-	if err := g.verifyClientPins(context.Background(), "srv", srv); err != nil {
+	if _, err := g.verifyClientPins(context.Background(), "srv", srv); err != nil {
 		t.Fatal(err)
 	}
 	if g.ServerPinHeld("srv") {

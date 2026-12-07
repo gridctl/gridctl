@@ -125,19 +125,26 @@ func (g *Gateway) finishReplicaRecovery(ctx context.Context, name string, set *R
 		return err
 	}
 	g.pendingMu.Lock()
-	defer g.pendingMu.Unlock()
 	if g.router.GetReplicaSet(name) != set {
+		g.pendingMu.Unlock()
 		return fmt.Errorf("execution: replica revision retired during recovery")
 	}
+	var released bool
 	if g.pinningEnabledForServer(name) {
-		drifts, err := g.schemaVerifier.VerifyOrPin(name, replica.Client().Tools())
+		block := g.pinActionBlock()
+		result, err := g.schemaVerifier.VerifyOrPin(name, replica.Client().Tools(), block)
 		if err != nil {
+			g.pendingMu.Unlock()
 			return fmt.Errorf("execution: schema verification after recovery failed")
 		}
-		g.handlePinDrift(name, drifts, len(drifts) == 0)
+		clean := pinResultClean(result)
+		released = g.handlePinDrift(name, result.Drifts, result.Added, block, clean)
 	}
 	replica.MarkStarted(time.Now())
 	replica.SetHealthy(true)
+	g.pendingMu.Unlock()
+	// startListenLoopIfAbsent takes pendingMu. Unlock first.
+	g.startListenAfterPinRelease(name, released)
 	return nil
 }
 
@@ -234,6 +241,20 @@ func (c *executionClient) RefreshTools(ctx context.Context) error {
 		return err
 	}
 	return c.AgentClient.RefreshTools(ctx)
+}
+
+// stageTools admits, then forwards to the inner client when it can stage a
+// tools/list. errStageUnavailable means the inner client has no staged
+// refresh; the caller falls back to RefreshTools.
+func (c *executionClient) stageTools(ctx context.Context) ([]Tool, func(), error) {
+	if err := c.admit(ctx); err != nil {
+		return nil, nil, err
+	}
+	inner, ok := c.AgentClient.(stagedToolRefresher)
+	if !ok {
+		return nil, nil, errStageUnavailable
+	}
+	return inner.stageTools(ctx)
 }
 
 func (c *executionClient) admit(ctx context.Context) error {

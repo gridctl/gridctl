@@ -14,8 +14,8 @@ type settingsDriftVerifier struct {
 	drifts []mcp.SchemaDrift
 }
 
-func (v settingsDriftVerifier) VerifyOrPin(string, []mcp.Tool) ([]mcp.SchemaDrift, error) {
-	return v.drifts, nil
+func (v settingsDriftVerifier) VerifyOrPin(string, []mcp.Tool, bool) (mcp.SchemaVerification, error) {
+	return mcp.SchemaVerification{Drifts: v.drifts}, nil
 }
 
 type settingsClient struct {
@@ -85,9 +85,9 @@ type countingDriftVerifier struct {
 	calls  int
 }
 
-func (v *countingDriftVerifier) VerifyOrPin(string, []mcp.Tool) ([]mcp.SchemaDrift, error) {
+func (v *countingDriftVerifier) VerifyOrPin(string, []mcp.Tool, bool) (mcp.SchemaVerification, error) {
 	v.calls++
-	return append([]mcp.SchemaDrift(nil), v.drifts...), nil
+	return mcp.SchemaVerification{Drifts: append([]mcp.SchemaDrift(nil), v.drifts...)}, nil
 }
 
 func TestApplyReloadedGatewaySettings_KeepsVerifierAndSkipsReverify(t *testing.T) {

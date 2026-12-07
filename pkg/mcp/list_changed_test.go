@@ -392,14 +392,14 @@ type orderVerifier struct {
 	drift bool
 }
 
-func (v *orderVerifier) VerifyOrPin(string, []Tool) ([]SchemaDrift, error) {
+func (v *orderVerifier) VerifyOrPin(string, []Tool, bool) (SchemaVerification, error) {
 	v.mu.Lock()
 	*v.order = append(*v.order, "pins")
 	v.mu.Unlock()
 	if v.drift {
-		return []SchemaDrift{{Name: "echo", ChangeKinds: []string{"description"}}}, nil
+		return SchemaVerification{Drifts: []SchemaDrift{{Name: "echo", ChangeKinds: []string{"description"}}}}, nil
 	}
-	return nil, nil
+	return SchemaVerification{}, nil
 }
 
 func TestDownstreamRefresh_DebouncePinsAndClose(t *testing.T) {
