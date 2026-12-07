@@ -35,7 +35,7 @@ func TestPinHold_AddedToolBlocksLists(t *testing.T) {
 	if _, err := g.verifyClientPins(context.Background(), "srv", srv); err != nil {
 		t.Fatal(err)
 	}
-	if !v.hold {
+	if !v.lastHold() {
 		t.Fatal("block verification did not ask to hold additions")
 	}
 	if !g.ServerPinHeld("srv") {
@@ -105,7 +105,7 @@ func TestPinHold_WarnDoesNotHoldAdditions(t *testing.T) {
 	if _, err := g.verifyClientPins(context.Background(), "srv", srv); err != nil {
 		t.Fatal(err)
 	}
-	if v.hold {
+	if v.lastHold() {
 		t.Fatal("warn mode asked the store to hold additions")
 	}
 	if g.ServerPinHeld("srv") {
@@ -488,8 +488,8 @@ func TestPinHold_NotificationVerifiesHealthyReplicaWhenFirstIsDown(t *testing.T)
 
 	g.refreshServerToolsFromNotification(context.Background(), "srv")
 
-	if v.calls != 1 {
-		t.Fatalf("verifier calls = %d, want 1", v.calls)
+	if v.callCount() != 1 {
+		t.Fatalf("verifier calls = %d, want 1", v.callCount())
 	}
 	if !g.ServerPinHeld("srv") {
 		t.Fatal("drift on a healthy replica did not hold the server")
@@ -581,8 +581,8 @@ func TestExecutionClient_StageFallsBackToRefresh(t *testing.T) {
 	if refreshed != 1 {
 		t.Fatalf("fallback refreshes = %d, want 1", refreshed)
 	}
-	if v.calls != 1 || !g.ServerPinHeld("srv") {
-		t.Fatalf("fallback did not verify and hold: calls=%d held=%v", v.calls, g.ServerPinHeld("srv"))
+	if v.callCount() != 1 || !g.ServerPinHeld("srv") {
+		t.Fatalf("fallback did not verify and hold: calls=%d held=%v", v.callCount(), g.ServerPinHeld("srv"))
 	}
 }
 
@@ -720,17 +720,17 @@ func assertReleaseStartsListen(t *testing.T, reconnect bool) {
 	}
 	waitListenLoop(t, g, "srv")
 
-	before := v.calls
+	before := v.callCount()
 	close(sendChanged)
 	deadline := time.Now().Add(3 * time.Second)
-	for time.Now().Before(deadline) && (refreshes.Load() == 0 || v.calls <= before) {
+	for time.Now().Before(deadline) && (refreshes.Load() == 0 || v.callCount() <= before) {
 		time.Sleep(15 * time.Millisecond)
 	}
 	if refreshes.Load() == 0 {
 		t.Fatal("upstream list-changed did not refresh")
 	}
-	if v.calls <= before {
-		t.Fatalf("refresh did not verify again: calls %d -> %d", before, v.calls)
+	if v.callCount() <= before {
+		t.Fatalf("refresh did not verify again: calls %d -> %d", before, v.callCount())
 	}
 	if listCalls.Load() == 0 && reconnect {
 		t.Fatal("reconnect did not refresh tools")

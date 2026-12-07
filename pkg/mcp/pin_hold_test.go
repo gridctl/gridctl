@@ -47,7 +47,10 @@ func pinHoldRaw(t *testing.T, body string) []json.RawMessage {
 	return []json.RawMessage{json.RawMessage(body)}
 }
 
+// pinHoldVerifier is called from gateway refresh goroutines, so calls and hold
+// are read through callCount and lastHold.
 type pinHoldVerifier struct {
+	mu     sync.Mutex
 	drifts []SchemaDrift
 	added  []SchemaAddition
 	err    error
@@ -55,7 +58,21 @@ type pinHoldVerifier struct {
 	hold   bool
 }
 
+func (v *pinHoldVerifier) callCount() int {
+	v.mu.Lock()
+	defer v.mu.Unlock()
+	return v.calls
+}
+
+func (v *pinHoldVerifier) lastHold() bool {
+	v.mu.Lock()
+	defer v.mu.Unlock()
+	return v.hold
+}
+
 func (v *pinHoldVerifier) VerifyOrPin(_ string, _ []Tool, holdAdditions bool) (SchemaVerification, error) {
+	v.mu.Lock()
+	defer v.mu.Unlock()
 	v.calls++
 	v.hold = holdAdditions
 	if v.err != nil {
@@ -619,14 +636,14 @@ func TestPinHold_UnhealthyReplica(t *testing.T) {
 	// full set rather than the first wake.
 	waitPinHoldPending(t, g, sub, listenKinds{tools: true, prompts: true, resources: true})
 
-	calls := v.calls
+	calls := v.callCount()
 	if err := g.ReverifyServerPins(ctx, "srv"); err != nil {
 		t.Fatal(err)
 	}
 	if g.ServerPinHeld("srv") {
 		t.Fatal("unhealthy re-verify left the hold")
 	}
-	if v.calls == calls {
+	if v.callCount() == calls {
 		t.Fatal("unhealthy re-verify did not call the verifier")
 	}
 	if set.rrCursor.Load() != cursor {
@@ -639,14 +656,14 @@ func TestPinHold_ReverifyPinningDisabled(t *testing.T) {
 	holdPinServer(t, g)
 	off := false
 	g.SetServerMeta(MCPServerConfig{Name: "srv", PinSchemas: &off})
-	calls := v.calls
+	calls := v.callCount()
 	if err := g.ReverifyServerPins(context.Background(), "srv"); err != nil {
 		t.Fatal(err)
 	}
 	if !g.ServerPinHeld("srv") {
 		t.Fatal("disabled pinning cleared the hold")
 	}
-	if v.calls != calls {
+	if v.callCount() != calls {
 		t.Fatal("disabled pinning called the verifier")
 	}
 }
