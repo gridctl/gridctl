@@ -681,21 +681,21 @@ A call through the gateway is not a byte copy of the downstream server's answer.
 | R14 | A stateless downstream request carries the gateway's protocol version, `clientInfo` (`gridctl-gateway`), and the filtered client capabilities. Trace keys appear only when a sampled span is present | every stateless downstream request |
 | R15 | A `tools/call` with no `arguments` reaches the server as `arguments: {}` | every `tools/call` |
 
-These are known gaps, not intended rewrites. The item named next to each one is what closes it.
+These are known gaps, not intended rewrites. None of them is fixed yet.
 
-G01 drops top-level `tools/call` result keys that the closed result struct does not model. The task-field half of that loss is unobservable until the Tasks strip is lifted, so a later change has to add that case. Item 14.
+G01 drops top-level `tools/call` result keys that the closed result struct does not model. The task-field half of that loss is unobservable until the Tasks strip is lifted, so a later change has to add that case.
 
-G02 strips Tasks from the client capabilities sent downstream and does not declare Tasks upward. A server that would return a task result returns an ordinary result instead. Item 14.
+G02 strips Tasks from the client capabilities sent downstream and does not declare Tasks upward. A server that would return a task result returns an ordinary result instead.
 
-G03 drops the client's request `_meta` on `tools/call` before the server sees it. `prompts/get` and `resources/read` still forward those keys. Item 15.
+G03 drops the client's request `_meta` on `tools/call` before the server sees it. `prompts/get` and `resources/read` still forward those keys.
 
-G04 rounds an integer argument above 2^53 on the way to the server. Item 15 (proposed).
+G04 rounds an integer argument above 2^53 on the way to the server.
 
-G05 turns a downstream JSON-RPC error on `tools/call` into an `isError` result whose text starts with `Error calling tool:`. `prompts/get` and `resources/read` relay the code, message, and data. Item 14 (proposed).
+G05 turns a downstream JSON-RPC error on `tools/call` into an `isError` result whose text starts with `Error calling tool:`. `prompts/get` and `resources/read` relay the code, message, and data.
 
-G06 rounds an integer above 2^53 inside a `tools/call` result `_meta` object. A content-block `_meta` stays raw and is not this gap. Item 14.
+G06 rounds an integer above 2^53 inside a `tools/call` result `_meta` object. A content-block `_meta` stays raw and is not this gap.
 
-The suite does not compare key order, whitespace, or the JSON-RPC `id` and `jsonrpc` members. It does not compare HTTP headers other than the stateless request headers a case sends. It does not cover stdio, process, or SSE downstream transports, notifications and streams (including progress), `resources/templates/list`, `completion/complete`, `ping`, `logging/setLevel`, or REST and CLI calls. The fixture is a stand-in. A third-party server and a real host through the gateway are manual checks.
+The suite does not compare key order, whitespace, or the JSON-RPC `id` and `jsonrpc` members. It does not compare HTTP headers. It does not cover stdio, process, or SSE downstream transports, notifications and streams (including progress), `resources/templates/list`, `completion/complete`, `ping`, `logging/setLevel`, or REST and CLI calls. The fixture is a stand-in. A third-party server and a real host through the gateway are manual checks.
 
 ### Timeout waiting for MCP server
 
