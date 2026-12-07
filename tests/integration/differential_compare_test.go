@@ -30,8 +30,12 @@ func (p generationPair) String() string {
 // difference is one divergent leaf or one missing key. A key present on
 // only one side is not walked into: result versus error stays two
 // presence differences.
+//
+// Segments keeps each object key intact. Path joins keys with ".", which
+// is ambiguous for MCP keys that themselves contain dots.
 type difference struct {
 	Path                          string
+	Segments                      []string
 	Direct, Gateway               any
 	DirectPresent, GatewayPresent bool
 }
@@ -48,6 +52,8 @@ type caseContext struct {
 	DescOverride     map[string]string // original tool name -> override text
 	OutputFormat     string
 	RequestedVersion string
+	DirectRoot       any
+	GatewayRoot      any
 }
 
 func (c caseContext) label() string {
@@ -99,7 +105,9 @@ func compareJSON(directRaw, gatewayRaw []byte, spec compareSpec, rep reporter) e
 		direct = stripEnvelope(direct)
 		gateway = stripEnvelope(gateway)
 	}
-	diffs := walkValue("", direct, gateway, true, true, spec.Keys)
+	spec.Context.DirectRoot = direct
+	spec.Context.GatewayRoot = gateway
+	diffs := walkValue("", nil, direct, gateway, true, true, spec.Keys)
 	sort.Slice(diffs, func(i, j int) bool { return diffs[i].Path < diffs[j].Path })
 	return reportClaims(diffs, spec.Context, rep)
 }
@@ -124,49 +132,72 @@ func stripEnvelope(v any) any {
 	return obj
 }
 
-func walkValue(path string, direct, gateway any, directOK, gatewayOK bool, keys map[string]arrayKeyFunc) []difference {
+func walkValue(path string, segments []string, direct, gateway any, directOK, gatewayOK bool, keys map[string]arrayKeyFunc) []difference {
 	if !directOK || !gatewayOK {
-		return []difference{{
-			Path: path, Direct: direct, Gateway: gateway,
-			DirectPresent: directOK, GatewayPresent: gatewayOK,
-		}}
+		return []difference{leafDiff(path, segments, direct, gateway, directOK, gatewayOK)}
 	}
 	if dn, dok := direct.(json.Number); dok {
 		gn, gok := gateway.(json.Number)
 		if !gok || dn.String() != gn.String() {
-			return []difference{{Path: path, Direct: direct, Gateway: gateway, DirectPresent: true, GatewayPresent: true}}
+			return []difference{leafDiff(path, segments, direct, gateway, true, true)}
 		}
 		return nil
 	}
 	if _, gok := gateway.(json.Number); gok {
-		return []difference{{Path: path, Direct: direct, Gateway: gateway, DirectPresent: true, GatewayPresent: true}}
+		return []difference{leafDiff(path, segments, direct, gateway, true, true)}
 	}
 	dObj, dOK := direct.(map[string]any)
 	gObj, gOK := gateway.(map[string]any)
 	if dOK || gOK {
 		if !dOK || !gOK {
-			return []difference{{Path: path, Direct: direct, Gateway: gateway, DirectPresent: true, GatewayPresent: true}}
+			return []difference{leafDiff(path, segments, direct, gateway, true, true)}
 		}
-		return walkObject(path, dObj, gObj, keys)
+		return walkObject(path, segments, dObj, gObj, keys)
 	}
 	dArr, dOK := direct.([]any)
 	gArr, gOK := gateway.([]any)
 	if dOK || gOK {
 		if !dOK || !gOK {
-			return []difference{{Path: path, Direct: direct, Gateway: gateway, DirectPresent: true, GatewayPresent: true}}
+			return []difference{leafDiff(path, segments, direct, gateway, true, true)}
 		}
 		if keyFn := keys[path]; keyFn != nil {
-			return walkKeyed(path, dArr, gArr, keyFn, keys)
+			return walkKeyed(path, segments, dArr, gArr, keyFn, keys)
 		}
-		return walkIndex(path, dArr, gArr, keys)
+		return walkIndex(path, segments, dArr, gArr, keys)
 	}
-	if fmt.Sprint(direct) != fmt.Sprint(gateway) {
-		return []difference{{Path: path, Direct: direct, Gateway: gateway, DirectPresent: true, GatewayPresent: true}}
+	if !scalarsEqual(direct, gateway) {
+		return []difference{leafDiff(path, segments, direct, gateway, true, true)}
 	}
 	return nil
 }
 
-func walkObject(path string, direct, gateway map[string]any, keys map[string]arrayKeyFunc) []difference {
+func leafDiff(path string, segments []string, direct, gateway any, directOK, gatewayOK bool) difference {
+	return difference{
+		Path: path, Segments: segments,
+		Direct: direct, Gateway: gateway,
+		DirectPresent: directOK, GatewayPresent: gatewayOK,
+	}
+}
+
+// scalarsEqual compares the JSON scalars left after number, object, and
+// array handling. A type change (true versus "true", null versus a string)
+// is a difference.
+func scalarsEqual(direct, gateway any) bool {
+	switch d := direct.(type) {
+	case string:
+		g, ok := gateway.(string)
+		return ok && d == g
+	case bool:
+		g, ok := gateway.(bool)
+		return ok && d == g
+	case nil:
+		return gateway == nil
+	default:
+		return false
+	}
+}
+
+func walkObject(path string, segments []string, direct, gateway map[string]any, keys map[string]arrayKeyFunc) []difference {
 	names := make([]string, 0, len(direct)+len(gateway))
 	seen := map[string]bool{}
 	for name := range direct {
@@ -184,19 +215,20 @@ func walkObject(path string, direct, gateway map[string]any, keys map[string]arr
 		child := joinPath(path, name)
 		dv, dok := direct[name]
 		gv, gok := gateway[name]
-		diffs = append(diffs, walkValue(child, dv, gv, dok, gok, keys)...)
+		diffs = append(diffs, walkValue(child, withSegment(segments, name), dv, gv, dok, gok, keys)...)
 	}
 	return diffs
 }
 
-func walkIndex(path string, direct, gateway []any, keys map[string]arrayKeyFunc) []difference {
+func walkIndex(path string, segments []string, direct, gateway []any, keys map[string]arrayKeyFunc) []difference {
 	n := len(direct)
 	if len(gateway) > n {
 		n = len(gateway)
 	}
 	var diffs []difference
 	for i := 0; i < n; i++ {
-		child := fmt.Sprintf("%s[%d]", path, i)
+		marker := fmt.Sprintf("[%d]", i)
+		child := path + marker
 		var dv, gv any
 		dok, gok := i < len(direct), i < len(gateway)
 		if dok {
@@ -205,12 +237,12 @@ func walkIndex(path string, direct, gateway []any, keys map[string]arrayKeyFunc)
 		if gok {
 			gv = gateway[i]
 		}
-		diffs = append(diffs, walkValue(child, dv, gv, dok, gok, keys)...)
+		diffs = append(diffs, walkValue(child, withSegment(segments, marker), dv, gv, dok, gok, keys)...)
 	}
 	return diffs
 }
 
-func walkKeyed(path string, direct, gateway []any, keyFn arrayKeyFunc, keys map[string]arrayKeyFunc) []difference {
+func walkKeyed(path string, segments []string, direct, gateway []any, keyFn arrayKeyFunc, keys map[string]arrayKeyFunc) []difference {
 	directKeys := indexByKey(direct, "direct", keyFn)
 	gatewayKeys := indexByKey(gateway, "gateway", keyFn)
 	names := make([]string, 0, len(directKeys)+len(gatewayKeys))
@@ -244,15 +276,60 @@ func walkKeyed(path string, direct, gateway []any, keyFn arrayKeyFunc, keys map[
 		if gok {
 			gv = gItem.elem
 		}
-		diffs = append(diffs, walkValue(child, dv, gv, dok, gok, keys)...)
+		diffs = append(diffs, walkValue(child, withSegment(segments, "["+name+"]"), dv, gv, dok, gok, keys)...)
 	}
 	if !stringSliceEqual(directOrder, gatewayOrder) && len(directOrder) > 0 && len(gatewayOrder) > 0 {
-		diffs = append(diffs, difference{
-			Path: path + ".$order", Direct: directOrder, Gateway: gatewayOrder,
-			DirectPresent: true, GatewayPresent: true,
-		})
+		diffs = append(diffs, leafDiff(path+".$order", withSegment(segments, "$order"), directOrder, gatewayOrder, true, true))
+	}
+	diffs = append(diffs, duplicateKeyDiffs(path, segments, directKeys, gatewayKeys)...)
+	return diffs
+}
+
+// duplicateKeyDiffs reports a key that occurs more than once on either
+// side. The first element is what the keyed walk compares; a later copy
+// with the same key would otherwise disappear.
+func duplicateKeyDiffs(path string, segments []string, direct, gateway []keyedElem) []difference {
+	directCounts := keyCounts(direct)
+	gatewayCounts := keyCounts(gateway)
+	names := make([]string, 0, len(directCounts)+len(gatewayCounts))
+	seen := map[string]bool{}
+	for name, n := range directCounts {
+		if n > 1 {
+			seen[name] = true
+			names = append(names, name)
+		}
+	}
+	for name, n := range gatewayCounts {
+		if n > 1 && !seen[name] {
+			names = append(names, name)
+		}
+	}
+	sort.Strings(names)
+	var diffs []difference
+	for _, name := range names {
+		diffs = append(diffs, leafDiff(
+			fmt.Sprintf("%s.$duplicate[%s]", path, name),
+			withSegment(withSegment(segments, "$duplicate"), name),
+			directCounts[name], gatewayCounts[name],
+			directCounts[name] > 0, gatewayCounts[name] > 0,
+		))
 	}
 	return diffs
+}
+
+func keyCounts(items []keyedElem) map[string]int {
+	counts := map[string]int{}
+	for _, item := range items {
+		counts[item.key]++
+	}
+	return counts
+}
+
+func withSegment(segments []string, key string) []string {
+	out := make([]string, len(segments)+1)
+	copy(out, segments)
+	out[len(segments)] = key
+	return out
 }
 
 type keyedElem struct {
@@ -317,7 +394,7 @@ func reportClaims(diffs []difference, ctx caseContext, rep reporter) error {
 		var listed, unlisted []string
 		for i := range differentialRows {
 			row := &differentialRows[i]
-			if row.Claims == nil || !row.Claims(diff, ctx) {
+			if !rowApplies(row, ctx.Pair) || row.Claims == nil || !row.Claims(diff, ctx) {
 				continue
 			}
 			if expected[row.ID] {
@@ -338,11 +415,20 @@ func reportClaims(diffs []difference, ctx caseContext, rep reporter) error {
 				strings.Join(unlisted, ","), ctx.label(), diff.Path, formatValue(diff.DirectPresent, diff.Direct), formatValue(diff.GatewayPresent, diff.Gateway)))
 		}
 	}
-	var missing []string
+	var missing, inapplicable []string
 	for _, id := range ctx.Expected {
+		row := rowByID(id)
+		if row != nil && !rowApplies(row, ctx.Pair) {
+			inapplicable = append(inapplicable, id)
+			continue
+		}
 		if !claimed[id] {
 			missing = append(missing, id)
 		}
+	}
+	sort.Strings(inapplicable)
+	for _, id := range inapplicable {
+		lines = append(lines, fmt.Sprintf("row %s is not applicable to %s [%s]", id, ctx.Pair, ctx.label()))
 	}
 	sort.Strings(missing)
 	for _, id := range missing {
@@ -465,11 +551,29 @@ func numberText(v any) string {
 	}
 }
 
-func lastPathSegment(path string) string {
-	if i := strings.LastIndex(path, "."); i >= 0 {
-		return path[i+1:]
+func rowApplies(row *diffRow, pair generationPair) bool {
+	if row == nil {
+		return false
 	}
-	return path
+	for _, allowed := range row.Pairs {
+		if allowed == pair {
+			return true
+		}
+	}
+	return false
+}
+
+func segmentIndex(segments []string, key string) int {
+	for i, seg := range segments {
+		if seg == key {
+			return i
+		}
+	}
+	return -1
+}
+
+func segmentContains(segments []string, key string) bool {
+	return segmentIndex(segments, key) >= 0
 }
 
 func elementKey(path string) string {
@@ -686,6 +790,119 @@ func TestDifferentialComparator_Negative(t *testing.T) {
 			t.Fatalf("truncation was not claimed: %v", rep.lines)
 		}
 	})
+
+	t.Run("scalar type mismatch", func(t *testing.T) {
+		diffs := differencesOf(t, []byte(`{"a":true,"b":null,"c":false}`), []byte(`{"a":"true","b":"<nil>","c":"false"}`), false, nil)
+		got := map[string]bool{}
+		for _, d := range diffs {
+			got[d.Path] = true
+		}
+		if !got["a"] || !got["b"] || !got["c"] {
+			t.Fatalf("paths = %v", diffPaths(diffs))
+		}
+	})
+
+	t.Run("duplicate keyed element", func(t *testing.T) {
+		keys := defaultArrayKeys(server, nil)
+		direct := `{"result":{"tools":[{"name":"a","x":1},{"name":"a","x":2}]}}`
+		gateway := `{"result":{"tools":[{"name":"a","x":1},{"name":"a","x":3}]}}`
+		diffs := differencesOf(t, []byte(direct), []byte(gateway), false, keys)
+		if !pathsContain(diffs, ".$duplicate[") {
+			t.Fatalf("duplicate key was ignored: %v", diffPaths(diffs))
+		}
+	})
+
+	t.Run("near miss G03 protocol version", func(t *testing.T) {
+		ctx := base
+		ctx.Expected = []string{"G03"}
+		rep := compareRaw(t, ctx, []byte(`{"_meta":{"io.modelcontextprotocol/protocolVersion":"2026-07-28"}}`), []byte(`{"_meta":{}}`))
+		if !hasPrefix(rep.lines, "undeclared difference") || !linesContain(rep.lines, "row G03") {
+			t.Fatalf("protocol version drop was claimed by G03: %v", rep.lines)
+		}
+	})
+
+	t.Run("near miss G03 capability", func(t *testing.T) {
+		ctx := base
+		ctx.Expected = []string{"G03"}
+		direct := `{"_meta":{"io.modelcontextprotocol/clientCapabilities":{"experimental":{"diff":true},"extensions":{"io.modelcontextprotocol/ui":{}}}}}`
+		gateway := `{"_meta":{"io.modelcontextprotocol/clientCapabilities":{"extensions":{}}}}`
+		rep := compareRaw(t, ctx, []byte(direct), []byte(gateway))
+		if !hasPrefix(rep.lines, "undeclared difference") || !linesContain(rep.lines, "row G03") {
+			t.Fatalf("capability drop was claimed by G03: %v", rep.lines)
+		}
+	})
+
+	t.Run("G03 claims a client key", func(t *testing.T) {
+		ctx := base
+		ctx.Expected = []string{"G03"}
+		rep := compareRaw(t, ctx, []byte(`{"_meta":{"com.example/trace":"abc"}}`), []byte(`{"_meta":{}}`))
+		if len(rep.lines) != 0 {
+			t.Fatalf("client key was not claimed: %v", rep.lines)
+		}
+	})
+
+	t.Run("G03 whole meta with a protocol key", func(t *testing.T) {
+		ctx := base
+		ctx.Expected = []string{"G03"}
+		direct := `{"_meta":{"io.modelcontextprotocol/protocolVersion":"2026-07-28","com.example/trace":"abc"}}`
+		rep := compareRaw(t, ctx, []byte(direct), []byte(`{}`))
+		if !hasPrefix(rep.lines, "undeclared difference") {
+			t.Fatalf("whole _meta with a protocol key was claimed: %v", rep.lines)
+		}
+	})
+
+	t.Run("near miss R09 ui and tasks", func(t *testing.T) {
+		ctx := base
+		ctx.Expected = []string{"R09"}
+		direct := `{"_meta":{"io.modelcontextprotocol/clientCapabilities":{"extensions":{"io.modelcontextprotocol/ui":{},"io.modelcontextprotocol/tasks":{}}}}}`
+		gateway := `{"_meta":{"io.modelcontextprotocol/clientCapabilities":{"extensions":{}}}}`
+		rep := compareRaw(t, ctx, []byte(direct), []byte(gateway))
+		if !hasPrefix(rep.lines, "undeclared difference") || !linesContain(rep.lines, "row R09") {
+			t.Fatalf("ui or tasks extension was claimed by R09: %v", rep.lines)
+		}
+	})
+
+	t.Run("near miss G02 content without taskId", func(t *testing.T) {
+		ctx := base
+		ctx.Expected = []string{"G02"}
+		ctx.Features = map[string]bool{"tasks": true}
+		direct := `{"result":{"resultType":"complete"}}`
+		gateway := `{"result":{"resultType":"complete","content":[{"type":"text","text":"x"}]}}`
+		rep := compareRaw(t, ctx, []byte(direct), []byte(gateway))
+		if !hasPrefix(rep.lines, "undeclared difference") || !linesContain(rep.lines, "row G02") {
+			t.Fatalf("content without taskId was claimed by G02: %v", rep.lines)
+		}
+	})
+
+	t.Run("row outside its pairs", func(t *testing.T) {
+		ctx := base
+		ctx.Pair = generationPair{genHandshake, genHandshake}
+		ctx.Expected = []string{"R02"}
+		direct := `{"result":{"requestState":"origin"}}`
+		gateway := `{"result":{"requestState":"gridctl-mrtr-v1:abc"}}`
+		rep := compareRaw(t, ctx, []byte(direct), []byte(gateway))
+		if !linesContain(rep.lines, "row R02 is not applicable") {
+			t.Fatalf("lines = %v", rep.lines)
+		}
+	})
+}
+
+func compareRaw(t *testing.T, ctx caseContext, direct, gateway []byte) *recordingReporter {
+	t.Helper()
+	rep := &recordingReporter{}
+	if err := compareJSON(direct, gateway, compareSpec{Context: ctx}, rep); err != nil {
+		t.Fatal(err)
+	}
+	return rep
+}
+
+func pathsContain(diffs []difference, fragment string) bool {
+	for _, d := range diffs {
+		if strings.Contains(d.Path, fragment) {
+			return true
+		}
+	}
+	return false
 }
 
 func differencesOf(t *testing.T, direct, gateway []byte, envelope bool, keys map[string]arrayKeyFunc) []difference {
@@ -702,7 +919,7 @@ func differencesOf(t *testing.T, direct, gateway []byte, envelope bool, keys map
 		dv = stripEnvelope(dv)
 		gv = stripEnvelope(gv)
 	}
-	return walkValue("", dv, gv, true, true, keys)
+	return walkValue("", nil, dv, gv, true, true, keys)
 }
 
 func diffPaths(diffs []difference) []string {

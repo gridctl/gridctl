@@ -6,6 +6,7 @@ import (
 	"fmt"
 	"log"
 	"net/http"
+	"strconv"
 	"strings"
 	"sync"
 )
@@ -27,19 +28,33 @@ const (
 	largeResultBytes         = 70000
 )
 
+type recordedParams struct {
+	seq    uint64
+	params json.RawMessage
+}
+
 var (
 	lastReqMu sync.Mutex
-	lastReq   = map[string]json.RawMessage{}
+	lastReq   = map[string]recordedParams{}
 )
 
 // noteDifferentialRequest stores the raw params of the latest request for
-// method. Params stay the decoded json.RawMessage; they are not parsed.
+// method and advances that method's sequence. Params stay the decoded
+// json.RawMessage; they are not parsed. The sequence lets a caller tell a
+// new request from a stale recording.
 func noteDifferentialRequest(method string, params json.RawMessage) {
 	if !differentialMode {
 		return
 	}
 	lastReqMu.Lock()
-	lastReq[method] = append(json.RawMessage(nil), params...)
+	rec := lastReq[method]
+	rec.seq++
+	if params == nil {
+		rec.params = nil
+	} else {
+		rec.params = append(json.RawMessage(nil), params...)
+	}
+	lastReq[method] = rec
 	lastReqMu.Unlock()
 }
 
@@ -50,12 +65,15 @@ func handleLastRequest(w http.ResponseWriter, r *http.Request) {
 	}
 	method := r.URL.Query().Get("method")
 	lastReqMu.Lock()
-	raw := append(json.RawMessage(nil), lastReq[method]...)
+	rec := lastReq[method]
+	raw := append(json.RawMessage(nil), rec.params...)
+	seq := rec.seq
 	lastReqMu.Unlock()
 	if len(raw) == 0 {
 		raw = json.RawMessage("null")
 	}
 	w.Header().Set("Content-Type", "application/json")
+	w.Header().Set("X-Differential-Request-Seq", strconv.FormatUint(seq, 10))
 	_, _ = w.Write(raw)
 }
 
@@ -165,8 +183,18 @@ func differentialDiscover() string {
 		`}`
 }
 
+// differentialCapabilities replaces the discover and initialize capability
+// object. -tasks and -list-changed still apply; the tool list itself does not.
 func differentialCapabilities() string {
-	return `{"tools":{},"prompts":{},"resources":{}}`
+	tools := `{}`
+	if listChanged {
+		tools = `{"listChanged":true}`
+	}
+	base := `{"tools":` + tools + `,"prompts":{},"resources":{}}`
+	if tasksMode && modernMode() {
+		return mergeRawKeys(base, `"extensions":{"io.modelcontextprotocol/tasks":{}}`)
+	}
+	return base
 }
 
 func differentialToolsList() string {

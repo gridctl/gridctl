@@ -394,23 +394,26 @@ func claimsR08(d difference, c caseContext) bool {
 }
 
 func claimsR09(d difference, c caseContext) bool {
-	if c.Pair.Server != genStateless || !strings.Contains(d.Path, "clientCapabilities") {
+	if c.Pair.Server != genStateless || !d.DirectPresent || d.GatewayPresent {
 		return false
 	}
-	if !d.DirectPresent || d.GatewayPresent {
+	capsIdx := segmentIndex(d.Segments, "io.modelcontextprotocol/clientCapabilities")
+	if capsIdx < 0 || len(d.Segments) == 0 {
 		return false
 	}
-	key := lastPathSegment(d.Path)
+	key := d.Segments[len(d.Segments)-1]
 	switch key {
 	case "experimental":
 		return true
-	case "elicitation", "sampling", "roots", "extensions":
+	case "elicitation", "sampling", "roots", "extensions",
+		"io.modelcontextprotocol/ui", "io.modelcontextprotocol/tasks":
 		return false
 	}
-	if strings.Contains(key, "tasks") || strings.Contains(key, "io.modelcontextprotocol/ui") {
+	if strings.Contains(key, "tasks") {
 		return false
 	}
-	return strings.HasPrefix(d.Path, "extensions/") || strings.Contains(d.Path, ".extensions.")
+	extIdx := segmentIndex(d.Segments, "extensions")
+	return extIdx > capsIdx && extIdx == len(d.Segments)-2
 }
 
 func claimsR10(d difference, _ caseContext) bool {
@@ -578,16 +581,21 @@ func claimsG02(d difference, c caseContext) bool {
 	if !c.feature("tasks") {
 		return false
 	}
-	if strings.HasSuffix(d.Path, "resultType") && d.Direct == "task" && d.Gateway == "complete" {
+	directResult, _ := objectField(c.DirectRoot, "result").(map[string]any)
+	directType, _ := directResult["resultType"].(string)
+	_, directHasTaskID := directResult["taskId"]
+	if d.Path == "result.resultType" && d.Direct == "task" && d.Gateway == "complete" {
 		return true
 	}
-	rest := strings.TrimPrefix(d.Path, "result.")
-	switch rest {
-	case "taskId", "status", "createdAt", "lastUpdatedAt", "ttlMs", "pollIntervalMs":
-		return d.DirectPresent && !d.GatewayPresent && !strings.Contains(d.Path, "[")
-	}
-	if d.Path == "result.content" && !d.DirectPresent && d.GatewayPresent {
-		return true
+	if strings.HasPrefix(d.Path, "result.") && !strings.Contains(d.Path, "[") {
+		rest := strings.TrimPrefix(d.Path, "result.")
+		switch rest {
+		case "taskId", "status", "createdAt", "lastUpdatedAt", "ttlMs", "pollIntervalMs":
+			return d.DirectPresent && !d.GatewayPresent && directType == "task"
+		}
+		if rest == "content" && !d.DirectPresent && d.GatewayPresent {
+			return directHasTaskID
+		}
 	}
 	if strings.Contains(d.Path, "io.modelcontextprotocol/tasks") && d.DirectPresent && !d.GatewayPresent {
 		return true
@@ -604,17 +612,38 @@ func claimsG02(d difference, c caseContext) bool {
 }
 
 func claimsG03(d difference, c caseContext) bool {
-	if c.Method != "tools/call" || !strings.Contains(d.Path, "_meta") || !d.DirectPresent || d.GatewayPresent {
+	if c.Method != "tools/call" || !d.DirectPresent || d.GatewayPresent {
 		return false
 	}
-	if d.Path == "_meta" || strings.HasSuffix(d.Path, "._meta") {
-		return true
+	if segmentContains(d.Segments, "io.modelcontextprotocol/clientCapabilities") {
+		return false
 	}
-	switch lastPathSegment(d.Path) {
-	case "io.modelcontextprotocol/protocolVersion", "io.modelcontextprotocol/clientInfo", "io.modelcontextprotocol/clientCapabilities", "traceparent", "tracestate", "baggage":
+	// The whole params _meta is a client-key loss only when it holds no
+	// protocol key. A dropped protocol key belongs to R14, not here.
+	if len(d.Segments) == 1 && d.Segments[0] == "_meta" {
+		return !metaHasProtocolKey(d.Direct)
+	}
+	if len(d.Segments) != 2 || d.Segments[0] != "_meta" {
+		return false
+	}
+	key := d.Segments[1]
+	if strings.HasPrefix(key, "io.modelcontextprotocol/") || key == "traceparent" || key == "tracestate" || key == "baggage" {
 		return false
 	}
 	return true
+}
+
+func metaHasProtocolKey(v any) bool {
+	obj, ok := v.(map[string]any)
+	if !ok {
+		return false
+	}
+	for key := range obj {
+		if strings.HasPrefix(key, "io.modelcontextprotocol/") {
+			return true
+		}
+	}
+	return false
 }
 
 func claimsG04(d difference, _ caseContext) bool {
