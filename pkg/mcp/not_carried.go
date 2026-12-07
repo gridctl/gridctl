@@ -46,9 +46,9 @@ type notCarriedRule struct {
 
 // notCarriedTable is maintained by hand. Every change to what the gateway
 // relays must update it. It lists known gaps and is not proven complete.
-// The differential suite (roadmap item 13, not yet written) is the planned
-// proof. Until then this comment is the only completeness warning a
-// maintainer sees.
+// tests/integration/differential_test.go checks declared rewrites and
+// recorded gaps for the cases it runs over HTTP. That suite is not a
+// completeness proof for this table.
 //
 // An empty result is not a claim that the server loses nothing. Resource
 // list-changed is not a row: the gateway advertises it on the stateless

@@ -73,6 +73,12 @@ Deferred tool discovery acceptance uses real HTTP mock subprocesses without Dock
 `docs/deferred-discovery-verification.md` records the host procedure. Real-host
 interoperability remains required before merge; the fixture suite does not close that gate.
 
+Differential relay acceptance compares one HTTP fixture's own answer with the same
+request through the gateway, with no container runtime:
+`go test -race -tags=integration -run '^TestDifferential' -count=1 -timeout 4m ./tests/integration`.
+The fixture is a stand-in. A third-party stateless server and a real host through
+the gateway remain manual acceptance.
+
 Lint:
 
 ```bash
@@ -302,6 +308,7 @@ tests/integration/  Real-runtime suites (build tag `integration`). `hooks_pack_t
                     upgrade_rollback_test.go (`integration && !windows`) upgrades and rolls back two race-built children through a local release server, with no Docker. It also checks a status version mismatch, `--rollback --restart`, and exit 2 when a project lock, tool pin file, approvals log, or proposal file version is hand-bumped, plus `--force` and a target that does not advertise `proposals`. It also builds the pre-OpenCode-target, pre-Copilot-target, and pre-Antigravity-target binaries from pinned commits (fetched when absent) to check how they read, and fail to unsync, `opencode`, `copilot`, and `antigravity` hook records. A locked-store case checks that `--restart` refuses an unlocked daemon without a terminal or against a pre-`--passphrase-stdin` target and leaves it running.
                     vault_session_test.go (`integration && !windows`) hands a store passphrase to a race-built daemon child over `--passphrase-stdin`, checks `unlock_source`, argv, and `/proc` environ, and covers the empty and held-open pipe refusals, runs `var list`, `get`, `set`, `export`, `sets list`, `run`, and `delete` through that unlocked daemon with no passphrase variable (and the locked-store message after `destroy`), and drives `var lock` and `var unlock` through the CLI against two daemons (`POST /api/var/relock`, `status` VARS, and `doctor`), with no Docker.
                     proposals_test.go (`integration && !windows`) drives `propose` and `proposals` with a race-built CLI child against a real registry, context store, and pin stores: apply and record paths, stale base, pin drift, findings, refusals, fragment render normalization, a newer proposal file, and a skill approve routed through a real foreground daemon with no Docker.
+                    differential_test.go compares one HTTP fixture's own answer with the gateway's for declared rewrites and recorded gaps. It is not a completeness proof for the not-carried table.
 examples/           Example stack YAMLs grouped by surface (getting-started, transports, openapi, mcp-apps, registry, secrets-vault,
                     code-mode, platforms, tracing, access-control, autoscale, declarative-link, gateways, portable-stack,
                     portable-pack, booster-pack, python-sources, python-runtime, execution, security-evidence, stack-configs, stack-declaration-policy, runs).

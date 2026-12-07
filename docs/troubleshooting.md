@@ -637,7 +637,7 @@ The gateway serves both generations concurrently and bridges mixed fleets; a mix
 
 ### A server behaves differently through the gateway
 
-`gridctl doctor` prints one `info` row, `mcp.not_carried`, for each running server that does not get a known protocol feature through the gateway. The row names the stack, the server, and the entries. `-q` hides the row with every other `info` row. `--json` adds `not_carried` when any server has entries, and omits it otherwise. Each element is `stack`, `server`, and `items`. An older daemon that omits the field produces no row. `gridctl status --json` includes the same items as `notCarried` on `mcp_servers` and does not print a human line. The list covers known gaps and is not exhaustive. A server with no row is not a claim that the gateway carries everything that server declared.
+`gridctl doctor` prints one `info` row, `mcp.not_carried`, for each running server that does not get a known protocol feature through the gateway. The row names the stack, the server, and the entries. `-q` hides the row with every other `info` row. `--json` adds `not_carried` when any server has entries, and omits it otherwise. Each element is `stack`, `server`, and `items`. An older daemon that omits the field produces no row. `gridctl status --json` includes the same items as `notCarried` on `mcp_servers` and does not print a human line. The list covers known gaps and is not exhaustive. A server with no row is not a claim that the gateway carries everything that server declared. The changes the gateway makes on purpose, and the known gaps in that relay, are in [What the gateway changes on purpose](#what-the-gateway-changes-on-purpose).
 
 `skills` means the server declared `io.modelcontextprotocol/skills`. The gateway serves skills from its own registry. It does not relay that server's declaration or that server's skill documents.
 
@@ -658,6 +658,44 @@ The gateway serves both generations concurrently and bridges mixed fleets; a mix
 File uploads are not implemented. A server that declares that extension shows as an `extension` entry. There is no separate file-uploads row.
 
 The cross-generation MRTR gap is described at the end of [Protocol generation mismatch](#protocol-generation-mismatch): a handshake-era client calling a stateless-era tool that needs additional input receives a clear error instead of an interim result.
+
+### What the gateway changes on purpose
+
+A call through the gateway is not a byte copy of the downstream server's answer. The comparison below is what the gateway changes on purpose, and the gaps it still has. Row IDs match the differential suite. A row fires only when its condition holds. See [POST /mcp](api-reference.md#post-mcp) for the tool-name, title, and list-cache rules.
+
+| ID | What changes | When |
+|---|---|---|
+| R01 | Tool and prompt names are prefixed `server__name`, and the name is rewritten back on the downstream request. On `tools/list`, each description is wrapped with the server name and the prefixed tool name, and `title` becomes the prefixed name when the server sent no title or a title equal to the bare tool name | `tools/list`, `tools/call`, `prompts/list`, `prompts/get`, unless a group rename replaces the name |
+| R02 | An MRTR `requestState` is wrapped in a routing envelope on the way up and unwrapped on the way down | stateless client and stateless server, interim results and retries |
+| R03 | `instructions` is the gateway's own text, not the server's | `initialize`, `server/discover` |
+| R04 | A handshake server's result gains `resultType: complete` for a stateless client. `prompts/get` and `resources/read` also gain `ttlMs: 0` and `cacheScope: private` | stateless client, handshake server |
+| R05 | List cache metadata is aggregated across the fleet rather than copied from one server. A group, deferred mode, or code mode forces `cacheScope` to `private`. The handshake edge drops `ttlMs`, `cacheScope`, and `resultType` | list results, `server/discover` |
+| R06 | A group rename replaces the exposed name, patches the quoted name in the routing wrapper, and retitles a synthesized title to the alias. A description override replaces the description | group endpoints |
+| R07 | Deferred mode replaces the tool list with `search_tools` and `call_tool`. Code mode replaces it with `search` and `execute` | that mode is on |
+| R08 | A text block whose text is JSON is converted to the configured output format | `output_format` is set, and is not `json` or `text` |
+| R09 | A client capability the gateway cannot carry, other than the Tasks strip, is removed on the downstream request | stateless downstream requests |
+| R10 | Text above the result limit (64 KB by default) is cut to a prefix plus a truncation marker. Oversized `structuredContent` is dropped and a text notice is added | every `tools/call` |
+| R11 | `serverInfo`, the capability object, `protocolVersion`, and `supportedVersions` are the gateway's. A group endpoint suffixes the name | `initialize`, `server/discover` |
+| R12 | An unknown tool is a `-32602` error on the stateless edge and an `isError` result on the handshake edge | a name that routes nowhere |
+| R13 | A handshake client receives an `isError` result instead of `input_required` | handshake client, stateless server |
+| R14 | A stateless downstream request carries the gateway's protocol version, `clientInfo` (`gridctl-gateway`), and the filtered client capabilities. Trace keys appear only when a sampled span is present | every stateless downstream request |
+| R15 | A `tools/call` with no `arguments` reaches the server as `arguments: {}` | every `tools/call` |
+
+These are known gaps, not intended rewrites. None of them is fixed yet.
+
+G01 drops top-level `tools/call` result keys that the closed result struct does not model. The task-field half of that loss is unobservable until the Tasks strip is lifted, so a later change has to add that case.
+
+G02 strips Tasks from the client capabilities sent downstream and does not declare Tasks upward. A server that would return a task result returns an ordinary result instead.
+
+G03 drops the client's request `_meta` on `tools/call` before the server sees it. `prompts/get` and `resources/read` still forward those keys.
+
+G04 rounds an integer argument above 2^53 on the way to the server.
+
+G05 turns a downstream JSON-RPC error on `tools/call` into an `isError` result whose text starts with `Error calling tool:`. `prompts/get` and `resources/read` relay the code, message, and data.
+
+G06 rounds an integer above 2^53 inside a `tools/call` result `_meta` object. A content-block `_meta` stays raw and is not this gap.
+
+The suite does not compare key order, whitespace, or the JSON-RPC `id` and `jsonrpc` members. It does not compare HTTP headers. It does not cover stdio, process, or SSE downstream transports, notifications and streams (including progress), `resources/templates/list`, `completion/complete`, `ping`, `logging/setLevel`, or REST and CLI calls. The fixture is a stand-in. A third-party server and a real host through the gateway are manual checks.
 
 ### Timeout waiting for MCP server
 
