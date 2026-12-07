@@ -80,6 +80,36 @@ func TestApplyReloadedGatewaySettings_HoldsAndLimits(t *testing.T) {
 	}
 }
 
+func TestApplyReloadedGatewaySettings_LeavingBlockPinsHeldAdditions(t *testing.T) {
+	gw := mcp.NewGateway()
+	client := &settingsClient{name: "srv", tools: []mcp.Tool{{Name: "echo", Description: "echo"}}}
+	gw.Router().AddClient(client)
+	ps := pins.NewWithPath(t.TempDir(), "demo")
+	gw.SetSchemaVerifier(pins.NewGatewayAdapter(ps), "block")
+	if err := gw.ReverifyServerPins(t.Context(), "srv"); err != nil {
+		t.Fatal(err)
+	}
+	client.tools = append(client.tools, mcp.Tool{Name: "added", Description: "added"})
+	if err := gw.ReverifyServerPins(t.Context(), "srv"); err != nil {
+		t.Fatal(err)
+	}
+	sp, ok := ps.GetServer("srv")
+	if !gw.ServerPinHeld("srv") || !ok || sp.Status != pins.StatusDrift || sp.Tools["added"] != nil {
+		t.Fatalf("block did not hold the addition: held=%v record=%+v", gw.ServerPinHeld("srv"), sp)
+	}
+
+	applyReloadedGatewaySettings(gw, ps, nil, nil, &config.Stack{Gateway: &config.GatewayConfig{
+		Security: &config.GatewaySecurityConfig{SchemaPinning: &config.SchemaPinningConfig{Action: "warn"}},
+	}}, false)
+	if gw.ServerPinHeld("srv") {
+		t.Fatal("warn did not release the hold")
+	}
+	sp, _ = ps.GetServer("srv")
+	if sp.Status != pins.StatusPinned || sp.Tools["added"] == nil || sp.ToolCount != 2 {
+		t.Fatalf("leaving block did not re-verify: %+v", sp)
+	}
+}
+
 type countingDriftVerifier struct {
 	drifts []mcp.SchemaDrift
 	calls  int

@@ -245,8 +245,9 @@ func resolveSchemaPinning(stack *config.Stack) (enabled bool, action string, sca
 // not call it. Restart-only fields are refused before this hook runs. The
 // installed schema verifier is kept; only its action changes. toBlock is a
 // transition into block: that case re-verifies each registered server so an
-// existing drift becomes a hold. A reload that leaves the action at block
-// does not re-verify.
+// existing drift becomes a hold. Leaving block also re-verifies, so warn pins
+// additions that block held and their stored status leaves drift. A reload
+// that keeps the action unchanged does not re-verify.
 func applyReloadedGatewaySettings(gw *mcp.Gateway, toolPins *pins.PinStore, skillPins *skillpins.Store, apiServer *api.Server, cfg *config.Stack, toBlock bool) {
 	if gw == nil {
 		return
@@ -289,10 +290,11 @@ func applyReloadedGatewaySettings(gw *mcp.Gateway, toolPins *pins.PinStore, skil
 	}
 	// Do not call SetSchemaVerifier here. It rewrites the verifier, which
 	// verification paths read without the gateway lock.
+	fromBlock := action != "block" && gw.PinAction() == "block"
 	if toBlock || gw.PinAction() != action {
 		gw.SetPinAction(action)
 	}
-	if !toBlock {
+	if !toBlock && !fromBlock {
 		return
 	}
 	for _, set := range gw.Router().ReplicaSets() {

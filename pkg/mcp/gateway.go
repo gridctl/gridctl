@@ -274,6 +274,9 @@ type Gateway struct {
 	pinAction      string // "warn" | "block" on drift (default "warn"); guarded by mu
 	blockedMu      sync.RWMutex
 	blockedServers map[string]bool // servers blocked due to unacknowledged schema drift
+	// pinVerifyLocks maps a server name to the *sync.Mutex that serializes its
+	// tools read, verification, hold decision, and staged cache commit.
+	pinVerifyLocks sync.Map
 
 	autoMu      sync.RWMutex
 	autoscalers map[string]*Autoscaler // name -> scaler for autoscaled replica sets
@@ -888,14 +891,14 @@ func (g *Gateway) handlePinDrift(serverName string, drifts []SchemaDrift, added 
 				"change_kinds", strings.Join(d.ChangeKinds, ","),
 				"old_description", d.OldDescription,
 				"new_description", d.NewDescription)
-			logPinFindings(g, serverName, d.Name, d.Findings)
+			logPinFindings(g, serverName, "drifted", d.Name, d.Findings)
 		}
 	}
 	for _, a := range added {
 		g.logger.Warn("added tool held pending schema approval",
 			"server", serverName,
 			"tool", a.Name)
-		logPinFindings(g, serverName, a.Name, a.Findings)
+		logPinFindings(g, serverName, "added", a.Name, a.Findings)
 	}
 	if block {
 		g.setServerPinHeld(serverName, true)
@@ -909,12 +912,14 @@ func (g *Gateway) handlePinDrift(serverName string, drifts []SchemaDrift, added 
 	return false
 }
 
-func logPinFindings(g *Gateway, serverName, tool string, findings []ToolFinding) {
+// logPinFindings logs warn and critical findings. kind is "drifted" or
+// "added" and names the tool in the message.
+func logPinFindings(g *Gateway, serverName, kind, tool string, findings []ToolFinding) {
 	for _, f := range findings {
 		if f.Severity != "warn" && f.Severity != "critical" {
 			continue
 		}
-		g.logger.Warn("poisoning heuristic flagged drifted tool",
+		g.logger.Warn("poisoning heuristic flagged "+kind+" tool",
 			"server", serverName,
 			"tool", tool,
 			"code", f.Code,

@@ -749,7 +749,7 @@ function NewToolCard({
         </>
       ) : (
         <p className="text-2xs text-text-muted">
-          Definition not available from the tool catalog. Re-verify to refresh, or run{' '}
+          Definition not included in this diff. Re-verify to refresh, or run{' '}
           <code className="font-mono">gridctl pins diff {serverName}</code>.
         </p>
       )}

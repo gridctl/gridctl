@@ -945,21 +945,22 @@ describe('new tools in server drift', () => {
     expect(screen.getByRole('button', { name: 'New output schema' })).toBeInTheDocument();
     expect(screen.getByText('"id": {')).toBeInTheDocument();
     expect(screen.getByText('hidden instruction')).toBeInTheDocument();
-    expect(screen.queryByText(/Definition not available/)).not.toBeInTheDocument();
+    expect(screen.queryByText(/Definition not included/)).not.toBeInTheDocument();
   });
 
-  it('says the definition is not available when the catalog lacks the tool', async () => {
+  it('says the definition is not included when the diff lacks an added_tools entry', async () => {
     renderWorkspace();
 
     expect(await screen.findByText('brand_new_tool')).toBeInTheDocument();
-    expect(screen.getByText(/Definition not available from the tool catalog/)).toBeInTheDocument();
+    expect(screen.getByText(/Definition not included in this diff/)).toBeInTheDocument();
+    expect(screen.queryByText(/tool catalog/i)).not.toBeInTheDocument();
     expect(screen.getByText('gridctl pins diff zapier')).toBeInTheDocument();
     expect(screen.getByRole('button', { name: /approve 3 changes/i })).toBeEnabled();
   });
 
   it('does not fill a missing added_tools entry from a later catalog update', async () => {
     renderWorkspace();
-    expect(await screen.findByText(/Definition not available/)).toBeInTheDocument();
+    expect(await screen.findByText(/Definition not included/)).toBeInTheDocument();
 
     act(() => {
       useStackStore.setState({
@@ -967,7 +968,7 @@ describe('new tools in server drift', () => {
       });
     });
     expect(screen.queryByText('late arrival')).not.toBeInTheDocument();
-    expect(screen.getByText(/Definition not available/)).toBeInTheDocument();
+    expect(screen.getByText(/Definition not included/)).toBeInTheDocument();
     expect(screen.queryByText('Live definition from the tool catalog')).not.toBeInTheDocument();
   });
 

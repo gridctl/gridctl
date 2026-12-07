@@ -3,6 +3,7 @@ package mcp
 import (
 	"context"
 	"encoding/json"
+	"errors"
 	"io"
 	"net/http"
 	"net/http/httptest"
@@ -11,6 +12,8 @@ import (
 	"sync/atomic"
 	"testing"
 	"time"
+
+	"github.com/gridctl/gridctl/pkg/execution"
 )
 
 func TestPinHold_AddedToolBlocksLists(t *testing.T) {
@@ -352,6 +355,234 @@ func TestPinHold_StagedRefreshReleaseAfterCommit(t *testing.T) {
 	client.mu.Unlock()
 	if stages == 0 || !committed {
 		t.Fatal("surface client did not commit the staged refresh")
+	}
+}
+
+// listGatingVerifier blocks every call until release is closed and reports
+// "extra" as a held addition whenever the verified list contains it.
+type listGatingVerifier struct {
+	mu      sync.Mutex
+	once    sync.Once
+	entered chan struct{}
+	release chan struct{}
+	seen    [][]string
+}
+
+func (v *listGatingVerifier) VerifyOrPin(_ string, tools []Tool, _ bool) (SchemaVerification, error) {
+	names := make([]string, 0, len(tools))
+	for _, tool := range tools {
+		names = append(names, tool.Name)
+	}
+	v.mu.Lock()
+	v.seen = append(v.seen, names)
+	v.mu.Unlock()
+	v.once.Do(func() { close(v.entered) })
+	<-v.release
+	for _, name := range names {
+		if name == "extra" {
+			return SchemaVerification{Added: []SchemaAddition{{Name: "extra"}}}, nil
+		}
+	}
+	return SchemaVerification{}, nil
+}
+
+func (v *listGatingVerifier) calls() [][]string {
+	v.mu.Lock()
+	defer v.mu.Unlock()
+	return append([][]string(nil), v.seen...)
+}
+
+func TestPinHold_StagedRefreshSerializesVerification(t *testing.T) {
+	g := NewGateway()
+	t.Cleanup(g.Close)
+	verifier := &listGatingVerifier{entered: make(chan struct{}), release: make(chan struct{})}
+	g.SetSchemaVerifier(verifier, "block")
+	client := &stagingHoldClient{
+		pinHoldClient: pinHoldClient{name: "srv", tools: []Tool{testTool("echo", "old-def")}},
+		staged:        []Tool{testTool("echo", "old-def"), testTool("extra", "new-def")},
+	}
+	g.Router().AddClient(client)
+	g.Router().RefreshTools()
+
+	staged := make(chan struct{})
+	go func() {
+		g.refreshServerToolsFromNotification(context.Background(), "srv")
+		close(staged)
+	}()
+	select {
+	case <-verifier.entered:
+	case <-time.After(2 * time.Second):
+		t.Fatal("verifier was not called")
+	}
+	reverified := make(chan error, 1)
+	go func() {
+		reverified <- g.ReverifyServerPins(context.Background(), "srv")
+	}()
+	select {
+	case err := <-reverified:
+		t.Fatalf("re-verify ran during the staged verification: %v", err)
+	case <-time.After(40 * time.Millisecond):
+	}
+	if n := len(verifier.calls()); n != 1 {
+		t.Fatalf("verifier calls during staged verification = %d, want 1", n)
+	}
+	close(verifier.release)
+	select {
+	case <-staged:
+	case <-time.After(2 * time.Second):
+		t.Fatal("staged refresh did not return")
+	}
+	select {
+	case err := <-reverified:
+		if err != nil {
+			t.Fatal(err)
+		}
+	case <-time.After(2 * time.Second):
+		t.Fatal("re-verify did not return")
+	}
+	calls := verifier.calls()
+	if len(calls) != 2 || strings.Join(calls[1], ",") != "echo,extra" {
+		t.Fatalf("re-verify did not read the committed list: %v", calls)
+	}
+	if !g.ServerPinHeld("srv") {
+		t.Fatal("a verification of the old cache released the staged hold")
+	}
+}
+
+// refreshingHoldClient cannot stage. RefreshTools publishes next.
+type refreshingHoldClient struct {
+	pinHoldClient
+	mu        sync.Mutex
+	next      []Tool
+	refreshed int
+}
+
+func (c *refreshingHoldClient) RefreshTools(context.Context) error {
+	c.mu.Lock()
+	defer c.mu.Unlock()
+	c.refreshed++
+	c.tools = append([]Tool(nil), c.next...)
+	return nil
+}
+
+func (c *refreshingHoldClient) Tools() []Tool {
+	c.mu.Lock()
+	defer c.mu.Unlock()
+	return append([]Tool(nil), c.tools...)
+}
+
+func TestPinHold_NotificationVerifiesHealthyReplicaWhenFirstIsDown(t *testing.T) {
+	g := NewGateway()
+	t.Cleanup(g.Close)
+	v := &pinHoldVerifier{added: []SchemaAddition{{Name: "extra"}}}
+	g.SetSchemaVerifier(v, "block")
+	first := &refreshingHoldClient{pinHoldClient: pinHoldClient{name: "srv", tools: []Tool{testTool("echo", "old")}}}
+	second := &refreshingHoldClient{
+		pinHoldClient: pinHoldClient{name: "srv", tools: []Tool{testTool("echo", "old")}},
+		next:          []Tool{testTool("echo", "old"), testTool("extra", "new")},
+	}
+	set := NewReplicaSet("srv", "", []AgentClient{first, second})
+	set.Replicas()[0].SetHealthy(false)
+	g.SetServerMeta(MCPServerConfig{Name: "srv"})
+	g.Router().AddReplicaSet(set)
+
+	g.refreshServerToolsFromNotification(context.Background(), "srv")
+
+	if v.calls != 1 {
+		t.Fatalf("verifier calls = %d, want 1", v.calls)
+	}
+	if !g.ServerPinHeld("srv") {
+		t.Fatal("drift on a healthy replica did not hold the server")
+	}
+	first.mu.Lock()
+	firstRefreshed := first.refreshed
+	first.mu.Unlock()
+	second.mu.Lock()
+	secondRefreshed := second.refreshed
+	second.mu.Unlock()
+	if firstRefreshed != 0 || secondRefreshed != 1 {
+		t.Fatalf("refreshes first=%d second=%d", firstRefreshed, secondRefreshed)
+	}
+}
+
+func TestRPCClient_StageToolsAppliesWhitelistAndDefersCommit(t *testing.T) {
+	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		body, _ := io.ReadAll(r.Body)
+		var req struct {
+			ID json.RawMessage `json:"id"`
+		}
+		_ = json.Unmarshal(body, &req)
+		writeJSONResult(w, req.ID, map[string]any{
+			"tools": []map[string]any{
+				{"name": "allowed", "description": "kept"},
+				{"name": "excluded", "description": "filtered"},
+			},
+			"ttlMs":      5000,
+			"cacheScope": "public",
+		})
+	}))
+	t.Cleanup(srv.Close)
+	client := NewClient("srv", srv.URL)
+	client.SetEra(EraStateless)
+	client.setProtocolVersion(StatelessProtocolVersion)
+	client.SetTools([]Tool{testTool("allowed", "cached")})
+	client.SetToolWhitelist([]string{"allowed"})
+
+	staged, commit, err := client.stageTools(context.Background())
+	if err != nil {
+		t.Fatal(err)
+	}
+	if len(staged) != 1 || staged[0].Name != "allowed" || staged[0].Description != "kept" {
+		t.Fatalf("staged = %+v, want only the whitelisted tool", staged)
+	}
+	if got := client.Tools(); len(got) != 1 || got[0].Description != "cached" {
+		t.Fatalf("cache changed before commit: %+v", got)
+	}
+	if ttl, _ := client.ListCacheMeta(); ttl != nil {
+		t.Fatalf("cache metadata set before commit: %d", *ttl)
+	}
+
+	commit()
+	got := client.Tools()
+	if len(got) != 1 || got[0].Name != "allowed" || got[0].Description != "kept" {
+		t.Fatalf("committed Tools() = %+v", got)
+	}
+	ttl, scope := client.ListCacheMeta()
+	if ttl == nil || *ttl != 5000 || scope != "public" {
+		t.Fatalf("cache metadata = %v %q", ttl, scope)
+	}
+}
+
+func TestExecutionClient_StageFallsBackToRefresh(t *testing.T) {
+	eligible := func(context.Context) (*execution.Report, error) {
+		return &execution.Report{Eligible: true, Outcome: "observed"}, nil
+	}
+	inner := &refreshingHoldClient{
+		pinHoldClient: pinHoldClient{name: "srv", tools: []Tool{testTool("echo", "old")}},
+		next:          []Tool{testTool("echo", "old"), testTool("extra", "new")},
+	}
+	wrapped := &executionClient{AgentClient: inner, check: eligible}
+	if _, _, err := wrapped.stageTools(context.Background()); !errors.Is(err, errStageUnavailable) {
+		t.Fatalf("stageTools error = %v, want errStageUnavailable", err)
+	}
+
+	g := NewGateway()
+	t.Cleanup(g.Close)
+	v := &pinHoldVerifier{added: []SchemaAddition{{Name: "extra"}}}
+	g.SetSchemaVerifier(v, "block")
+	g.SetServerMeta(MCPServerConfig{Name: "srv"})
+	g.Router().AddReplicaSet(NewReplicaSet("srv", "", []AgentClient{wrapped}))
+
+	g.refreshServerToolsFromNotification(context.Background(), "srv")
+
+	inner.mu.Lock()
+	refreshed := inner.refreshed
+	inner.mu.Unlock()
+	if refreshed != 1 {
+		t.Fatalf("fallback refreshes = %d, want 1", refreshed)
+	}
+	if v.calls != 1 || !g.ServerPinHeld("srv") {
+		t.Fatalf("fallback did not verify and hold: calls=%d held=%v", v.calls, g.ServerPinHeld("srv"))
 	}
 }
 

@@ -131,14 +131,17 @@ func (g *Gateway) finishReplicaRecovery(ctx context.Context, name string, set *R
 	}
 	var released bool
 	if g.pinningEnabledForServer(name) {
+		unlockPins := g.lockPinVerification(name)
 		block := g.pinActionBlock()
 		result, err := g.schemaVerifier.VerifyOrPin(name, replica.Client().Tools(), block)
 		if err != nil {
+			unlockPins()
 			g.pendingMu.Unlock()
 			return fmt.Errorf("execution: schema verification after recovery failed")
 		}
 		clean := pinResultClean(result)
 		released = g.handlePinDrift(name, result.Drifts, result.Added, block, clean)
+		unlockPins()
 	}
 	replica.MarkStarted(time.Now())
 	replica.SetHealthy(true)

@@ -135,7 +135,7 @@ affect the exit code unless --fail-on-findings is passed.
 Exit codes:
   0  no drift
   1  drift detected, or scan findings at or above the --fail-on-findings
-     severity ('warn' or 'critical') present on pinned tools
+     severity ('warn' or 'critical') present on pinned or added tools
   2  infrastructure error (no running stack, unknown server, API failure,
      or servers skipped with warnings)`,
 	Args: cobra.MaximumNArgs(1),
@@ -174,7 +174,7 @@ Exit codes:
 				hit = true
 			}
 			if hit {
-				fmt.Fprintf(os.Stderr, "scan findings at or above %q present on pinned tools (see 'gridctl pins list' or the Pins workspace)\n", pinsDiffFailOn)
+				fmt.Fprintf(os.Stderr, "scan findings at or above %q present on pinned or added tools (see 'gridctl pins list', 'gridctl pins diff', or the Pins workspace)\n", pinsDiffFailOn)
 				exit = pinsExitDrift
 			}
 		}

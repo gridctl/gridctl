@@ -522,8 +522,10 @@ func (g *Gateway) stopDownstreamRefreshTimers() {
 // refreshServerToolsFromNotification reloads one server off the reader
 // goroutine. Replica 0, the client lists read, is verified before its new
 // list is published when the client can stage the fetch. Other replicas are
-// refreshed after that. The router index updates only after that verification
-// so a block is in place before the upstream notification.
+// refreshed after that. When replica 0 is not usable, the first healthy
+// replica is refreshed and then verified, so a drift there still holds the
+// server. The router index updates only after that verification so a block
+// is in place before the upstream notification.
 func (g *Gateway) refreshServerToolsFromNotification(ctx context.Context, name string) {
 	if ctx == nil || ctx.Err() != nil {
 		return
@@ -533,17 +535,30 @@ func (g *Gateway) refreshServerToolsFromNotification(ctx context.Context, name s
 		return
 	}
 	reps := set.Replicas()
-	if len(reps) > 0 && reps[0] != nil && reps[0].Healthy() && reps[0].Client() != nil {
+	usable := func(rep *Replica) bool {
+		return rep != nil && rep.Healthy() && rep.Client() != nil
+	}
+	verified := -1
+	if len(reps) > 0 && usable(reps[0]) {
 		g.refreshSurfaceFromNotification(ctx, name, reps[0])
+		verified = 0
+	} else {
+		for i, rep := range reps {
+			if usable(rep) {
+				g.refreshThenVerify(ctx, name, rep)
+				verified = i
+				break
+			}
+		}
 	}
 	if ctx.Err() != nil {
 		return
 	}
 	for i, rep := range reps {
-		if i == 0 || ctx.Err() != nil {
+		if i == verified || ctx.Err() != nil {
 			continue
 		}
-		if rep == nil || !rep.Healthy() || rep.Client() == nil {
+		if !usable(rep) {
 			continue
 		}
 		g.refreshReplicaTools(ctx, name, rep)
@@ -590,7 +605,9 @@ func (g *Gateway) refreshSurfaceFromNotification(ctx context.Context, name strin
 
 // publishStagedTools runs the verifier on a staged list, then commits and
 // applies the hold in the order the result requires. A verifier error or
-// disabled pinning commits and leaves the hold unchanged.
+// disabled pinning commits and leaves the hold unchanged. The server's
+// verification lock covers verify, hold, and commit, so another verification
+// cannot read the old cache and release a hold this list just set.
 func (g *Gateway) publishStagedTools(ctx context.Context, name string, staged []Tool, commit func()) {
 	if commit == nil {
 		return
@@ -599,6 +616,8 @@ func (g *Gateway) publishStagedTools(ctx context.Context, name string, staged []
 		commit()
 		return
 	}
+	unlock := g.lockPinVerification(name)
+	defer unlock()
 	result, block, err := g.verifyToolPins(name, staged)
 	if err != nil {
 		commit()
@@ -617,8 +636,9 @@ func (g *Gateway) publishStagedTools(ctx context.Context, name string, staged []
 }
 
 // refreshThenVerify is the non-staged order: write the cache, then verify
-// replica 0's list. gomock clients that do not implement stagedToolRefresher
-// keep this path.
+// that replica's list. gomock clients that do not implement
+// stagedToolRefresher keep this path, as does a healthy replica verified
+// because replica 0 is not usable.
 func (g *Gateway) refreshThenVerify(ctx context.Context, name string, rep *Replica) {
 	g.refreshReplicaTools(ctx, name, rep)
 	if ctx.Err() != nil {
