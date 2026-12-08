@@ -329,6 +329,48 @@ type GroupToolStatus struct {
 	// Renamed and Rewritten report which override kinds applied.
 	Renamed   bool `json:"renamed,omitempty"`
 	Rewritten bool `json:"rewritten,omitempty"`
+	// HintsOverridden lists the hints the downstream server declared that
+	// the group override replaces with a different value, in the order
+	// readOnlyHint, destructiveHint, idempotentHint, openWorldHint. An
+	// injected hint (not declared downstream) and an override equal to the
+	// downstream value are not listed.
+	HintsOverridden []HintOverride `json:"hints_overridden,omitempty"`
+}
+
+// HintOverride is one downstream annotation hint a group override replaces.
+type HintOverride struct {
+	// Hint is the wire name, for example destructiveHint.
+	Hint       string `json:"hint"`
+	Downstream bool   `json:"downstream"`
+	Exposed    bool   `json:"exposed"`
+}
+
+// hintsOverridden compares the override's hints with the downstream
+// annotations. Nil when nothing is replaced.
+func hintsOverridden(downstream *ToolAnnotations, ov GroupOverrideSpec) []HintOverride {
+	if downstream == nil {
+		return nil
+	}
+	var out []HintOverride
+	for _, h := range []struct {
+		name     string
+		down, ov *bool
+	}{
+		{"readOnlyHint", downstream.ReadOnlyHint, ov.ReadOnlyHint},
+		{"destructiveHint", downstream.DestructiveHint, ov.DestructiveHint},
+		{"idempotentHint", downstream.IdempotentHint, ov.IdempotentHint},
+		{"openWorldHint", downstream.OpenWorldHint, ov.OpenWorldHint},
+	} {
+		if h.down != nil && h.ov != nil && *h.down != *h.ov {
+			out = append(out, HintOverride{Hint: h.name, Downstream: *h.down, Exposed: *h.ov})
+		}
+	}
+	return out
+}
+
+// setsHint reports whether the override sets at least one annotation hint.
+func (ov GroupOverrideSpec) setsHint() bool {
+	return ov.ReadOnlyHint != nil || ov.DestructiveHint != nil || ov.IdempotentHint != nil || ov.OpenWorldHint != nil
 }
 
 // Status resolves every group against the given live tool surface.
@@ -351,13 +393,18 @@ func (p *GroupPolicy) Status(liveTools []Tool) []GroupStatus {
 				continue
 			}
 			ov, hasOverride := def.overrides[tool.Name]
+			var replaced []HintOverride
+			if hasOverride {
+				replaced = hintsOverridden(tool.Annotations, ov)
+			}
 			members = append(members, GroupToolStatus{
-				Name:        exposed[0].Name,
-				Canonical:   tool.Name,
-				Description: exposed[0].Description,
-				Annotations: exposed[0].Annotations,
-				Renamed:     hasOverride && ov.Name != "",
-				Rewritten:   hasOverride && ov.Description != "",
+				Name:            exposed[0].Name,
+				Canonical:       tool.Name,
+				Description:     exposed[0].Description,
+				Annotations:     exposed[0].Annotations,
+				Renamed:         hasOverride && ov.Name != "",
+				Rewritten:       hasOverride && ov.Description != "",
+				HintsOverridden: replaced,
 			})
 		}
 		sort.Slice(members, func(i, j int) bool { return members[i].Name < members[j].Name })
@@ -394,6 +441,24 @@ func (p *GroupPolicy) GroupsRewritingTool(canonical string) []string {
 	for _, name := range p.Names() {
 		def := p.groups[name]
 		if ov, ok := def.overrides[canonical]; ok && ov.Description != "" && def.isMember(canonical) {
+			names = append(names, name)
+		}
+	}
+	return names
+}
+
+// GroupsOverridingHints returns the names of groups where the given
+// canonical tool is a member and its override sets at least one annotation
+// hint. The pins drift surfaces use this to note that clients of those
+// groups see the override, not the downstream value.
+func (p *GroupPolicy) GroupsOverridingHints(canonical string) []string {
+	if p == nil {
+		return nil
+	}
+	var names []string
+	for _, name := range p.Names() {
+		def := p.groups[name]
+		if ov, ok := def.overrides[canonical]; ok && ov.setsHint() && def.isMember(canonical) {
 			names = append(names, name)
 		}
 	}
