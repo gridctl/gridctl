@@ -545,7 +545,7 @@ func TestHandleVault_StatusShowsEncrypted(t *testing.T) {
 
 // TestHandleVault_List_ReflectsExternalWrites asserts that secrets written by
 // a separate Store instance against the same baseDir (i.e., a CLI
-// `gridctl vault import` run while the daemon is up) are visible to the
+// `gridctl var import` run while the daemon is up) are visible to the
 // server's HTTP handler on the next request, without restarting the server.
 func TestHandleVault_List_ReflectsExternalWrites(t *testing.T) {
 	dir := t.TempDir()
