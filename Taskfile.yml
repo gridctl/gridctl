@@ -1,8 +1,7 @@
 version: '3'
 
 # gridctl task runner. Run `task --list` for the catalog, `task --summary <name>`
-# for the long-form notes on a task. Old `make <target>` names forward here via
-# the transitional Makefile shim.
+# for the long-form notes on a task.
 
 set: [errexit, pipefail]
 

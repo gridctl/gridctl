@@ -199,7 +199,7 @@ func init() {
 		proposeCmd:   groupSkills,
 		proposalsCmd: groupSkills,
 		varCmd:       groupConfig,
-		vaultCmd:     groupConfig, // hidden; grouped for completeness
+		vaultCmd:     groupConfig, // hidden removal notice for the old var alias
 		pinsCmd:      groupConfig,
 		authCmd:      groupConfig,
 		tracesCmd:    groupObserve,

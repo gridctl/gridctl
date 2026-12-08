@@ -365,7 +365,7 @@ An encrypted store loads locked in every process. `gridctl apply` and `gridctl s
 
 The `var` subcommands read `GRIDCTL_VAULT_PASSPHRASE`, then the file named by `GRIDCTL_VAULT_PASSPHRASE_FILE`, then (for the commands listed under [Variables](#variables)) a running unlocked gateway, then prompt in a terminal. A rejected file or a wrong `GRIDCTL_VAULT_PASSPHRASE` is an error, never a fallback to a gateway or a prompt, and a rejected file names the variable and never the contents.
 
-> `gridctl vault …` is a deprecated alias for `gridctl var …`, removed at v1.0. The `${vault:KEY}` reference syntax is likewise deprecated in favor of `${var:KEY}`.
+> `gridctl vault` was removed in v1.0.0-rc.11. Any invocation now exits 1 with `gridctl vault was removed in v1.0.0-rc.11; use 'gridctl var' with the same arguments` (`gridctl help vault` still prints a short page naming `gridctl var`); the subcommands and flags are the same under `gridctl var`. The `${vault:KEY}` reference syntax is deprecated in favor of `${var:KEY}`.
 
 `GRIDCTL_*`, `OP_CONNECT_TOKEN`, and `OP_SERVICE_ACCOUNT_TOKEN` are reserved for
 gridctl bootstrap and control-plane credentials. They cannot be created or

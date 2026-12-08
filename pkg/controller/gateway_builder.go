@@ -2246,8 +2246,7 @@ func (b *GatewayBuilder) printEndpoints(inst *GatewayInstance) {
 
 	fmt.Printf("\nMCP Gateway running:\n")
 	fmt.Printf("  POST /mcp         - JSON-RPC endpoint\n")
-	fmt.Printf("  GET  /sse         - SSE endpoint (for Claude Desktop)\n")
-	fmt.Printf("  POST /message     - SSE message endpoint\n")
+	fmt.Printf("  GET  /sse         - Legacy negotiation hint (points clients at POST /mcp)\n")
 	fmt.Printf("\nWeb UI available at http://localhost%s/\n", addr)
 	fmt.Printf("API endpoints:\n")
 	fmt.Printf("  GET  /api/status      - Gateway status (includes unified agents)\n")

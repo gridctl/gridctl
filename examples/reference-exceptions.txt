@@ -20,6 +20,5 @@
 examples/security-evidence/stack.yaml
 examples/portable-stack/stack.yaml
 examples/secrets-vault/var-sets.yaml
-examples/secrets-vault/vault-sets.yaml
 examples/secrets-vault/var-basic.yaml mcp-servers[1].image
 examples/secrets-vault/vault-basic.yaml mcp-servers[1].image
