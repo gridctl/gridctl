@@ -70,6 +70,14 @@ leaves `tool_pins` empty, and the pin file exists, rollback prints
 `warning: <tag> does not advertise a tool pin version; pin compatibility for <stack> is unknown`
 and continues.
 
+This release writes tool pin files as version 3, which rc.3 through rc.10
+read as newer. The check finds pin files through daemon state files, so a
+version 3 pin file for a stack with no state file is not checked. After such a
+rollback, the older daemon refuses to start that stack with
+`pin file written by a newer gridctl`. Upgrade again, or move the pin file
+aside and accept a fresh first pin for that stack. An older `gridctl` on
+`PATH` also refuses the file for `gridctl pins` commands.
+
 Skill pins. `~/.gridctl/pins/skills/<stack>.json` is the same check against
 `skill_pins`, including the unknown-advertisement warning.
 

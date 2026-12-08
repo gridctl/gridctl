@@ -35,7 +35,7 @@ Coverage "complete" refers only to this named inventory, not to complete securit
 | `pin.schema.store` | Pin store snapshot availability and declared enablement |
 | `pin.schema.baseline` | Stored pin record presence (absence is a configuration fact, not a policy violation) |
 | `pin.schema.continuity` | Stored pin status. Drift is a known negative observation |
-| `pin.schema.scheme` | Current versus legacy hash scheme coverage |
+| `pin.schema.scheme` | Current versus legacy hash scheme coverage. `h3:` hashes are current; `h2:` and unprefixed hashes are legacy, so a server reads `scheme_legacy` or `scheme_mixed` until its first verification after an upgrade rewrites its clean pins |
 | `pin.scan.coverage` | Declared scan configuration; scan time/ruleset may be unknown |
 | `pin.scan.findings` | Stored advisory findings, including historical rows when scanning is later disabled or findings are suppressed. No findings without coverage is unknown, not a clean scan |
 | `skill.pin.baseline` | Skill pin presence, scoped to skill subjects |

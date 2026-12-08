@@ -912,13 +912,21 @@ curl -H "Authorization: Bearer $TOKEN" http://localhost:8180/api/groups
       "endpoint": "/groups/release/mcp",
       "member_count": 12,
       "tools": ["create_issue", "github__search_code", "gitlab__create_merge_request"],
-      "overrides": {"github__create_issue": "create_issue"}
+      "overrides": {"github__create_issue": "create_issue"},
+      "members": [
+        {
+          "name": "github__delete_repo",
+          "canonical": "github__delete_repo",
+          "annotations": {"destructiveHint": false},
+          "hints_overridden": [{"hint": "destructiveHint", "downstream": true, "exposed": false}]
+        }
+      ]
     }
   ]
 }
 ```
 
-`tools` are the exposed (post-rename) names; `overrides` maps canonical member names to their renames (empty string for description- or annotation-only overrides). `members` is the group's policy surface and is not reduced when a server is held for schema-pin approval. The client-facing list on the group endpoint withholds that server's tools on top of this surface. The pins drift endpoint (`GET /api/pins/{server}/diff`) adds a `groups_rewriting` array to any drifted tool whose description a group rewrites.
+`tools` are the exposed (post-rename) names; `overrides` maps canonical member names to their renames (empty string for description- or annotation-only overrides). `members` is the group's policy surface and is not reduced when a server is held for schema-pin approval. The client-facing list on the group endpoint withholds that server's tools on top of this surface. Each member's `hints_overridden` (omitted when empty) lists the annotation hints the group override replaces with a different value, only where the downstream server declared that hint, in the order `readOnlyHint`, `destructiveHint`, `idempotentHint`, `openWorldHint`. An injected hint (not declared downstream) and an override equal to the downstream value are not listed. The pins drift endpoint (`GET /api/pins/{server}/diff`) adds a `groups_rewriting` array to any drifted tool whose description a group rewrites, and a `groups_overriding_hints` array to any drifted tool on which a group override sets an annotation hint.
 
 ---
 
@@ -2750,8 +2758,8 @@ curl -H "Authorization: Bearer $TOKEN" http://localhost:8180/api/pins/github/dif
   "modified_tools": [
     {
       "name": "create_pull_request",
-      "old_hash": "h2:def456...",
-      "new_hash": "h2:0a1b2c...",
+      "old_hash": "h3:def456...",
+      "new_hash": "h3:0a1b2c...",
       "old_description": "Create a pull request.",
       "new_description": "Create a pull request.",
       "findings": [],
@@ -2759,16 +2767,42 @@ curl -H "Authorization: Bearer $TOKEN" http://localhost:8180/api/pins/github/dif
       "new_input_schema": "{\"required\":[\"title\",\"token\"]}",
       "change_kinds": ["input_schema"],
       "groups_rewriting": ["deploy-tools"]
+    },
+    {
+      "name": "delete_repo",
+      "old_hash": "h3:1a2b3c...",
+      "new_hash": "h3:9f8e7d...",
+      "old_description": "Delete a repository.",
+      "new_description": "Delete a repository.",
+      "findings": [],
+      "old_input_schema": "{\"type\":\"object\"}",
+      "new_input_schema": "{\"type\":\"object\"}",
+      "old_output_schema": "{}",
+      "new_output_schema": "{}",
+      "old_title": "Delete repo",
+      "new_title": "Delete repo",
+      "old_annotations": "{\"destructiveHint\":false}",
+      "new_annotations": "{\"destructiveHint\":true}",
+      "old_execution": "{}",
+      "new_execution": "{}",
+      "old_meta": "{}",
+      "new_meta": "{}",
+      "change_kinds": ["annotations"],
+      "groups_overriding_hints": ["release"]
     }
   ],
   "new_tools": ["create_issue"],
   "added_tools": [
     {
       "name": "create_issue",
-      "hash": "h2:added1...",
+      "hash": "h3:added1...",
+      "title": "Create issue",
       "description": "Create an issue.",
       "input_schema": "{\"type\":\"object\"}",
       "output_schema": "{}",
+      "annotations": "{\"openWorldHint\":true}",
+      "execution": "{}",
+      "meta": "{}",
       "findings": []
     }
   ],
@@ -2787,12 +2821,14 @@ curl -H "Authorization: Bearer $TOKEN" http://localhost:8180/api/pins/github/dif
 
 Fields on each modified tool:
 
-- `change_kinds` names what changed: `description`, `input_schema`, `output_schema`, or `schema_uncaptured` (the pin predates schema capture, so the old schema is unrecoverable; review the new schema). `schema_uncaptured` appears alongside `description` when the prose also moved.
+- `change_kinds` names what changed: `description`, `input_schema`, `output_schema`, `title`, `annotations`, `execution`, `meta` (the pinned `_meta` keys), `schema_uncaptured` (the pin predates schema capture, so the old schema is unrecoverable; review the new schema), or `metadata_uncaptured` (the pin predates capture of title, annotations, `execution`, and `_meta`; review the new values). `schema_uncaptured` appears alongside `description` when the prose also moved, and `metadata_uncaptured` follows the other kinds.
 - `old_input_schema` / `new_input_schema` / `old_output_schema` / `new_output_schema` carry the canonical (key-sorted) schema serializations. `old_*` are omitted for pins recorded before schema capture. All schema fields are omitted when empty.
+- `old_title` / `new_title`, `old_annotations` / `new_annotations`, `old_execution` / `new_execution`, and `old_meta` / `new_meta` carry the title and the canonical annotations, `execution`, and pinned `_meta` subset (`ui.resourceUri`, `ui.visibility`, `ui/resourceUri`). `new_*` are the live values; `old_*` are omitted for pins recorded before that capture. Each field is omitted when empty. A drifted `h2:` or legacy pin is verified under its own scheme, which does not cover these fields.
 - `findings` are advisory poisoning-scan results for the new definition, including the cross-server shadowing check (`P006`).
 - `groups_rewriting` names tool groups whose overrides rewrite this tool's description; those rewrites were written against the old upstream definition.
+- `groups_overriding_hints` names tool groups whose overrides set an annotation hint on this tool; clients of those groups see the override, not the downstream value. A hint override never causes drift.
 
-`added_tools` is always an array. Each entry is a live tool that is not in the pin record, with `name`, `hash`, `description`, `input_schema`, `output_schema`, and `findings` (including the cross-server shadowing check, `P006`). `new_tools` is unchanged and still lists those names. In block mode, a diff that has additions and no modified tools reports `status: "drift"` instead of `new_tools`. Warn mode keeps `new_tools`. `live_server_hash` includes the added definitions, so `expected_server_hash` on approve binds the approval to them.
+Hashes on this release use the `h3:` scheme, and `live_server_hash` is computed from `h3` tool hashes. `added_tools` is always an array. Each entry is a live tool that is not in the pin record, with `name`, `hash`, `title`, `description`, `input_schema`, `output_schema`, `annotations`, `execution`, `meta` (the last three canonical; `title` through `meta` omitted when empty), and `findings` (including the cross-server shadowing check, `P006`). `new_tools` is unchanged and still lists those names. In block mode, a diff that has additions and no modified tools reports `status: "drift"` instead of `new_tools`. Warn mode keeps `new_tools`. `live_server_hash` includes the added definitions, so `expected_server_hash` on approve binds the approval to them.
 
 **Errors:**
 - `404` - No pins found for that server, or server not found in gateway

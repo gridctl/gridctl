@@ -264,7 +264,7 @@ gateway:
 
 **Schema Pinning:**
 
-Protects against rug pull attacks (CVE-2025-54136 class) by hashing tool definitions (name, description, input schema, and output schema) on first connect and verifying them on every subsequent reconnect or reload. Title, annotations, `_meta`, `icons`, and `execution` are forwarded to clients and are not part of the fingerprint, so changes to those fields do not surface as pin drift.
+Protects against rug pull attacks (CVE-2025-54136 class) by hashing tool definitions on first connect and verifying them on every subsequent reconnect or reload. The fingerprint (the `h3:` scheme) covers the tool name, `title`, description, input schema, output schema, the downstream server's whole `annotations` object (hints, `title`, and unknown keys), `execution`, and three `_meta` keys that MCP Apps hosts act on: `ui.resourceUri`, `ui.visibility`, and the flat `ui/resourceUri`. A change to any of them is drift, and under `action: block` it holds the server. `icons`, every other `_meta` key (vendor keys such as `openai/outputTemplate` included), and unknown top-level tool keys are forwarded to clients and are not pinned. An undeclared hint and a declared one are different: a server that starts declaring `destructiveHint: true`, or flips it, drifts. A `null` hint, title, or unknown annotation key counts as absent, and key order, absent versus `{}` annotations or `execution`, and the order of an all-string `ui.visibility` array do not matter. Canonical forms decode numbers as float64, so `1.0` equals `1`, and two integers that differ only above 2^53 hash the same. For a server whose titles or annotations change on every listing, set `pin_schemas: false` on that server.
 
 | Field | Type | Required | Default | Description |
 |-------|------|----------|---------|-------------|
@@ -275,11 +275,11 @@ Protects against rug pull attacks (CVE-2025-54136 class) by hashing tool definit
 
 **Poisoning scan:**
 
-When `scan` is on, each tool's name, description, and both schemas are checked at pin and drift time for injection signals: hidden-instruction phrases (`P001`), references to sensitive files (`P002`), sensitive-action language (`P003`), suspicious emphasis words (`P004`), hidden Unicode including decoded Tags-block payloads (`P005`), and cross-server tool shadowing (`P006`). P006 warns when a description names another server's distinctively named tool, or a generic tool name (`search`, `fetch`) qualified by its owning server's name; a bare mention of another server is info-tier only. Matching runs on Unicode-normalized text so zero-width, homoglyph, and leetspeak evasion does not defeat it, and quoted matches are downgraded so a tool that documents attack phrases is not flagged as one. Findings render beside the drift diff in `gridctl pins diff`, the diff API, and the Pins workspace; they inform the approve decision and never gate it. Static heuristics are one detection layer, not a complete defense: forwarded `_meta`, `icons`, `execution`, and unknown annotation keys are not scanned, and attacks carried in runtime tool output are invisible to any pin-time check.
+When `scan` is on, each tool's name, title, description, both schemas, and the decoded strings of its annotations are checked at pin and drift time for injection signals: hidden-instruction phrases (`P001`), references to sensitive files (`P002`), sensitive-action language (`P003`), suspicious emphasis words (`P004`), hidden Unicode including decoded Tags-block payloads (`P005`), and cross-server tool shadowing (`P006`). P006 warns when a description names another server's distinctively named tool, or a generic tool name (`search`, `fetch`) qualified by its owning server's name; a bare mention of another server is info-tier only. Matching runs on Unicode-normalized text so zero-width, homoglyph, and leetspeak evasion does not defeat it, and quoted matches are downgraded so a tool that documents attack phrases is not flagged as one. Findings render beside the drift diff in `gridctl pins diff`, the diff API, and the Pins workspace; they inform the approve decision and never gate it. Static heuristics are one detection layer, not a complete defense: forwarded `_meta`, `icons`, and `execution` are not scanned, and attacks carried in runtime tool output are invisible to any pin-time check.
 
 Pin files are stored in `~/.gridctl/pins/{stackName}.json`. Approval history lives in `~/.gridctl/pins/approvals/tools/{stackName}.json`; reset deletes the pin record and leaves that log. Use `gridctl pins` subcommands to inspect, approve, or reset tool pins. In the web UI's Pins workspace, server drift shows each new tool's description, schemas, and findings from the pins diff. A daemon that does not send `added_tools` shows the name and tells you to run `gridctl pins diff`. Per-server tool-pin opt-out is available via `pin_schemas: false`. An old pin file may still hold adapter records (`_agent_card`, `_agent_identity`, and the adapter's tool names). They read as ordinary pin records. `gridctl pins reset <server>` clears them. If an ordinary server later takes the same name, those records read as removed tools and do not drift unless a live tool name collides with an old record.
 
-Pins recorded before output schemas were fingerprinted are upgraded in place: each pin verifies under the scheme it was recorded with, and clean pins are silently rewritten to the current scheme (which pins the output schema for the first time) on the next verify cycle. A fingerprint-scheme change never surfaces as drift.
+Three hash schemes exist: `h3:` (current), `h2:` (name, description, and both schemas), and unprefixed legacy hashes (no output schema). The pin file is version 3. Older pins are upgraded in place: each pin verifies under the scheme it was recorded with, and clean pins are silently rewritten to `h3` on the next verification, so a fingerprint-scheme change never surfaces as drift, including under `action: block`. That first verification after the upgrade pins the live title, annotations, `execution`, and pinned `_meta` keys without review, because older schemes never covered them, and rescans the tool so the newly pinned text is checked for poisoning signals. A drifted pin keeps its recorded scheme until approved, and its diff reports `metadata_uncaptured`. Read-only views (`gridctl pins diff`, the diff API) never upgrade. Releases before this one (rc.3 through rc.10) refuse a version 3 pin file, so `gridctl upgrade --rollback` to them is refused while the file exists.
 
 #### What a hold looks like
 
@@ -1754,9 +1754,13 @@ tool; the pinned entry is emitted under the rename. A rename of `search`,
 for the meta-tools.
 
 Schema-pin fingerprints hash the downstream definitions, so group rewrites
-never cause drift; when an upstream tool does drift, `gridctl pins diff`
-flags any group whose description override touches it, since the rewrite was
-written against the old definition. A rename whose original tool name still
+and hint overrides never cause drift; when an upstream tool does drift,
+`gridctl pins diff` flags any group whose description override touches it
+(`groups_rewriting`), since the rewrite was written against the old
+definition, and any group whose override sets an annotation hint on it
+(`groups_overriding_hints`), since that group's clients see the override, not
+the downstream value. `gridctl groups -v` marks a member whose override
+replaces a hint the downstream server declared. A rename whose original tool name still
 appears in an active skill logs a warning at startup.
 
 Edits hot-reload: tool, prompt, and resource visibility change on the next
