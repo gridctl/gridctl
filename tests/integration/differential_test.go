@@ -294,6 +294,8 @@ func mcpHeaderName(method string, params json.RawMessage) string {
 		key = "name"
 	case "resources/read":
 		key = "uri"
+	case "tasks/get", "tasks/update", "tasks/cancel":
+		key = "taskId"
 	default:
 		return ""
 	}
@@ -468,7 +470,7 @@ func runSameGeneration(t *testing.T, ctx context.Context, env *diffEnv) {
 		env.compareResponses(t, ctx, "diff_structured", "tools/call", toolParams("diff_structured", `{}`, meta), toolParams(gwName("diff_structured"), `{}`, meta), nil, nil)
 	})
 	t.Run("diff_extra_keys", func(t *testing.T) {
-		env.compareResponses(t, ctx, "diff_extra_keys", "tools/call", toolParams("diff_extra_keys", `{}`, meta), toolParams(gwName("diff_extra_keys"), `{}`, meta), []string{"G01", "G06"}, nil)
+		env.compareResponses(t, ctx, "diff_extra_keys", "tools/call", toolParams("diff_extra_keys", `{}`, meta), toolParams(gwName("diff_extra_keys"), `{}`, meta), nil, nil)
 	})
 	t.Run("diff_is_error", func(t *testing.T) {
 		env.compareResponses(t, ctx, "diff_is_error", "tools/call", toolParams("diff_is_error", `{}`, meta), toolParams(gwName("diff_is_error"), `{}`, meta), nil, nil)
@@ -770,7 +772,6 @@ func runTasks(t *testing.T, ctx context.Context, seen *expectationSet) {
 	waitForPort(t, ctx, port)
 	_, ts := newGatewayOn(t, ctx, port, nil)
 	metaTasks := metaObject(genStateless, `{"elicitation":{},"extensions":{"io.modelcontextprotocol/tasks":{}}}`, "")
-	metaPlain := metaObject(genStateless, `{"elicitation":{}}`, "")
 	env := &diffEnv{
 		pair:     generationPair{genStateless, genStateless},
 		port:     port,
@@ -781,17 +782,29 @@ func runTasks(t *testing.T, ctx context.Context, seen *expectationSet) {
 	args := `{"message":"hello"}`
 	_, gatewayBody, _ := env.gw.post(t, ctx, "tools/call", toolParams(diffServerName+"__echo", args, metaTasks), false)
 	_, tasked, _ := env.direct.post(t, ctx, "tools/call", toolParams("echo", args, metaTasks), false)
-	checkCompare(t, "tasks result", "tools/call", env.pair, tasked, gatewayBody, true, []string{"G02"}, func(c *caseContext) {
+	if !bytes.Contains(tasked, []byte(`"resultType":"task"`)) {
+		t.Fatalf("fixture did not create a task directly: %s", tasked)
+	}
+	checkCompare(t, "tasks result", "tools/call", env.pair, tasked, gatewayBody, true, nil, func(c *caseContext) {
 		c.Features = map[string]bool{"tasks": true}
 	}, env.coverage)
-	_, untasked, _ := env.direct.post(t, ctx, "tools/call", toolParams("echo", args, metaPlain), false)
-	checkCompare(t, "tasks pinned", "tools/call", env.pair, untasked, gatewayBody, true, nil, nil, env.coverage)
 
 	env.direct.post(t, ctx, "tools/call", toolParams("echo", args, metaTasks), false)
 	directCaps := readLastCapabilities(t, ctx, port)
 	env.gw.post(t, ctx, "tools/call", toolParams(diffServerName+"__echo", args, metaTasks), false)
 	gatewayCaps := readLastCapabilities(t, ctx, port)
-	checkCompare(t, "tasks capabilities", "tools/call", env.pair, directCaps, gatewayCaps, false, []string{"G02"}, func(c *caseContext) {
+	checkCompare(t, "tasks capabilities", "tools/call", env.pair, directCaps, gatewayCaps, false, nil, func(c *caseContext) {
+		c.Features = map[string]bool{"tasks": true}
+	}, env.coverage)
+
+	taskID := resultString(t, tasked, "taskId")
+	getParams := withMeta(`{"taskId":`+jsonString(taskID)+`}`, metaTasks)
+	_, directGet, _ := env.direct.post(t, ctx, "tasks/get", getParams, false)
+	_, gatewayGet, _ := env.gw.post(t, ctx, "tasks/get", getParams, false)
+	if !jsonRPCResult(directGet) {
+		t.Fatalf("fixture did not answer tasks/get directly: %s", directGet)
+	}
+	checkCompare(t, "tasks/get", "tasks/get", env.pair, directGet, gatewayGet, true, nil, func(c *caseContext) {
 		c.Features = map[string]bool{"tasks": true}
 	}, env.coverage)
 }

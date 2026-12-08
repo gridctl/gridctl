@@ -3110,6 +3110,9 @@ func (g *Gateway) dispatchToolsCall(ctx context.Context, params ToolCallParams, 
 		// envelope was minted for one specific origin call, not for
 		// whatever tools the sandboxed code happens to invoke.
 		ctx = stripMRTRRelay(ctx)
+		// Inner calls hand decoded results to the sandbox, which cannot
+		// poll a task, so they never negotiate Tasks.
+		ctx = withCodeModeInner(ctx)
 		// Scope the code-mode tool universe to the connecting client. Code mode
 		// sources its search/execute surface from the same aggregated tool set
 		// as the direct path, so without this filter a scoped client could
@@ -3294,6 +3297,10 @@ func (g *Gateway) dispatchToolsCall(ctx context.Context, params ToolCallParams, 
 		}, state.outcome, nil
 	}
 
+	// Tasks is carried only to the caller's single visible, single-replica
+	// Tasks server, decided now that the target and its pin hold are known.
+	ctx = g.withTasksCarriage(ctx, client.Name())
+
 	// Propagate the resolved server and tool to the root span so the
 	// trace-level record (built from root span attrs) carries them for UI
 	// filtering, and rename the root to tools/call <tool>.
@@ -3392,6 +3399,28 @@ func (g *Gateway) dispatchToolsCall(ctx context.Context, params ToolCallParams, 
 		}, state.outcome, nil
 	}
 
+	// A task result needs the caller to poll it through this gateway.
+	// Without negotiation the handle is unusable, so the result is refused
+	// on the transport-error branch before anything reads or rewrites it.
+	// The server already accepted the work and the gateway cannot stop it.
+	if result.ResultType == resultTypeTask {
+		if !g.tasksNegotiated(ctx, client.Name()) {
+			refusal := taskNotNegotiatedError{}
+			span.RecordError(refusal)
+			span.SetStatus(codes.Error, refusal.Error())
+			logger.Warn("tool call returned a task result that was not negotiated", "server", client.Name(), "tool", toolName)
+			state.classifyDownstream(nil, refusal, ctx)
+			stampCallError(span, ErrorTypeInput{Disposition: state.outcome.Disposition, Reason: state.outcome.Reason})
+			return &ToolCallResult{
+				Content: []Content{NewTextContent(fmt.Sprintf("Error calling tool: %v", refusal))},
+				IsError: true,
+			}, state.outcome, nil
+		}
+		if result.relay != nil {
+			result.relay.tasksNegotiated = true
+		}
+	}
+
 	if result.IsError {
 		downstreamIsError = true
 		span.SetStatus(codes.Error, "tool returned error result")
@@ -3406,13 +3435,14 @@ func (g *Gateway) dispatchToolsCall(ctx context.Context, params ToolCallParams, 
 	// cache metadata.
 	if result.RequestState != "" {
 		result.RequestState = wrapRequestState(client.Name(), result.RequestState, runs.ParentAttemptID(attempt.Context()))
+		result.markPatched("requestState")
 	}
 
 	// Truncation: clamp oversized results before logging or format conversion
-	g.applyTruncation(client.Name(), toolName, result)
+	result.markPatched(g.applyTruncation(client.Name(), toolName, result)...)
 
 	// Format conversion: convert JSON content to the configured output format
-	g.applyFormatConversion(ctx, client.Name(), result)
+	result.markPatched(g.applyFormatConversion(ctx, client.Name(), result)...)
 
 	// Notify the tool-call observer. Observers that implement ClientObserver
 	// receive the call synchronously (with ctx + client attribution) so they
@@ -3531,14 +3561,15 @@ const maxFormatPayloadSize = 1 << 20
 
 // applyFormatConversion converts tool result content to the configured output format.
 // It modifies result.Content in place. On any failure, content is left unchanged.
-func (g *Gateway) applyFormatConversion(ctx context.Context, serverName string, result *ToolCallResult) {
+// It returns the top-level keys it changed: content when a block was converted.
+func (g *Gateway) applyFormatConversion(ctx context.Context, serverName string, result *ToolCallResult) (patched []string) {
 	if result == nil || result.IsError {
-		return
+		return nil
 	}
 
 	outputFormat := g.resolveOutputFormat(serverName)
 	if outputFormat == "" || outputFormat == "json" || outputFormat == "text" {
-		return
+		return nil
 	}
 
 	// Child span: format conversion.
@@ -3555,6 +3586,7 @@ func (g *Gateway) applyFormatConversion(ctx context.Context, serverName string, 
 	g.mu.RUnlock()
 
 	var totalOriginalTokens, totalFormattedTokens int
+	converted := false
 
 	for i, c := range result.Content {
 		if c.Type != "text" || c.Text == "" {
@@ -3589,6 +3621,7 @@ func (g *Gateway) applyFormatConversion(ctx context.Context, serverName string, 
 
 		// Assign Text only. Replacing the block would drop image data, annotations, and _meta.
 		result.Content[i].Text = formatted
+		converted = true
 
 		g.logger.Info("format conversion applied",
 			"server", serverName, "format", outputFormat,
@@ -3599,6 +3632,10 @@ func (g *Gateway) applyFormatConversion(ctx context.Context, serverName string, 
 	if recorder != nil && totalOriginalTokens > 0 {
 		recorder.RecordFormatSavings(serverName, totalOriginalTokens, totalFormattedTokens)
 	}
+	if converted {
+		return []string{"content"}
+	}
+	return nil
 }
 
 // defaultMaxToolResultBytes is the default maximum tool result size (64KB).
@@ -3611,9 +3648,11 @@ const defaultMaxToolResultBytes = 65536
 // is not silent. Oversized structuredContent is dropped rather than clipped: a
 // byte-clipped JSON document is invalid, and clients fall back to Content per the
 // MCP spec. The drop is surfaced as a text notice so it is never silent.
-func (g *Gateway) applyTruncation(serverName, toolName string, result *ToolCallResult) {
+// It returns the top-level keys it changed: content when a text block was
+// clamped, and content and structuredContent when structuredContent was dropped.
+func (g *Gateway) applyTruncation(serverName, toolName string, result *ToolCallResult) (patched []string) {
 	if result == nil {
-		return
+		return nil
 	}
 
 	g.mu.RLock()
@@ -3638,6 +3677,7 @@ func (g *Gateway) applyTruncation(serverName, toolName string, result *ToolCallR
 				"tool", toolName, "server", serverName,
 				"original_bytes", len(c.Text), "limit_bytes", limit)
 			result.Content[i].Text = truncated
+			patched = []string{"content"}
 		}
 	}
 
@@ -3649,7 +3689,9 @@ func (g *Gateway) applyTruncation(serverName, toolName string, result *ToolCallR
 			"[structuredContent dropped: %d bytes exceeds the %d-byte result limit]",
 			len(result.StructuredContent), limit)))
 		result.StructuredContent = nil
+		patched = []string{"content", "structuredContent"}
 	}
+	return patched
 }
 
 // noteOversizedNonText records that a non-text block exceeded the text limit.

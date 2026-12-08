@@ -51,8 +51,9 @@ var handshakeClientModernServer = []generationPair{{genHandshake, genStateless}}
 var statelessServerPairs = []generationPair{{genStateless, genStateless}, {genHandshake, genStateless}}
 
 // differentialRows is the suite's claim table. R01-R15 are declared
-// rewrites. G01 onward are gaps the current relay has and a later item
-// is expected to close.
+// rewrites. G03 onward are gaps the current relay has and a later item
+// is expected to close. The raw tools/call relay closed G01, G02, and
+// G06, and their IDs are not reused.
 var differentialRows = []diffRow{
 	{
 		ID: "R01", Name: "prefixed tool and prompt names",
@@ -105,7 +106,7 @@ var differentialRows = []diffRow{
 	{
 		ID: "R09", Name: "downstream capability filter",
 		Where:     "pkg/mcp/capability_allowlist.go filterClientCapabilities",
-		Condition: "stateless downstream requests; a non-carried client capability other than Tasks is removed",
+		Condition: "stateless downstream requests; a non-carried client capability is removed, and Tasks is removed unless the target is the caller's single visible, single-replica Tasks server",
 		Kind:      declaredRewrite, Pairs: statelessServerPairs, Claims: claimsR09,
 	},
 	{
@@ -129,7 +130,7 @@ var differentialRows = []diffRow{
 	{
 		ID: "R13", Name: "cross-generation MRTR refusal",
 		Where:     "pkg/mcp/streamable.go handleToolsCall",
-		Condition: "handshake client and stateless server; input_required is replaced with an isError result",
+		Condition: "handshake client and stateless server; a result whose resultType is neither absent nor complete (input_required, a task, or an unknown type) is replaced with an isError result",
 		Kind:      declaredRewrite, Pairs: handshakeClientModernServer, Claims: claimsR13,
 	},
 	{
@@ -143,18 +144,6 @@ var differentialRows = []diffRow{
 		Where:     "pkg/mcp/client_base.go CallTool",
 		Condition: "every tools/call; a call with no arguments reaches the server as arguments {}",
 		Kind:      declaredRewrite, Pairs: allPairs, Claims: claimsR15,
-	},
-	{
-		ID: "G01", Name: "closed tools/call result drops unknown keys",
-		Where:     "pkg/mcp/types.go ToolCallResult; pkg/mcp/client_base.go CallTool",
-		Condition: "top-level tools/call result keys the closed struct does not model are dropped. The task-field half is unobservable until item 14 lifts the Tasks strip; G02 covers that replaced result",
-		Kind:      expectedDifference, Owner: "item 14", Pairs: allPairs, Claims: claimsG01,
-	},
-	{
-		ID: "G02", Name: "Tasks stripped before the server sees it",
-		Where:     "pkg/mcp/capability_allowlist.go; pkg/mcp/stateless.go HandleServerDiscover",
-		Condition: "stateless pair when the client declares Tasks; the server answers with an ordinary result, and the tasks extension is absent from the capabilities it saw",
-		Kind:      expectedDifference, Owner: "item 14", Pairs: []generationPair{{genStateless, genStateless}}, Claims: claimsG02,
 	},
 	{
 		ID: "G03", Name: "tools/call drops client request meta",
@@ -172,20 +161,21 @@ var differentialRows = []diffRow{
 		ID: "G05", Name: "tools/call JSON-RPC error becomes isError",
 		Where:     "pkg/mcp/gateway.go dispatchToolsCall",
 		Condition: "tools/call; a downstream JSON-RPC error comes back as an isError result whose text starts with Error calling tool:. prompts/get and resources/read relay code, message, and data",
-		Kind:      expectedDifference, Owner: "item 14 (proposed)", Pairs: allPairs, Claims: claimsG05,
-	},
-	{
-		ID: "G06", Name: "result meta number re-encoded",
-		Where:     "pkg/mcp/types.go ToolCallResult.Meta",
-		Condition: "tools/call result _meta is map[string]any, so an integer above 2^53 is rounded. Content-block _meta stays raw and is not this row",
-		Kind:      expectedDifference, Owner: "item 14", Pairs: allPairs, Claims: claimsG06,
+		Kind:      expectedDifference, Owner: "unassigned follow-up", Pairs: allPairs, Claims: claimsG05,
 	},
 }
 
 func TestDifferential_RowTable(t *testing.T) {
 	want := []string{
 		"R01", "R02", "R03", "R04", "R05", "R06", "R07", "R08", "R09", "R10", "R11", "R12", "R13", "R14", "R15",
-		"G01", "G02", "G03", "G04", "G05", "G06",
+		"G03", "G04", "G05",
+	}
+	for _, closed := range []string{"G01", "G02", "G06"} {
+		for _, row := range differentialRows {
+			if row.ID == closed {
+				t.Errorf("closed row %s is still declared", closed)
+			}
+		}
 	}
 	got := map[string]diffRow{}
 	for _, row := range differentialRows {
@@ -402,11 +392,25 @@ func claimsR09(d difference, c caseContext) bool {
 		return false
 	}
 	key := d.Segments[len(d.Segments)-1]
+	// A Tasks strip is declared except where the case targets the
+	// caller's single Tasks server, which carries it.
+	tasksStrip := !c.feature("tasks")
 	switch key {
 	case "experimental":
 		return true
-	case "elicitation", "sampling", "roots", "extensions",
-		"io.modelcontextprotocol/ui", "io.modelcontextprotocol/tasks":
+	case "io.modelcontextprotocol/tasks":
+		extIdx := segmentIndex(d.Segments, "extensions")
+		return tasksStrip && extIdx > capsIdx && extIdx == len(d.Segments)-2
+	case "extensions":
+		// Removing the last extension removes the object. Only a lone
+		// Tasks entry is a declared strip.
+		obj, ok := d.Direct.(map[string]any)
+		if !ok || len(obj) != 1 {
+			return false
+		}
+		_, only := obj["io.modelcontextprotocol/tasks"]
+		return tasksStrip && only && len(d.Segments)-1 == capsIdx+1
+	case "elicitation", "sampling", "roots", "io.modelcontextprotocol/ui":
 		return false
 	}
 	if strings.Contains(key, "tasks") {
@@ -507,25 +511,52 @@ func claimsR12(d difference, c caseContext) bool {
 }
 
 func claimsR13(d difference, c caseContext) bool {
-	if c.Pair.Client != genHandshake || c.Pair.Server != genStateless || !c.feature("mrtr") {
+	if c.Pair.Client != genHandshake || c.Pair.Server != genStateless {
 		return false
 	}
-	if strings.HasSuffix(d.Path, "resultType") && d.Direct == "input_required" && !d.GatewayPresent {
+	directResult, _ := objectField(c.DirectRoot, "result").(map[string]any)
+	directType, _ := directResult["resultType"].(string)
+	if directType == "" || directType == "complete" {
+		return false
+	}
+	replacement := handshakeReplacementText(directType)
+	if strings.HasSuffix(d.Path, "resultType") && d.Direct == directType && !d.GatewayPresent {
 		return true
 	}
-	if (strings.HasSuffix(d.Path, "requestState") || strings.HasSuffix(d.Path, "inputRequests")) && d.DirectPresent && !d.GatewayPresent {
+	// The whole result is replaced, so every other top-level key the
+	// server sent is absent.
+	if strings.HasPrefix(d.Path, "result.") && !strings.ContainsAny(strings.TrimPrefix(d.Path, "result."), ".[") &&
+		d.DirectPresent && !d.GatewayPresent {
 		return true
 	}
 	if strings.HasSuffix(d.Path, "isError") && d.Gateway == true && !d.DirectPresent {
 		return true
 	}
-	if strings.HasSuffix(d.Path, "content") && contentText(d.Gateway) == mrtrErrorText && (d.Direct == nil || !d.DirectPresent) {
+	if strings.HasSuffix(d.Path, "content") && contentText(d.Gateway) == replacement && (d.Direct == nil || !d.DirectPresent) {
 		return true
 	}
-	if strings.HasSuffix(d.Path, ".text") && d.Gateway == mrtrErrorText {
+	if strings.HasSuffix(d.Path, ".text") && d.Gateway == replacement {
 		return true
 	}
 	return false
+}
+
+// handshakeReplacementText is the isError text the handshake edge writes
+// for a result type that generation cannot carry.
+func handshakeReplacementText(resultType string) string {
+	if resultType == "input_required" {
+		return mrtrErrorText
+	}
+	printable := len(resultType) <= 64
+	for i := 0; i < len(resultType); i++ {
+		if resultType[i] < 0x20 || resultType[i] > 0x7e {
+			printable = false
+		}
+	}
+	if printable {
+		return fmt.Sprintf("tool returned a result of type %q, which this session's protocol generation cannot relay; use a client that speaks the stateless generation", resultType)
+	}
+	return "tool returned a result type that this session's protocol generation cannot relay; use a client that speaks the stateless generation"
 }
 
 func claimsR14(d difference, c caseContext) bool {
@@ -560,55 +591,6 @@ func claimsR15(d difference, c caseContext) bool {
 	}
 	obj, ok := d.Gateway.(map[string]any)
 	return ok && len(obj) == 0
-}
-
-func claimsG01(d difference, _ caseContext) bool {
-	if !strings.HasPrefix(d.Path, "result.") || !d.DirectPresent || d.GatewayPresent {
-		return false
-	}
-	rest := strings.TrimPrefix(d.Path, "result.")
-	if strings.ContainsAny(rest, ".[") {
-		return false
-	}
-	switch rest {
-	case "content", "isError", "structuredContent", "_meta", "resultType", "inputRequests", "requestState":
-		return false
-	}
-	return true
-}
-
-func claimsG02(d difference, c caseContext) bool {
-	if !c.feature("tasks") {
-		return false
-	}
-	directResult, _ := objectField(c.DirectRoot, "result").(map[string]any)
-	directType, _ := directResult["resultType"].(string)
-	_, directHasTaskID := directResult["taskId"]
-	if d.Path == "result.resultType" && d.Direct == "task" && d.Gateway == "complete" {
-		return true
-	}
-	if strings.HasPrefix(d.Path, "result.") && !strings.Contains(d.Path, "[") {
-		rest := strings.TrimPrefix(d.Path, "result.")
-		switch rest {
-		case "taskId", "status", "createdAt", "lastUpdatedAt", "ttlMs", "pollIntervalMs":
-			return d.DirectPresent && !d.GatewayPresent && directType == "task"
-		}
-		if rest == "content" && !d.DirectPresent && d.GatewayPresent {
-			return directHasTaskID
-		}
-	}
-	if strings.Contains(d.Path, "io.modelcontextprotocol/tasks") && d.DirectPresent && !d.GatewayPresent {
-		return true
-	}
-	if (d.Path == "extensions" || strings.HasSuffix(d.Path, ".extensions")) && d.DirectPresent && !d.GatewayPresent {
-		obj, ok := d.Direct.(map[string]any)
-		if !ok || len(obj) != 1 {
-			return false
-		}
-		_, only := obj["io.modelcontextprotocol/tasks"]
-		return only
-	}
-	return false
 }
 
 func claimsG03(d difference, c caseContext) bool {
@@ -672,13 +654,6 @@ func roundedLargeInteger(d difference) bool {
 		return false
 	}
 	return got == float64(n)
-}
-
-func claimsG06(d difference, _ caseContext) bool {
-	if !strings.Contains(d.Path, "result._meta") {
-		return false
-	}
-	return roundedLargeInteger(d)
 }
 
 func claimsG05(d difference, c caseContext) bool {

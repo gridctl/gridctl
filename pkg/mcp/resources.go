@@ -195,11 +195,18 @@ func (g *Gateway) fanOutList(ctx context.Context, method string, want func(Capab
 	if len(targets) == 0 {
 		return nil
 	}
+	// Resolve the caller's Tasks server once, then grant per target before
+	// the stamp runs, so that server is not recorded as stripped by a list.
+	carriage := g.tasksCarriageServer(ctx)
 	done := make(chan struct{}, len(targets))
 	for i, client := range targets {
 		go func(i int, client AgentClient) {
 			defer func() { done <- struct{}{} }()
-			page, err := list(ctx, client)
+			grant := ""
+			if carriage != "" && client.Name() == carriage {
+				grant = carriage
+			}
+			page, err := list(withTasksGrant(ctx, grant), client)
 			item := listedPage{name: client.Name(), page: page}
 			if err != nil {
 				item.err = err
@@ -544,6 +551,7 @@ func (g *Gateway) relayToServer(ctx context.Context, server, method string, rawP
 	if !ok {
 		return relayResult{}, &DownstreamRelayError{Server: server, Category: "transport"}
 	}
+	ctx = g.withTasksCarriage(ctx, server)
 	ctx, span := otel.Tracer("gridctl.gateway").Start(ctx, method)
 	tracing.SetAttributesWithAliases(span,
 		attribute.String(string(tracing.AttrMethodName), method),
@@ -599,30 +607,27 @@ func mergeStatelessFields(raw json.RawMessage, fields StatelessResultFields) jso
 	if len(raw) == 0 {
 		raw = []byte(`{}`)
 	}
-	var obj map[string]json.RawMessage
-	if err := json.Unmarshal(raw, &obj); err != nil || obj == nil {
-		return raw
-	}
+	set := make(map[string]json.RawMessage, 3)
 	if fields.ResultType != "" {
 		encoded, err := json.Marshal(fields.ResultType)
 		if err == nil {
-			obj["resultType"] = encoded
+			set["resultType"] = encoded
 		}
 	}
 	if fields.TTLMs != nil {
 		encoded, err := json.Marshal(fields.TTLMs)
 		if err == nil {
-			obj["ttlMs"] = encoded
+			set["ttlMs"] = encoded
 		}
 	}
 	if fields.CacheScope != "" {
 		encoded, err := json.Marshal(fields.CacheScope)
 		if err == nil {
-			obj["cacheScope"] = encoded
+			set["cacheScope"] = encoded
 		}
 	}
-	out, err := json.Marshal(obj)
-	if err != nil {
+	out, ok := patchRawObject(raw, set, nil)
+	if !ok {
 		return raw
 	}
 	return out

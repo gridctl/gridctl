@@ -277,7 +277,7 @@ describe('SkillImportWizard import progress', () => {
     scan();
     fireEvent.click(await screen.findByRole('button', { name: /Install 1 Skill/ }));
     expect(await screen.findByText('Import Complete')).toBeInTheDocument();
-    expect(useWizardStore.getState().importInProgress).toBe(false);
+    await waitFor(() => expect(useWizardStore.getState().importInProgress).toBe(false));
   });
 
   it('keeps a draft loaded from the header after a finished import', async () => {

@@ -748,15 +748,38 @@ func (s *StreamableHTTPServer) handleToolsCall(ctx context.Context, _ *Streamabl
 	// cannot relay a stateless server's input_required round trip, so
 	// it gets a clear error instead of an interim result it cannot act
 	// on.
-	if result.ResultType == ResultTypeInputRequired {
+	switch result.ResultType {
+	case "", ResultTypeComplete:
+	case ResultTypeInputRequired:
 		result = &ToolCallResult{
 			Content: []Content{NewTextContent(
 				"tool requires additional input via MRTR (2026-07-28), which this session's protocol generation cannot relay; use a client that speaks the stateless generation",
 			)},
 			IsError: true,
 		}
+	default:
+		// Any other result type (a task, or one this gateway does not
+		// know) has no meaning on the handshake generation.
+		result = &ToolCallResult{
+			Content: []Content{NewTextContent(unrelayableResultTypeMessage(result.ResultType))},
+			IsError: true,
+		}
 	}
-	return jsonrpc.NewSuccessResponse(req.ID, result)
+	wire, err := toolResultWire(result)
+	if err != nil {
+		return jsonrpc.NewErrorResponse(req.ID, jsonrpc.InternalError, err.Error())
+	}
+	return jsonrpc.NewSuccessResponse(req.ID, wire)
+}
+
+// unrelayableResultTypeMessage is the handshake edge's replacement text
+// for a result type that generation cannot carry. The server's string is
+// named only when it is short printable ASCII.
+func unrelayableResultTypeMessage(resultType string) string {
+	if bounded := boundResultType(resultType); bounded != "" {
+		return fmt.Sprintf("tool returned a result of type %q, which this session's protocol generation cannot relay; use a client that speaks the stateless generation", bounded)
+	}
+	return "tool returned a result type that this session's protocol generation cannot relay; use a client that speaks the stateless generation"
 }
 
 func (s *StreamableHTTPServer) handlePromptsList(ctx context.Context, req *jsonrpc.Request) jsonrpc.Response {

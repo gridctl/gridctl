@@ -600,11 +600,24 @@ func (r *RPCClient) CallTool(ctx context.Context, name string, arguments map[str
 		params.InputResponses = relay.InputResponses
 	}
 
-	var result ToolCallResult
-	if err := r.transport.call(ctx, "tools/call", params, &result); err != nil {
+	// Read the result once as bytes, bound it, and decode it once. The
+	// bytes ride beside the decoded view to the MCP edge when they are
+	// eligible, so keys the struct does not model reach the client.
+	var raw json.RawMessage
+	if err := r.transport.call(ctx, "tools/call", params, &raw); err != nil {
 		return nil, fmt.Errorf("tools/call: %w", err)
 	}
-
+	if len(raw) > maxToolCallResultBytes {
+		return nil, &toolResultTooLargeError{Size: len(raw), Limit: maxToolCallResultBytes}
+	}
+	var result ToolCallResult
+	if len(raw) == 0 {
+		return &result, nil
+	}
+	if err := json.Unmarshal(raw, &result); err != nil {
+		return nil, fmt.Errorf("tools/call: unmarshaling result: %w", err)
+	}
+	attachToolRelay(&result, raw)
 	return &result, nil
 }
 

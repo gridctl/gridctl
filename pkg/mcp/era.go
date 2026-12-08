@@ -61,12 +61,12 @@ const (
 )
 
 // TasksExtensionID is the identifier of the official MCP tasks
-// extension. The extension is not declared in either direction until
-// the raw tools/call relay lands: server/discover and
-// DeclaredExtensions omit it, and stateless downstream requests strip
-// it. tasks/get, tasks/update, and tasks/cancel still relay raw bytes
-// to one visible declaring server. A compliant server refuses those
-// methods from a client that did not declare the extension.
+// extension. It is not on the static allowlist. A stateless caller's
+// declaration is carried only to the caller's single visible Tasks
+// server when that server has one replica (withTasksCarriage), and
+// server/discover declares it to that caller only. tasks/get,
+// tasks/update, and tasks/cancel relay raw bytes to that server. Every
+// other stateless downstream request strips it and records the strip.
 const TasksExtensionID = "io.modelcontextprotocol/tasks"
 
 // Result types required on every stateless-era result.
@@ -74,6 +74,10 @@ const (
 	ResultTypeComplete      = "complete"
 	ResultTypeInputRequired = "input_required"
 )
+
+// resultTypeTask is the Tasks extension's CreateTaskResult discriminator.
+// The gateway reads it only to refuse a task it did not negotiate.
+const resultTypeTask = "task"
 
 // Cache scopes for the CacheableResult fields.
 const (

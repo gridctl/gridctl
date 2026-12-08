@@ -29,13 +29,17 @@ func (g *Gateway) skillProvider() SkillProvider {
 }
 
 // DeclaredExtensions reports the extensions available to stateless clients.
-// Tasks is absent: tools/call truncates CreateTaskResult, so the gateway
-// does not declare the extension. The raw-relay item restores it, scoped
-// to the caller, and no other change may put it back.
+// Tasks is listed when at least one connected stateless server that can
+// relay raw declares it, with no caller scope and no replica condition.
+// It says a connected server declares the extension, not that any caller
+// is offered it: server/discover applies the per-caller rule.
 func (g *Gateway) DeclaredExtensions() []string {
 	var extensions []string
 	if g.skillProvider() != nil {
 		extensions = append(extensions, SkillsExtensionID)
+	}
+	if name, _, _ := g.resolveTaskCapableServer(nil); name != "" {
+		extensions = append(extensions, TasksExtensionID)
 	}
 	sort.Strings(extensions)
 	return extensions

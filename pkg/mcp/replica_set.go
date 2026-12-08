@@ -331,6 +331,24 @@ func (s *ReplicaSet) Client() AgentClient {
 	return r.client
 }
 
+// peekClient returns the client of the first healthy, execution-eligible
+// replica without advancing the round-robin cursor, so inspecting the
+// fleet does not change which replica the next dispatch picks. Returns
+// nil when Pick would fail.
+func (s *ReplicaSet) peekClient() AgentClient {
+	s.mu.RLock()
+	defer s.mu.RUnlock()
+	if s.retired {
+		return nil
+	}
+	for _, r := range s.replicas {
+		if r.Healthy() && r.executionEligible() {
+			return r.client
+		}
+	}
+	return nil
+}
+
 // pickRoundRobinLocked assumes s.mu is held. It advances the cursor and scans
 // forward at most N positions to find a healthy replica.
 func (s *ReplicaSet) pickRoundRobinLocked() (*Replica, error) {

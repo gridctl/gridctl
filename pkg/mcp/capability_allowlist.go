@@ -14,9 +14,10 @@ import (
 // servers and OpenAPI adapters never receive the upstream
 // declaration.
 //
-// Tasks returns only when the raw-relay round-trip test passes.
-// CreateTaskResult is truncated on tools/call until then, so the
-// gateway must not advertise Tasks in either direction. Any other
+// Tasks is deliberately absent. A static entry would carry it to every
+// stateless server, so a caller who sees two Tasks servers could create
+// a task on either and then fail to poll it. Tasks is kept only for the
+// server a request's carriage grant names (withTasksCarriage). Any other
 // extension, including file uploads, and any other top-level key,
 // including experimental, is not implemented.
 var carriedClientCapabilityKeys = map[string]struct{}{
@@ -46,7 +47,9 @@ const (
 const strippedCapabilityLogMessage = "client capability was not relayed because the gateway does not carry it"
 
 // filterClientCapabilities keeps allowlisted keys and extension
-// identifiers with their value bytes unchanged. stripped names a
+// identifiers with their value bytes unchanged. carryTasks also keeps
+// the Tasks extension; the caller sets it only when the request's
+// carriage grant names the server being stamped. stripped names a
 // removed top-level key by its name and a removed extension as
 // extensions/<identifier>, sorted. When nothing is stripped and the
 // object has no duplicate keys, the input bytes are returned
@@ -58,7 +61,7 @@ const strippedCapabilityLogMessage = "client capability was not relayed because 
 // an object, degrades to an object at that level. The result is never
 // null and never omitted: the spec requires clientCapabilities to be
 // present.
-func filterClientCapabilities(raw json.RawMessage) (filtered json.RawMessage, stripped []string) {
+func filterClientCapabilities(raw json.RawMessage, carryTasks bool) (filtered json.RawMessage, stripped []string) {
 	obj, ok := jsonObject(raw)
 	if !ok {
 		return json.RawMessage(`{}`), nil
@@ -68,13 +71,13 @@ func filterClientCapabilities(raw json.RawMessage) (filtered json.RawMessage, st
 	changed := duplicate
 	for key, value := range obj {
 		if key == "extensions" {
-			ext, removed, extChanged := filterClientExtensions(value)
+			ext, removed, extChanged := filterClientExtensions(value, carryTasks)
 			stripped = append(stripped, removed...)
 			if extChanged {
 				changed = true
 			}
 			for _, earlier := range earlierOccurrences(occurrences, key) {
-				_, removedEarlier, _ := filterClientExtensions(earlier)
+				_, removedEarlier, _ := filterClientExtensions(earlier, carryTasks)
 				for _, name := range removedEarlier {
 					// A non-object earlier value is named "extensions".
 					// Skip that when the last value is still relayed, so
@@ -119,7 +122,7 @@ func filterClientCapabilities(raw json.RawMessage) (filtered json.RawMessage, st
 // top-level key. An object that strips nothing and has no duplicate
 // keys is returned unchanged so the parent can stay byte-identical.
 // Duplicate keys are re-encoded from the last value.
-func filterClientExtensions(raw json.RawMessage) (kept json.RawMessage, stripped []string, changed bool) {
+func filterClientExtensions(raw json.RawMessage, carryTasks bool) (kept json.RawMessage, stripped []string, changed bool) {
 	obj, ok := jsonObject(raw)
 	if !ok {
 		return nil, []string{"extensions"}, true
@@ -128,7 +131,7 @@ func filterClientExtensions(raw json.RawMessage) (kept json.RawMessage, stripped
 	changed = duplicate
 	out := make(map[string]json.RawMessage, len(obj))
 	for key, value := range obj {
-		if _, allow := carriedClientExtensions[key]; allow {
+		if _, allow := carriedClientExtensions[key]; allow || (carryTasks && key == TasksExtensionID) {
 			out[key] = value
 			continue
 		}

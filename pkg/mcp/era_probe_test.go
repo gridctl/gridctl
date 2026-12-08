@@ -274,7 +274,7 @@ func TestStatelessClientStampsMetaOnEveryCall(t *testing.T) {
 	if !sawToolsList {
 		t.Fatal("tools/list not sent")
 	}
-	stamped := stampStatelessMeta(context.Background(), json.RawMessage(`{"name":"x","_meta":{"traceparent":"00-a-b-01"}}`), StatelessProtocolVersion, nil, nil)
+	stamped := stampStatelessMeta(context.Background(), json.RawMessage(`{"name":"x","_meta":{"traceparent":"00-a-b-01"}}`), "srv", StatelessProtocolVersion, nil, nil)
 	meta, modern := parseRequestMeta(stamped)
 	if !modern || meta.ProtocolVersion != StatelessProtocolVersion {
 		t.Fatalf("stamped params not modern: %s", stamped)
@@ -308,7 +308,7 @@ func TestStampStatelessMetaFiltersUpstreamCapabilities(t *testing.T) {
 	caps := json.RawMessage(`{"elicitation":{"form":{}},"extensions":{"` + TasksExtensionID + `":{}}}`)
 	ctx := withUpstreamClientCapabilities(context.Background(), caps)
 	var reported []string
-	stamped := stampStatelessMeta(ctx, params, StatelessProtocolVersion, nil, func(names []string) {
+	stamped := stampStatelessMeta(ctx, params, "srv", StatelessProtocolVersion, nil, func(names []string) {
 		reported = append(reported, names...)
 	})
 	if !strings.Contains(string(stamped), "9007199254740993") || !strings.Contains(string(stamped), "traceparent") {
@@ -329,7 +329,7 @@ func TestStampStatelessMetaFiltersUpstreamCapabilities(t *testing.T) {
 	// No upstream declaration: the synthesized object is unchanged, and
 	// nothing is reported. Existing stamp tests cover that path's bytes.
 	var called bool
-	plain := stampStatelessMeta(context.Background(), params, StatelessProtocolVersion, nil, func([]string) {
+	plain := stampStatelessMeta(context.Background(), params, "srv", StatelessProtocolVersion, nil, func([]string) {
 		called = true
 	})
 	if called {
@@ -345,7 +345,7 @@ func TestStampStatelessMetaMalformedCapabilities(t *testing.T) {
 	params := json.RawMessage(`{"name":"t"}`)
 	for _, caps := range []string{`null`, `[]`, `"x"`} {
 		ctx := withUpstreamClientCapabilities(context.Background(), json.RawMessage(caps))
-		stamped := stampStatelessMeta(ctx, params, StatelessProtocolVersion, nil, nil)
+		stamped := stampStatelessMeta(ctx, params, "srv", StatelessProtocolVersion, nil, nil)
 		meta := stampedMeta(t, stamped)
 		got, ok := meta[metaKeyClientCapabilities]
 		if !ok {
@@ -374,7 +374,7 @@ func TestStampStatelessMetaPreservesSiblingBytes(t *testing.T) {
 	// Sibling values must pass through byte-exact: a decode through
 	// map[string]any would rewrite 2^53+1 as a float64 and corrupt it.
 	params := json.RawMessage(`{"name":"t","arguments":{"big_id":9007199254740993,"exp":1e2,"s":"x"}}`)
-	stamped := stampStatelessMeta(context.Background(), params, StatelessProtocolVersion, nil, nil)
+	stamped := stampStatelessMeta(context.Background(), params, "srv", StatelessProtocolVersion, nil, nil)
 	for _, literal := range []string{"9007199254740993", "1e2"} {
 		if !strings.Contains(string(stamped), literal) {
 			t.Errorf("stamping corrupted sibling value %s: %s", literal, stamped)

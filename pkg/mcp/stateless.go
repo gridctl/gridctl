@@ -141,6 +141,124 @@ func stripMRTRRelay(ctx context.Context) context.Context {
 	return context.WithValue(ctx, mrtrRelayKey{}, (*mrtrRelay)(nil))
 }
 
+// codeModeInnerKey marks a context whose tool calls run inside the
+// code-mode sandbox. The sandbox reads decoded results and cannot poll a
+// task, so those calls never negotiate Tasks.
+type codeModeInnerKey struct{}
+
+func withCodeModeInner(ctx context.Context) context.Context {
+	return context.WithValue(ctx, codeModeInnerKey{}, true)
+}
+
+func codeModeInnerFromContext(ctx context.Context) bool {
+	v, _ := ctx.Value(codeModeInnerKey{}).(bool)
+	return v
+}
+
+// tasksCarriageKey holds the name of the one server a request may carry
+// the upstream Tasks declaration to. An empty name grants nothing and
+// shadows any grant an outer context held.
+type tasksCarriageKey struct{}
+
+func tasksCarriageFromContext(ctx context.Context) string {
+	v, _ := ctx.Value(tasksCarriageKey{}).(string)
+	return v
+}
+
+// withTasksCarriage returns ctx with a Tasks carriage decision for the
+// named target server. Carriage is granted only when the call is not a
+// code-mode inner call, the caller's single visible Tasks-declaring
+// server (the taskCapableClient rule) is server, and that server has one
+// replica. Callers invoke it once the target is known and before the
+// downstream request is stamped, so declaration, routing, and carriage
+// agree and the target is never reported as stripped for this caller.
+//
+// The decision never picks a replica. Requests whose caller did not
+// declare Tasks, or whose target is not a single-replica Tasks server,
+// return before the fleet is walked.
+func (g *Gateway) withTasksCarriage(ctx context.Context, server string) context.Context {
+	granted := ""
+	if server != "" && callerMayCarryTasks(ctx) && g.tasksCarriageCandidate(server) &&
+		g.tasksCarriageServer(ctx) == server {
+		granted = server
+	}
+	return withTasksGrant(ctx, granted)
+}
+
+// withTasksGrant records granted (possibly empty) as the carriage
+// decision, shadowing an inherited grant.
+func withTasksGrant(ctx context.Context, granted string) context.Context {
+	if granted == "" && tasksCarriageFromContext(ctx) == "" {
+		return ctx
+	}
+	return context.WithValue(ctx, tasksCarriageKey{}, granted)
+}
+
+// callerMayCarryTasks reports whether the caller declared Tasks outside
+// a code-mode inner call. Without that there is nothing to carry.
+func callerMayCarryTasks(ctx context.Context) bool {
+	return !codeModeInnerFromContext(ctx) && upstreamDeclaresTasks(upstreamClientCapabilitiesFromContext(ctx))
+}
+
+// tasksCarriageCandidate reports whether server could hold the grant:
+// a single-replica, stateless server that declares Tasks.
+func (g *Gateway) tasksCarriageCandidate(server string) bool {
+	set := g.router.GetReplicaSet(server)
+	if set == nil || set.Size() != 1 {
+		return false
+	}
+	return declaresTasksExtension(set.peekClient())
+}
+
+// tasksCarriageServer returns the server this caller's Tasks declaration
+// may be carried to, or "" when there is none. Callers that stamp several
+// targets for one request resolve it once.
+func (g *Gateway) tasksCarriageServer(ctx context.Context) string {
+	if !callerMayCarryTasks(ctx) {
+		return ""
+	}
+	name, err := g.taskCapableClientName(ctx)
+	if err != nil || !g.singleReplica(name) {
+		return ""
+	}
+	return name
+}
+
+// tasksNegotiated reports whether a call to server negotiated Tasks:
+// carriage was granted for that server and the caller declared the
+// extension.
+func (g *Gateway) tasksNegotiated(ctx context.Context, server string) bool {
+	if server == "" || tasksCarriageFromContext(ctx) != server {
+		return false
+	}
+	return upstreamDeclaresTasks(upstreamClientCapabilitiesFromContext(ctx))
+}
+
+// upstreamDeclaresTasks reports whether a clientCapabilities object
+// declares the Tasks extension. Duplicate keys resolve to the last
+// value, as the capability filter resolves them.
+func upstreamDeclaresTasks(caps json.RawMessage) bool {
+	obj, ok := jsonObject(caps)
+	if !ok {
+		return false
+	}
+	ext, ok := jsonObject(obj["extensions"])
+	if !ok {
+		return false
+	}
+	_, declared := ext[TasksExtensionID]
+	return declared
+}
+
+// singleReplica reports whether server's replica set has exactly one
+// replica now. A task created on one replica cannot be polled through
+// another: tools/call picks its replica per call and the task methods
+// pick their own, so carriage and declaration require one replica.
+func (g *Gateway) singleReplica(server string) bool {
+	set := g.router.GetReplicaSet(server)
+	return set != nil && set.Size() == 1
+}
+
 // writeStatelessResponse writes a JSON-RPC response with the given HTTP
 // status. The stateless era, unlike the handshake era, uses HTTP status
 // codes to distinguish rejection classes (400 validation, 404 unknown
@@ -434,8 +552,7 @@ func (s *StreamableHTTPServer) handleStatelessToolsCall(ctx context.Context, w h
 		return
 	}
 
-	switch result.ResultType {
-	case ResultTypeInputRequired:
+	if result.ResultType == ResultTypeInputRequired {
 		// Servers MUST NOT send input requests the client has not
 		// declared capabilities for; gridctl enforces that on behalf of
 		// origin servers it relays for.
@@ -445,12 +562,18 @@ func (s *StreamableHTTPServer) handleStatelessToolsCall(ctx context.Context, w h
 				fmt.Sprintf("tool requires the %q client capability, which the request did not declare", missing)))
 			return
 		}
-	case "":
-		// A legacy downstream's result has no resultType; synthesize
-		// the required field when bridging to a modern client.
-		result.ResultType = ResultTypeComplete
 	}
-	writeStatelessResponse(w, http.StatusOK, jsonrpc.NewSuccessResponse(req.ID, result))
+	// A legacy downstream's result has no resultType; the wire function
+	// synthesizes the required field as a key-level merge, so the decoded
+	// view is never the source of the response. Any other resultType
+	// passed the same gates, bound, observation, and run classification
+	// as complete and is relayed as the server sent it.
+	wire, err := statelessToolResultWire(result)
+	if err != nil {
+		writeStatelessResponse(w, http.StatusOK, jsonrpc.NewErrorResponse(req.ID, jsonrpc.InternalError, err.Error()))
+		return
+	}
+	writeStatelessResponse(w, http.StatusOK, jsonrpc.NewSuccessResponse(req.ID, wire))
 }
 
 // missingInputCapability shallow-inspects the method of each relayed
@@ -492,22 +615,32 @@ func missingInputCapability(inputRequests, clientCapabilities json.RawMessage) s
 	return missing
 }
 
-// handleStatelessTask proxies a tasks-extension method. The extension is
-// not declared in either direction until the raw tools/call relay lands,
-// so a compliant server refuses these methods. gridctl does no task
-// bookkeeping: the request is relayed verbatim to the one stateless
+// handleStatelessTask proxies a tasks-extension method. gridctl does no
+// task bookkeeping: the request is relayed verbatim to the one stateless
 // downstream server visible to the caller that declares the tasks
-// extension. A caller who cannot see that server gets the same error as
-// a gateway with no declaring server, and nothing is sent downstream.
-// With several visible declaring servers a bare task handle is not
-// routable without gateway-side state, which the extension proxy
-// deliberately does not keep, so that configuration is rejected.
+// extension, with the caller's Tasks declaration carried when that
+// server has one replica. A multi-replica server receives the request
+// without the declaration and answers as the extension requires. A
+// caller who cannot see that server gets the same error as a gateway
+// with no declaring server, and nothing is sent downstream. With several
+// visible declaring servers a bare task handle is not routable without
+// gateway-side state, which the extension proxy deliberately does not
+// keep, so that configuration is rejected. The result is not truncated,
+// converted, metered, or recorded as a run.
 func (s *StreamableHTTPServer) handleStatelessTask(ctx context.Context, w http.ResponseWriter, req *jsonrpc.Request) {
-	client, err := s.gateway.taskCapableClient(ctx)
+	name, client, err := s.gateway.taskCapableClient(ctx)
 	if err != nil {
 		writeStatelessResponse(w, http.StatusOK, jsonrpc.NewErrorResponse(req.ID, jsonrpc.InvalidParams, err.Error()))
 		return
 	}
+	// Resolution inspects the fleet without picking; the dispatch itself
+	// takes one pick, as every other relayed request does.
+	if replica, perr := s.gateway.router.PickServer(name); perr == nil {
+		if picked, ok := replica.Client().(rawRelayer); ok {
+			client = picked
+		}
+	}
+	ctx = s.gateway.withTasksCarriage(ctx, name)
 	result, err := client.RelayRaw(ctx, req.Method, req.Params)
 	if err != nil {
 		if rpcErr := rpcErrorFrom(err); rpcErr != nil {
@@ -530,9 +663,14 @@ func (s *StreamableHTTPServer) handleStatelessTask(ctx context.Context, w http.R
 // the downstream fleet.
 func (g *Gateway) HandleServerDiscover(ctx context.Context) *DiscoverResult {
 	caps := g.advertisedCapabilities(EraStateless)
-	// Tasks is not declared while tools/call truncates CreateTaskResult.
-	// The raw-relay item restores it, scoped to the caller, and no other
-	// change may put it back.
+	// Tasks is declared per caller, under the same rule as routing and
+	// carriage: exactly one visible declaring server, with one replica.
+	if name, _, err := g.taskCapableClient(ctx); err == nil && g.singleReplica(name) {
+		if caps.Extensions == nil {
+			caps.Extensions = make(map[string]json.RawMessage, 1)
+		}
+		caps.Extensions[TasksExtensionID] = json.RawMessage(`{}`)
+	}
 
 	info := g.ServerInfo()
 	if group := GroupFromContext(ctx); group != "" {
@@ -681,41 +819,61 @@ type rawRelayer interface {
 // when that server implements rawRelayer; a declaring server that cannot
 // relay still counts, and a count of one with no relay is the no-server
 // error.
+//
+// Each set is inspected without a Pick, so resolution never advances a
+// round-robin cursor; the relay returned is the set's first pickable
+// replica, and a multi-replica server never receives carriage.
 func (g *Gateway) resolveTaskCapableServer(visible func(server string) bool) (name string, relay rawRelayer, count int) {
-	for _, c := range g.router.Clients() {
-		src, ok := c.(interface {
-			Era() ProtocolEra
-			DownstreamCapabilities() Capabilities
-			Name() string
-		})
-		if !ok || src.Era() != EraStateless {
+	for _, set := range g.router.ReplicaSets() {
+		c := set.peekClient()
+		if !declaresTasksExtension(c) {
 			continue
 		}
-		if _, declared := src.DownstreamCapabilities().Extensions[TasksExtensionID]; !declared {
-			continue
-		}
-		if visible != nil && !visible(src.Name()) {
+		if visible != nil && !visible(c.Name()) {
 			continue
 		}
 		count++
 		if r, ok := c.(rawRelayer); ok {
-			name, relay = src.Name(), r
+			name, relay = c.Name(), r
 		}
 	}
 	return name, relay, count
 }
 
+// declaresTasksExtension reports whether c is a stateless-era client
+// whose downstream server declares the Tasks extension.
+func declaresTasksExtension(c AgentClient) bool {
+	if c == nil {
+		return false
+	}
+	src, ok := c.(interface {
+		Era() ProtocolEra
+		DownstreamCapabilities() Capabilities
+	})
+	if !ok || src.Era() != EraStateless {
+		return false
+	}
+	_, declared := src.DownstreamCapabilities().Extensions[TasksExtensionID]
+	return declared
+}
+
 // taskCapableClient resolves the single downstream client visible to the
-// caller that the tasks proxy can relay to.
-func (g *Gateway) taskCapableClient(ctx context.Context) (rawRelayer, error) {
-	_, relay, count := g.resolveTaskCapableServer(func(n string) bool {
+// caller that the tasks proxy can relay to, and its server name.
+func (g *Gateway) taskCapableClient(ctx context.Context) (string, rawRelayer, error) {
+	name, relay, count := g.resolveTaskCapableServer(func(n string) bool {
 		return g.serverVisible(ctx, n)
 	})
 	switch {
 	case count > 1:
-		return nil, fmt.Errorf("multiple servers declare the %s extension; task handles cannot be routed without gateway-side task state, which gridctl does not keep", TasksExtensionID)
+		return "", nil, fmt.Errorf("multiple servers declare the %s extension; task handles cannot be routed without gateway-side task state, which gridctl does not keep", TasksExtensionID)
 	case count == 0 || relay == nil:
-		return nil, fmt.Errorf("no connected server declares the %s extension", TasksExtensionID)
+		return "", nil, fmt.Errorf("no connected server declares the %s extension", TasksExtensionID)
 	}
-	return relay, nil
+	return name, relay, nil
+}
+
+// taskCapableClientName is taskCapableClient without the relay.
+func (g *Gateway) taskCapableClientName(ctx context.Context) (string, error) {
+	name, _, err := g.taskCapableClient(ctx)
+	return name, err
 }

@@ -85,7 +85,7 @@ func TestFilterClientCapabilities(t *testing.T) {
 	}
 	for _, tt := range tests {
 		t.Run(tt.name, func(t *testing.T) {
-			got, stripped := filterClientCapabilities(json.RawMessage(tt.in))
+			got, stripped := filterClientCapabilities(json.RawMessage(tt.in), false)
 			if tt.same {
 				if string(got) != tt.in {
 					t.Fatalf("filtered = %s, want input bytes unchanged", got)
@@ -120,7 +120,7 @@ func TestFilterClientCapabilities(t *testing.T) {
 
 func TestFilterClientCapabilities_Malformed(t *testing.T) {
 	for _, in := range []string{`null`, `[]`, `"x"`, `1`, `true`} {
-		got, stripped := filterClientCapabilities(json.RawMessage(in))
+		got, stripped := filterClientCapabilities(json.RawMessage(in), false)
 		if string(got) != "{}" {
 			t.Fatalf("%s filtered = %s, want {}", in, got)
 		}
@@ -131,7 +131,7 @@ func TestFilterClientCapabilities_Malformed(t *testing.T) {
 			t.Fatalf("%s result is not an object", in)
 		}
 	}
-	got, stripped := filterClientCapabilities(json.RawMessage(`{"elicitation":{},"extensions":[]}`))
+	got, stripped := filterClientCapabilities(json.RawMessage(`{"elicitation":{},"extensions":[]}`), false)
 	if string(got) != `{"elicitation":{}}` {
 		t.Fatalf("non-object extensions filtered = %s", got)
 	}

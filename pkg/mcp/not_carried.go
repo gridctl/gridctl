@@ -17,11 +17,13 @@ const (
 	// before the overflow row. The overflow row is extra.
 	maxNotCarriedExtensions = 8
 
-	// tasksNotCarriedLabel is the tasks row while the gateway does not
-	// declare Tasks to the downstream server. Drop the row when Tasks is
-	// carried end to end. This function sees one server, so the label does
-	// not vary by how many servers declare the extension.
-	tasksNotCarriedLabel = "tasks (not declared to this server)"
+	// tasksNotCarriedLabel is the tasks row for a server that declares
+	// Tasks and has no Tasks strip recorded. Task creation and the task
+	// methods are relayed to the caller's single visible, single-replica
+	// Tasks server; task status notifications on subscriptions/listen are
+	// not. This function sees one server, so the label does not vary by
+	// how many servers declare the extension.
+	tasksNotCarriedLabel = "task status notifications (not relayed on subscriptions/listen)"
 
 	notCarriedUnprintableExtension = "extension (unprintable identifier)"
 	notCarriedUnprintableStripped  = "stripped (unprintable name)"
