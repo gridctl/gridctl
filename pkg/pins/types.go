@@ -55,14 +55,23 @@ type ServerPins struct {
 // schemas so a schema-only drift can show what changed; like Findings they are
 // derived data (an older gridctl rewriting the file drops them, and pins
 // recorded before schema capture simply lack them), so no file-version bump.
+// Title, Annotations, Execution, and Meta record the remaining h3 fields
+// (Annotations, Execution, and Meta in canonical form, never empty once
+// captured) and are covered by the version 3 bump: an older gridctl refuses
+// the file instead of dropping them. All three canonical fields empty means
+// the pin predates their capture.
 type PinRecord struct {
 	Hash         string    `json:"hash"`
 	Name         string    `json:"name"`
+	Title        string    `json:"title,omitempty"`
 	Description  string    `json:"description,omitempty"`
 	PinnedAt     time.Time `json:"pinned_at"`
 	Findings     []Finding `json:"findings,omitempty"`
 	InputSchema  string    `json:"input_schema,omitempty"`
 	OutputSchema string    `json:"output_schema,omitempty"`
+	Annotations  string    `json:"annotations,omitempty"`
+	Execution    string    `json:"execution,omitempty"`
+	Meta         string    `json:"meta,omitempty"`
 }
 
 // AddedTool is a live tool that is not in the pin record. Hash, schemas, and
@@ -71,9 +80,13 @@ type PinRecord struct {
 type AddedTool struct {
 	Name         string
 	Hash         string
+	Title        string
 	Description  string
 	InputSchema  string
 	OutputSchema string
+	Annotations  string
+	Execution    string
+	Meta         string
 	Findings     []Finding
 }
 
@@ -110,18 +123,27 @@ func (r *VerifyResult) HasDrift() bool {
 // where the pin predates schema capture: the old schemas are unrecoverable,
 // so the hash move may include a schema change that cannot be shown. It is
 // reported alongside description when the prose also moved.
+// ChangeKindMetadataUncaptured is the same state for title, annotations,
+// execution, and _meta on pins recorded before h3.
 const (
-	ChangeKindDescription      = "description"
-	ChangeKindInputSchema      = "input_schema"
-	ChangeKindOutputSchema     = "output_schema"
-	ChangeKindSchemaUncaptured = "schema_uncaptured"
+	ChangeKindDescription        = "description"
+	ChangeKindInputSchema        = "input_schema"
+	ChangeKindOutputSchema       = "output_schema"
+	ChangeKindSchemaUncaptured   = "schema_uncaptured"
+	ChangeKindTitle              = "title"
+	ChangeKindAnnotations        = "annotations"
+	ChangeKindExecution          = "execution"
+	ChangeKindMeta               = "meta"
+	ChangeKindMetadataUncaptured = "metadata_uncaptured"
 )
 
 // ToolDiff describes a change in a single tool's definition.
 // Findings are poisoning-scan results for the NEW definition, computed at
 // verify time so the reviewer sees them beside the diff they annotate.
-// Schema fields carry canonical serializations; Old* are empty for pins
-// recorded before schema capture (see ChangeKindSchemaUncaptured).
+// Schema, annotations, execution, and meta fields carry canonical
+// serializations. New* are the live values. Old* are the recorded values,
+// empty for pins recorded before capture (see ChangeKindSchemaUncaptured and
+// ChangeKindMetadataUncaptured).
 type ToolDiff struct {
 	Name            string
 	OldHash         string
@@ -132,6 +154,14 @@ type ToolDiff struct {
 	NewInputSchema  string
 	OldOutputSchema string
 	NewOutputSchema string
+	OldTitle        string
+	NewTitle        string
+	OldAnnotations  string
+	NewAnnotations  string
+	OldExecution    string
+	NewExecution    string
+	OldMeta         string
+	NewMeta         string
 	ChangeKinds     []string
 	Findings        []Finding
 }

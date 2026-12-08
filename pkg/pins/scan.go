@@ -67,6 +67,8 @@ const (
 	fieldDescription  = "description"
 	fieldInputSchema  = "input_schema"
 	fieldOutputSchema = "output_schema"
+	fieldTitle        = "title"
+	fieldAnnotations  = "annotations"
 	fieldBody         = "body"
 
 	snippetMax      = 120
@@ -168,19 +170,26 @@ func compileBank(patterns []string) []*regexp.Regexp {
 }
 
 // ScanTool runs all pin-time checks (P001-P005) over one tool definition:
-// name, description, and the decoded string values of both schemas (injection
-// also hides in parameter names, enums, and defaults, so schema keys are
-// scanned too). P006 needs the cross-server inventory and lives in
-// ScanShadowing.
+// name, title, description, the decoded string values of both schemas
+// (injection also hides in parameter names, enums, and defaults, so schema
+// keys are scanned too), and the decoded strings of the canonical annotations.
+// Execution and _meta are not scanned. P006 needs the cross-server inventory
+// and lives in ScanShadowing.
 func ScanTool(t mcp.Tool) []Finding {
 	var findings []Finding
 	findings = append(findings, scanText(fieldName, t.Name)...)
+	findings = append(findings, scanText(fieldTitle, t.Title)...)
 	findings = append(findings, scanText(fieldDescription, t.Description)...)
 	if blob := schemaText(t.InputSchema); blob != "" {
 		findings = append(findings, scanText(fieldInputSchema, blob)...)
 	}
 	if blob := schemaText(t.OutputSchema); blob != "" {
 		findings = append(findings, scanText(fieldOutputSchema, blob)...)
+	}
+	if canon, err := canonicalAnnotations(t.Annotations); err == nil && canon != "{}" {
+		if blob := schemaText(json.RawMessage(canon)); blob != "" {
+			findings = append(findings, scanText(fieldAnnotations, blob)...)
+		}
 	}
 
 	sortFindings(findings)

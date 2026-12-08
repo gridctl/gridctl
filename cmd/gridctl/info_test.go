@@ -31,6 +31,9 @@ func TestInfoSchemasMatchConstants(t *testing.T) {
 	if schemas.ImportLock != skills.ImportLockVersion {
 		t.Errorf("import_lock = %d, want %d", schemas.ImportLock, skills.ImportLockVersion)
 	}
+	if pins.FileVersion != "3" {
+		t.Errorf("pins.FileVersion = %q, want 3", pins.FileVersion)
+	}
 	if schemas.ToolPins != pins.FileVersion {
 		t.Errorf("tool_pins = %q, want %q", schemas.ToolPins, pins.FileVersion)
 	}

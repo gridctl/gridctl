@@ -79,6 +79,20 @@ func TestCheckPreswap_Refusals(t *testing.T) {
 		assertHas(t, got.Refusals, "the daemon for netops will not start otherwise")
 	})
 
+	t.Run("tool pins version 3 against a version 3 target", func(t *testing.T) {
+		dir := preswapHome(t)
+		writeJSON(t, filepath.Join(dir, "state", "netops.json"), `{"schema_version":2,"stack_name":"netops","pid":1}`)
+		writeJSON(t, filepath.Join(dir, "pins", "netops.json"), `{"version":"3"}`)
+		reads3 := *target
+		reads3.ToolPins = "3"
+		got := mustPreswap(t, pinInput(t, dir, &reads3, own))
+		for _, r := range got.Refusals {
+			if strings.Contains(r, "pins") {
+				t.Fatalf("version 3 pin file refused against a target that reads 3: %v", got.Refusals)
+			}
+		}
+	})
+
 	t.Run("skill pins", func(t *testing.T) {
 		dir := preswapHome(t)
 		writeJSON(t, filepath.Join(dir, "state", "netops.json"), `{"schema_version":2,"stack_name":"netops","pid":1}`)
