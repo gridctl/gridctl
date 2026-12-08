@@ -296,7 +296,7 @@ Two caveats. Projecting the same skill to both `claude-code` and `agents` makes 
 
 ## Skill pins and exposure policy
 
-Skills are natural-language documents that agents obey, and after import nothing used to watch them: a git sync or an on-disk edit reached every linked client with no consent gate. Skill pins close that gap with the same trust-on-first-use model tool definitions get from [schema pins](./cli-reference.md#pins-tofu-schema-pinning).
+Skills are natural-language documents that agents obey, and after import nothing used to watch them: a git sync or an on-disk edit reached every linked client with no consent gate. Skill pins close that gap with the same trust-on-first-use model tool definitions get from [schema pins](./cli-reference.md#pins-tofu-schema-pinning). Skill pin drift is recorded and reported, and it does not stop the skill from being served; hooks are the kind whose changed bytes are held until approved (see [Hooks](hooks.md#re-import-holds-changed-bytes)).
 
 **Pins.** When the daemon first observes a skill, it silently records per-file SHA-256 digests over the whole document set: the canonical `SKILL.md` (hashed on its parse-rendered form, so frontmatter normalization from imports and editor saves never manufactures drift) plus every supporting file. Any later content change flips the skill to **pin drift**, which persists until a human approves (re-pins) or resets — the daemon never auto-clears it. Pin drift is a different fact from the Library's sync drift (local edits vs the last git import); both can be true at once. Pins live at `~/.gridctl/pins/skills/<stack>.json`, and pinning has no toggle: silent first-pinning is its only effect until something changes.
 

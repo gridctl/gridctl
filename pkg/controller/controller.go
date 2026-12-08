@@ -464,6 +464,15 @@ func (sc *StackController) Deploy(ctx context.Context) error {
 		}
 	}
 
+	// Name the default pin action when the stack leaves it unset. Unlike the
+	// two passes above, this also runs in foreground: nothing logs it
+	// through slog, so it cannot duplicate.
+	if printer != nil {
+		if notice := schemaPinningDefaultActionNotice(stack); notice != "" {
+			printer.Info(notice)
+		}
+	}
+
 	// Start containers
 	rt, err := sc.createRuntime()
 	if err != nil {

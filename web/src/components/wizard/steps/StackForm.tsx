@@ -805,7 +805,7 @@ export function StackForm({ data, onChange, errors, revealKey, onRemoveItem }: S
               >
                 <option value="">Default (warn)</option>
                 <option value="warn">Warn (log and continue)</option>
-                <option value="block">Block (reject tool calls)</option>
+                <option value="block">Block (hold the server until approved)</option>
               </select>
             </div>
           )}

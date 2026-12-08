@@ -240,6 +240,31 @@ func resolveSchemaPinning(stack *config.Stack) (enabled bool, action string, sca
 	return enabled, action, scan, sp.ScanIgnore
 }
 
+// schemaPinningDefaultActionNotice returns the apply notice for a stack that
+// pins at least one enabled server and leaves schema_pinning.action unset,
+// so drift falls back to warn. It reads the raw Action field: an explicit
+// warn is silent. It returns "" when no notice applies.
+func schemaPinningDefaultActionNotice(stack *config.Stack) string {
+	if stack == nil {
+		return ""
+	}
+	if enabled, _, _, _ := resolveSchemaPinning(stack); !enabled {
+		return ""
+	}
+	if g := stack.Gateway; g != nil && g.Security != nil && g.Security.SchemaPinning != nil && g.Security.SchemaPinning.Action != "" {
+		return ""
+	}
+	for i := range stack.MCPServers {
+		srv := &stack.MCPServers[i]
+		if srv.IsEnabled() && (srv.PinSchemas == nil || *srv.PinSchemas) {
+			return "schema pinning: drift is logged and the changed definitions keep being served (action defaults to warn). " +
+				"Set gateway.security.schema_pinning.action: block to hold a drifted server until 'gridctl pins approve', " +
+				"or action: warn to silence this notice"
+		}
+	}
+	return ""
+}
+
 // applyReloadedGatewaySettings applies live gateway settings after a
 // non-initial reload that changed one of them. Stackless initialize does
 // not call it. Restart-only fields are refused before this hook runs. The
