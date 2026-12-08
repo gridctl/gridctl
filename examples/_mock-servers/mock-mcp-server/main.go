@@ -527,15 +527,7 @@ func handleModernMCP(w http.ResponseWriter, req Request) {
 		}
 		recordToolCall(params.Name)
 		if tasksMode && declaresTasks(caps) {
-			sendResult(w, req.ID, createTaskResult{
-				ResultType:     "task",
-				TaskID:         "task-1",
-				Status:         "working",
-				CreatedAt:      "2026-12-02T00:00:00Z",
-				LastUpdatedAt:  "2026-12-02T00:00:00Z",
-				TTLMs:          60000,
-				PollIntervalMs: 1000,
-			})
+			sendResult(w, req.ID, mockTask("task"))
 			return
 		}
 		if params.Name == "ask_secret" {
@@ -549,6 +541,13 @@ func handleModernMCP(w http.ResponseWriter, req Request) {
 		}
 		sendResult(w, req.ID, result)
 
+	case "tasks/get":
+		if tasksMode {
+			handleTasksGet(w, req)
+			return
+		}
+		sendModernMethodNotFound(w, req)
+
 	case "initialize":
 		// A modern-only server SHOULD name its supported versions in
 		// any error it returns to initialize; this may be the only
@@ -558,14 +557,18 @@ func handleModernMCP(w http.ResponseWriter, req Request) {
 	default:
 		// The modern generation removed ping and logging/setLevel;
 		// unknown methods get 404 with -32601.
-		w.Header().Set("Content-Type", "application/json")
-		w.WriteHeader(http.StatusNotFound)
-		json.NewEncoder(w).Encode(Response{
-			JSONRPC: "2.0",
-			ID:      req.ID,
-			Error:   &Error{Code: -32601, Message: "Method not found"},
-		})
+		sendModernMethodNotFound(w, req)
 	}
+}
+
+func sendModernMethodNotFound(w http.ResponseWriter, req Request) {
+	w.Header().Set("Content-Type", "application/json")
+	w.WriteHeader(http.StatusNotFound)
+	json.NewEncoder(w).Encode(Response{
+		JSONRPC: "2.0",
+		ID:      req.ID,
+		Error:   &Error{Code: -32601, Message: "Method not found"},
+	})
 }
 
 // askSecretState is the exact requestState the ask_secret tool issues;
@@ -718,7 +721,8 @@ func sendSSE(w http.ResponseWriter, resp Response) {
 
 // createTaskResult is the SEP-2663 shape returned when -tasks is set
 // and the request declares the tasks extension. An ordinary tools/call
-// result is returned otherwise.
+// result is returned otherwise. tasks/get returns the same task with
+// resultType complete.
 type createTaskResult struct {
 	ResultType     string `json:"resultType"`
 	TaskID         string `json:"taskId"`
@@ -727,6 +731,39 @@ type createTaskResult struct {
 	LastUpdatedAt  string `json:"lastUpdatedAt"`
 	TTLMs          int64  `json:"ttlMs"`
 	PollIntervalMs int64  `json:"pollIntervalMs"`
+}
+
+// mockTaskID is the one task the -tasks fixture creates.
+const mockTaskID = "task-1"
+
+func mockTask(resultType string) createTaskResult {
+	return createTaskResult{
+		ResultType:     resultType,
+		TaskID:         mockTaskID,
+		Status:         "working",
+		CreatedAt:      "2026-12-02T00:00:00Z",
+		LastUpdatedAt:  "2026-12-02T00:00:00Z",
+		TTLMs:          60000,
+		PollIntervalMs: 1000,
+	}
+}
+
+// handleTasksGet answers tasks/get for the created task. SEP-2663
+// requires -32021 when the request did not declare the extension.
+func handleTasksGet(w http.ResponseWriter, req Request) {
+	caps := noteLastCapabilities(req.Params)
+	if !declaresTasks(caps) {
+		sendError(w, req.ID, -32021, "the request did not declare the io.modelcontextprotocol/tasks extension")
+		return
+	}
+	var params struct {
+		TaskID string `json:"taskId"`
+	}
+	if err := json.Unmarshal(req.Params, &params); err != nil || params.TaskID != mockTaskID {
+		sendError(w, req.ID, -32602, "Unknown task")
+		return
+	}
+	sendResult(w, req.ID, mockTask("complete"))
 }
 
 func discoverCapabilities() Capabilities {

@@ -851,26 +851,70 @@ func TestDifferentialComparator_Negative(t *testing.T) {
 		}
 	})
 
-	t.Run("near miss R09 ui and tasks", func(t *testing.T) {
+	t.Run("near miss R09 ui", func(t *testing.T) {
 		ctx := base
 		ctx.Expected = []string{"R09"}
-		direct := `{"_meta":{"io.modelcontextprotocol/clientCapabilities":{"extensions":{"io.modelcontextprotocol/ui":{},"io.modelcontextprotocol/tasks":{}}}}}`
-		gateway := `{"_meta":{"io.modelcontextprotocol/clientCapabilities":{"extensions":{}}}}`
+		direct := `{"_meta":{"io.modelcontextprotocol/clientCapabilities":{"extensions":{"io.modelcontextprotocol/ui":{}}}}}`
+		gateway := `{"_meta":{"io.modelcontextprotocol/clientCapabilities":{}}}`
 		rep := compareRaw(t, ctx, []byte(direct), []byte(gateway))
 		if !hasPrefix(rep.lines, "undeclared difference") || !linesContain(rep.lines, "row R09") {
-			t.Fatalf("ui or tasks extension was claimed by R09: %v", rep.lines)
+			t.Fatalf("ui extension was claimed by R09: %v", rep.lines)
 		}
 	})
 
-	t.Run("near miss G02 content without taskId", func(t *testing.T) {
+	t.Run("R09 claims a Tasks strip", func(t *testing.T) {
 		ctx := base
-		ctx.Expected = []string{"G02"}
+		ctx.Expected = []string{"R09"}
+		for _, gateway := range []string{
+			`{"_meta":{"io.modelcontextprotocol/clientCapabilities":{"extensions":{"io.modelcontextprotocol/ui":{}}}}}`,
+			`{"_meta":{"io.modelcontextprotocol/clientCapabilities":{}}}`,
+		} {
+			direct := `{"_meta":{"io.modelcontextprotocol/clientCapabilities":{"extensions":{"io.modelcontextprotocol/ui":{},"io.modelcontextprotocol/tasks":{}}}}}`
+			if gateway == `{"_meta":{"io.modelcontextprotocol/clientCapabilities":{}}}` {
+				direct = `{"_meta":{"io.modelcontextprotocol/clientCapabilities":{"extensions":{"io.modelcontextprotocol/tasks":{}}}}}`
+			}
+			rep := compareRaw(t, ctx, []byte(direct), []byte(gateway))
+			if len(rep.lines) != 0 {
+				t.Fatalf("Tasks strip was not claimed by R09: %v", rep.lines)
+			}
+		}
+	})
+
+	t.Run("near miss R09 Tasks for the caller's task server", func(t *testing.T) {
+		ctx := base
+		ctx.Expected = []string{"R09"}
 		ctx.Features = map[string]bool{"tasks": true}
-		direct := `{"result":{"resultType":"complete"}}`
-		gateway := `{"result":{"resultType":"complete","content":[{"type":"text","text":"x"}]}}`
+		direct := `{"_meta":{"io.modelcontextprotocol/clientCapabilities":{"extensions":{"io.modelcontextprotocol/tasks":{}}}}}`
+		gateway := `{"_meta":{"io.modelcontextprotocol/clientCapabilities":{}}}`
 		rep := compareRaw(t, ctx, []byte(direct), []byte(gateway))
-		if !hasPrefix(rep.lines, "undeclared difference") || !linesContain(rep.lines, "row G02") {
-			t.Fatalf("content without taskId was claimed by G02: %v", rep.lines)
+		if !hasPrefix(rep.lines, "undeclared difference") || !linesContain(rep.lines, "row R09") {
+			t.Fatalf("a Tasks strip on the caller's task server was claimed by R09: %v", rep.lines)
+		}
+	})
+
+	t.Run("R13 claims a task result on a handshake client", func(t *testing.T) {
+		ctx := base
+		ctx.Pair = generationPair{genHandshake, genStateless}
+		ctx.Method = "tools/call"
+		ctx.Expected = []string{"R13"}
+		direct := `{"result":{"resultType":"task","taskId":"t1","status":"working"}}`
+		gateway := `{"result":{"content":[{"type":"text","text":` + jsonString(handshakeReplacementText("task")) + `}],"isError":true}}`
+		rep := compareRaw(t, ctx, []byte(direct), []byte(gateway))
+		if len(rep.lines) != 0 {
+			t.Fatalf("task replacement was not claimed by R13: %v", rep.lines)
+		}
+	})
+
+	t.Run("near miss R13 complete result", func(t *testing.T) {
+		ctx := base
+		ctx.Pair = generationPair{genHandshake, genStateless}
+		ctx.Method = "tools/call"
+		ctx.Expected = []string{"R13"}
+		direct := `{"result":{"resultType":"complete","content":[{"type":"text","text":"ok"}]}}`
+		gateway := `{"result":{"content":[{"type":"text","text":` + jsonString(handshakeReplacementText("task")) + `}],"isError":true}}`
+		rep := compareRaw(t, ctx, []byte(direct), []byte(gateway))
+		if !hasPrefix(rep.lines, "undeclared difference") {
+			t.Fatalf("a replaced complete result was claimed by R13: %v", rep.lines)
 		}
 	})
 
