@@ -37,17 +37,30 @@ type pinsToolDiff struct {
 	GroupsRewriting []string `json:"groups_rewriting,omitempty"`
 }
 
+// pinsAddedTool is one live tool that is not in the pin record. Findings merge
+// the verify-time scan with the cross-server shadowing check (P006).
+type pinsAddedTool struct {
+	Name         string         `json:"name"`
+	Hash         string         `json:"hash"`
+	Description  string         `json:"description"`
+	InputSchema  string         `json:"input_schema"`
+	OutputSchema string         `json:"output_schema"`
+	Findings     []pins.Finding `json:"findings"`
+}
+
 // pinsDiffResponse is the document returned by GET /api/pins/{server}/diff.
 // Slices are always non-nil so consumers see [] rather than null.
 // LiveServerHash is the fingerprint Approve would store for the live tools;
 // pass it back as expected_server_hash on approve to bind the approval to
-// this reviewed snapshot.
+// this reviewed snapshot. added_tools carries each new tool's definition.
+// new_tools is unchanged.
 type pinsDiffResponse struct {
 	Server         string              `json:"server"`
 	Status         string              `json:"status"`
 	LiveServerHash string              `json:"live_server_hash"`
 	ModifiedTools  []pinsToolDiff      `json:"modified_tools"`
 	NewTools       []string            `json:"new_tools"`
+	AddedTools     []pinsAddedTool     `json:"added_tools"`
 	RemovedTools   []string            `json:"removed_tools"`
 	LastApproval   *pinapprovals.Entry `json:"last_approval,omitempty"`
 }
@@ -61,6 +74,7 @@ func buildPinsDiffResponse(vr *pins.VerifyResult, liveServerHash string, shadow 
 		LiveServerHash: liveServerHash,
 		ModifiedTools:  make([]pinsToolDiff, 0, len(vr.ModifiedTools)),
 		NewTools:       vr.NewTools,
+		AddedTools:     make([]pinsAddedTool, 0, len(vr.AddedTools)),
 		RemovedTools:   vr.RemovedTools,
 	}
 	if resp.NewTools == nil {
@@ -68,6 +82,20 @@ func buildPinsDiffResponse(vr *pins.VerifyResult, liveServerHash string, shadow 
 	}
 	if resp.RemovedTools == nil {
 		resp.RemovedTools = []string{}
+	}
+	for _, t := range vr.AddedTools {
+		findings := append(append([]pins.Finding{}, t.Findings...), shadow[t.Name]...)
+		if findings == nil {
+			findings = []pins.Finding{}
+		}
+		resp.AddedTools = append(resp.AddedTools, pinsAddedTool{
+			Name:         t.Name,
+			Hash:         t.Hash,
+			Description:  t.Description,
+			InputSchema:  t.InputSchema,
+			OutputSchema: t.OutputSchema,
+			Findings:     findings,
+		})
 	}
 	for _, d := range vr.ModifiedTools {
 		findings := append(append([]pins.Finding{}, d.Findings...), shadow[d.Name]...)
@@ -253,6 +281,11 @@ func (s *Server) handlePinsDiff(w http.ResponseWriter, r *http.Request) {
 		func(toolName string) []string {
 			return s.gateway.CurrentGroupPolicy().GroupsRewritingTool(mcp.PrefixTool(serverName, toolName))
 		})
+	// A held addition is drift even though no pinned tool was modified.
+	// Warn mode keeps the store's new_tools status.
+	if len(resp.AddedTools) > 0 && len(resp.ModifiedTools) == 0 && s.gateway.PinAction() == "block" {
+		resp.Status = pins.StatusDrift
+	}
 	if sp, ok := store.GetServer(serverName); ok && len(sp.Approvals) > 0 {
 		latest := sp.Approvals[0]
 		resp.LastApproval = &latest

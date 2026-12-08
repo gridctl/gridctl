@@ -3,6 +3,7 @@ package mcp
 import (
 	"context"
 	"encoding/json"
+	"errors"
 	"fmt"
 	"log/slog"
 	"sync"
@@ -514,22 +515,65 @@ func (r *RPCClient) initializeHandshake(ctx context.Context) error {
 	return nil
 }
 
+// stagedToolRefresher fetches tools/list without publishing the result.
+// staged is the list Tools() would present after commit (whitelist applied).
+// commit does what RefreshTools does after a successful call.
+type stagedToolRefresher interface {
+	stageTools(ctx context.Context) (staged []Tool, commit func(), err error)
+}
+
+// errStageUnavailable means the client cannot stage a list. The notification
+// path falls back to RefreshTools, then verify.
+var errStageUnavailable = errors.New("staged tool refresh unavailable")
+
 // RefreshTools fetches the current tool list from the agent.
 // If a tool whitelist has been set, only tools matching the whitelist are stored.
 func (r *RPCClient) RefreshTools(ctx context.Context) error {
+	_, commit, err := r.stageTools(ctx)
+	if err != nil {
+		return err
+	}
+	commit()
+	return nil
+}
+
+// stageTools performs the tools/list call and returns the list Tools() would
+// present, plus a commit that stores the full set and list-cache metadata.
+func (r *RPCClient) stageTools(ctx context.Context) ([]Tool, func(), error) {
 	var result ToolsListResult
 	if err := r.transport.call(ctx, "tools/list", nil, &result); err != nil {
-		return fmt.Errorf("tools/list: %w", err)
+		return nil, nil, fmt.Errorf("tools/list: %w", err)
 	}
+	staged := listedTools(result.Tools, r.toolWhitelistCopy())
+	commit := func() {
+		r.SetTools(result.Tools)
+		// Stateless-era servers report cache metadata on list results; feed
+		// it into the gateway's aggregation. Legacy servers leave it nil
+		// (unknowable), which pins the aggregate TTL to zero.
+		if result.TTLMs != nil {
+			r.SetListCacheMeta(*result.TTLMs, result.CacheScope)
+		}
+	}
+	return staged, commit, nil
+}
 
-	r.SetTools(result.Tools)
-	// Stateless-era servers report cache metadata on list results; feed
-	// it into the gateway's aggregation. Legacy servers leave it nil
-	// (unknowable), which pins the aggregate TTL to zero.
-	if result.TTLMs != nil {
-		r.SetListCacheMeta(*result.TTLMs, result.CacheScope)
+func (b *ClientBase) toolWhitelistCopy() []string {
+	b.mu.RLock()
+	defer b.mu.RUnlock()
+	return append([]string(nil), b.toolWhitelist...)
+}
+
+// listedTools returns tools as Tools() would present them. An empty whitelist
+// means every tool; filterTools is only applied when a whitelist is set.
+func listedTools(tools []Tool, whitelist []string) []Tool {
+	if len(whitelist) == 0 {
+		return append([]Tool(nil), tools...)
 	}
-	return nil
+	filtered := filterTools(tools, whitelist)
+	if filtered == nil {
+		return []Tool{}
+	}
+	return filtered
 }
 
 // CallTool invokes a tool on the downstream agent.

@@ -408,7 +408,7 @@ func TestCLIToolsCall_HTTPAndProcess(t *testing.T) {
 		tools := set.Replicas()[0].Client().Tools()
 		store := pins.NewWithPath(t.TempDir(), "cli-call")
 		adapter := pins.NewGatewayAdapter(store)
-		if _, err := adapter.VerifyOrPin("echo", tools); err != nil {
+		if _, err := adapter.VerifyOrPin("echo", tools, false); err != nil {
 			t.Fatal(err)
 		}
 		gw.SetSchemaVerifier(adapter, "block")

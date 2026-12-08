@@ -23,33 +23,46 @@ func (a *GatewayAdapter) ResetServerPins(serverName string) error {
 }
 
 // VerifyOrPin implements mcp.SchemaVerifier.
-// It delegates to PinStore.VerifyOrPin and converts the result into the
-// mcp.SchemaDrift slice that the gateway consumes.
-func (a *GatewayAdapter) VerifyOrPin(serverName string, tools []mcp.Tool) ([]mcp.SchemaDrift, error) {
-	result, err := a.store.VerifyOrPin(serverName, tools)
+// It delegates to PinStore.VerifyOrPinWith. Added is populated only when the
+// store left additions unpinned.
+func (a *GatewayAdapter) VerifyOrPin(serverName string, tools []mcp.Tool, holdAdditions bool) (mcp.SchemaVerification, error) {
+	result, err := a.store.VerifyOrPinWith(serverName, tools, VerifyOptions{HoldAdditions: holdAdditions})
 	if err != nil {
-		return nil, err
+		return mcp.SchemaVerification{}, err
 	}
-	if len(result.ModifiedTools) == 0 {
-		return nil, nil
-	}
-	drifts := make([]mcp.SchemaDrift, len(result.ModifiedTools))
-	for i, d := range result.ModifiedTools {
-		drifts[i] = mcp.SchemaDrift{
-			Name:            d.Name,
-			OldHash:         d.OldHash,
-			NewHash:         d.NewHash,
-			OldDescription:  d.OldDescription,
-			NewDescription:  d.NewDescription,
-			OldInputSchema:  d.OldInputSchema,
-			NewInputSchema:  d.NewInputSchema,
-			OldOutputSchema: d.OldOutputSchema,
-			NewOutputSchema: d.NewOutputSchema,
-			ChangeKinds:     append([]string(nil), d.ChangeKinds...),
-			Findings:        toMCPFindings(d.Findings),
+	var drifts []mcp.SchemaDrift
+	if len(result.ModifiedTools) > 0 {
+		drifts = make([]mcp.SchemaDrift, len(result.ModifiedTools))
+		for i, d := range result.ModifiedTools {
+			drifts[i] = mcp.SchemaDrift{
+				Name:            d.Name,
+				OldHash:         d.OldHash,
+				NewHash:         d.NewHash,
+				OldDescription:  d.OldDescription,
+				NewDescription:  d.NewDescription,
+				OldInputSchema:  d.OldInputSchema,
+				NewInputSchema:  d.NewInputSchema,
+				OldOutputSchema: d.OldOutputSchema,
+				NewOutputSchema: d.NewOutputSchema,
+				ChangeKinds:     append([]string(nil), d.ChangeKinds...),
+				Findings:        toMCPFindings(d.Findings),
+			}
 		}
 	}
-	return drifts, nil
+	var added []mcp.SchemaAddition
+	if result.HeldAdditions {
+		added = make([]mcp.SchemaAddition, len(result.AddedTools))
+		for i, t := range result.AddedTools {
+			added[i] = mcp.SchemaAddition{
+				Name:         t.Name,
+				Description:  t.Description,
+				InputSchema:  t.InputSchema,
+				OutputSchema: t.OutputSchema,
+				Findings:     toMCPFindings(t.Findings),
+			}
+		}
+	}
+	return mcp.SchemaVerification{Drifts: drifts, Added: added}, nil
 }
 
 // toMCPFindings converts pins findings to the mcp-side mirror type carried on

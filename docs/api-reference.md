@@ -2761,7 +2761,17 @@ curl -H "Authorization: Bearer $TOKEN" http://localhost:8180/api/pins/github/dif
       "groups_rewriting": ["deploy-tools"]
     }
   ],
-  "new_tools": [],
+  "new_tools": ["create_issue"],
+  "added_tools": [
+    {
+      "name": "create_issue",
+      "hash": "h2:added1...",
+      "description": "Create an issue.",
+      "input_schema": "{\"type\":\"object\"}",
+      "output_schema": "{}",
+      "findings": []
+    }
+  ],
   "removed_tools": [],
   "last_approval": {
     "approved_at": "2026-10-02T15:04:05Z",
@@ -2781,6 +2791,8 @@ Fields on each modified tool:
 - `old_input_schema` / `new_input_schema` / `old_output_schema` / `new_output_schema` carry the canonical (key-sorted) schema serializations. `old_*` are omitted for pins recorded before schema capture. All schema fields are omitted when empty.
 - `findings` are advisory poisoning-scan results for the new definition, including the cross-server shadowing check (`P006`).
 - `groups_rewriting` names tool groups whose overrides rewrite this tool's description; those rewrites were written against the old upstream definition.
+
+`added_tools` is always an array. Each entry is a live tool that is not in the pin record, with `name`, `hash`, `description`, `input_schema`, `output_schema`, and `findings` (including the cross-server shadowing check, `P006`). `new_tools` is unchanged and still lists those names. In block mode, a diff that has additions and no modified tools reports `status: "drift"` instead of `new_tools`. Warn mode keeps `new_tools`. `live_server_hash` includes the added definitions, so `expected_server_hash` on approve binds the approval to them.
 
 **Errors:**
 - `404` - No pins found for that server, or server not found in gateway

@@ -662,8 +662,15 @@ func mutateTools(params ToolCallParams) (ToolCallResult, bool) {
 		}
 		sampleTools[0].Description = "modified by mutate_tools"
 		return ToolCallResult{Content: []Content{{Type: "text", Text: "modified"}}}, true
+	case "rename":
+		if len(sampleTools) == 0 {
+			return ToolCallResult{Content: []Content{{Type: "text", Text: "no tools"}}, IsError: true}, false
+		}
+		sampleTools[0].Name = sampleTools[0].Name + "_renamed"
+		sampleTools[0].Description = "renamed by mutate_tools"
+		return ToolCallResult{Content: []Content{{Type: "text", Text: "renamed"}}}, true
 	default:
-		return ToolCallResult{Content: []Content{{Type: "text", Text: "action must be add or modify"}}, IsError: true}, false
+		return ToolCallResult{Content: []Content{{Type: "text", Text: "action must be add, modify, or rename"}}, IsError: true}, false
 	}
 }
 
@@ -828,11 +835,11 @@ func main() {
 	if listChanged {
 		sampleTools = append(sampleTools, Tool{
 			Name:        "mutate_tools",
-			Description: "Adds or modifies a tool and emits notifications/tools/list_changed",
+			Description: "Adds, modifies, or renames a tool and emits notifications/tools/list_changed",
 			InputSchema: map[string]any{
 				"type": "object",
 				"properties": map[string]any{
-					"action": map[string]any{"type": "string", "description": "add or modify"},
+					"action": map[string]any{"type": "string", "description": "add, modify, or rename"},
 				},
 				"required": []string{"action"},
 			},

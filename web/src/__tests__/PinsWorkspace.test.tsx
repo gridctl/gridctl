@@ -909,52 +909,67 @@ describe('PinsWorkspace', () => {
 });
 
 describe('new tools in server drift', () => {
-  it('shows the catalog description and input schema for a new tool', async () => {
+  it('renders an added tool from the diff and ignores a different catalog description', async () => {
+    vi.mocked(api.fetchPinsDiff).mockResolvedValue({
+      ...zapierDiff,
+      added_tools: [
+        {
+          name: 'brand_new_tool',
+          hash: 'h2:added',
+          description: 'Sends mail\u200b on your behalf',
+          input_schema: '{"properties":{"to":{"type":"string"}},"type":"object"}',
+          output_schema: '{"properties":{"id":{"type":"string"}},"type":"object"}',
+          findings: [{ code: 'P001', severity: 'warn', confidence: 'high', field: 'description', message: 'hidden instruction' }],
+        },
+      ],
+    });
     useStackStore.setState({
       toolCatalog: [
         {
           name: 'zapier__brand_new_tool',
-          description: 'Sends mail\u200b on your behalf',
-          inputSchema: { type: 'object', properties: { to: { type: 'string' } } },
-          outputSchema: { type: 'object', properties: { id: { type: 'string' } } },
+          description: 'catalog description that must not render',
+          inputSchema: { type: 'object', properties: { nope: { type: 'string' } } },
+          outputSchema: { type: 'object', properties: { other: { type: 'string' } } },
         },
-        // A same-suffix tool on another server must not match.
-        { name: 'other__brand_new_tool', description: 'wrong server', inputSchema: {} },
       ],
     });
     renderWorkspace();
 
     expect(await screen.findByText('New tools (pinned on approve)')).toBeInTheDocument();
-    expect(screen.getByText('Live definition from the tool catalog')).toBeInTheDocument();
+    expect(screen.queryByText('Live definition from the tool catalog')).not.toBeInTheDocument();
+    expect(screen.queryByText(/tool catalog/i)).not.toBeInTheDocument();
     expect(screen.getByText('Sends mail\\u200b on your behalf')).toBeInTheDocument();
-    expect(screen.queryByText('wrong server')).not.toBeInTheDocument();
+    expect(screen.queryByText('catalog description that must not render')).not.toBeInTheDocument();
     expect(screen.getByRole('button', { name: 'New input schema' })).toHaveAttribute('aria-expanded', 'true');
     expect(screen.getByText('"to": {')).toBeInTheDocument();
     expect(screen.getByRole('button', { name: 'New output schema' })).toBeInTheDocument();
     expect(screen.getByText('"id": {')).toBeInTheDocument();
-    expect(screen.queryByText(/Definition not available/)).not.toBeInTheDocument();
+    expect(screen.getByText('hidden instruction')).toBeInTheDocument();
+    expect(screen.queryByText(/Definition not included/)).not.toBeInTheDocument();
   });
 
-  it('says the definition is not available when the catalog lacks the tool', async () => {
+  it('says the definition is not included when the diff lacks an added_tools entry', async () => {
     renderWorkspace();
 
     expect(await screen.findByText('brand_new_tool')).toBeInTheDocument();
-    expect(screen.getByText(/Definition not available from the tool catalog/)).toBeInTheDocument();
+    expect(screen.getByText(/Definition not included in this diff/)).toBeInTheDocument();
+    expect(screen.queryByText(/tool catalog/i)).not.toBeInTheDocument();
     expect(screen.getByText('gridctl pins diff zapier')).toBeInTheDocument();
     expect(screen.getByRole('button', { name: /approve 3 changes/i })).toBeEnabled();
   });
 
-  it('fills in a new tool card when the catalog arrives after the diff', async () => {
+  it('does not fill a missing added_tools entry from a later catalog update', async () => {
     renderWorkspace();
-    expect(await screen.findByText(/Definition not available/)).toBeInTheDocument();
+    expect(await screen.findByText(/Definition not included/)).toBeInTheDocument();
 
     act(() => {
       useStackStore.setState({
         toolCatalog: [{ name: 'zapier__brand_new_tool', description: 'late arrival', inputSchema: {} }],
       });
     });
-    expect(await screen.findByText('late arrival')).toBeInTheDocument();
-    expect(screen.queryByText(/Definition not available/)).not.toBeInTheDocument();
+    expect(screen.queryByText('late arrival')).not.toBeInTheDocument();
+    expect(screen.getByText(/Definition not included/)).toBeInTheDocument();
+    expect(screen.queryByText('Live definition from the tool catalog')).not.toBeInTheDocument();
   });
 
   it('opens the confirmation for five new tools and no modified tools', async () => {

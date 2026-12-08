@@ -262,14 +262,34 @@ type ToolFinding struct {
 	Decoded    string
 }
 
+// SchemaAddition is a live tool the store left unpinned. Added is non-empty
+// only for additions the store did not pin; a warn-mode verification that
+// pins on sight leaves it empty.
+type SchemaAddition struct {
+	Name         string
+	Description  string
+	InputSchema  string
+	OutputSchema string
+	Findings     []ToolFinding
+}
+
+// SchemaVerification is one VerifyOrPin result. Drifts lists modified tools.
+// Added is non-empty only for additions the store did not pin.
+type SchemaVerification struct {
+	Drifts []SchemaDrift
+	Added  []SchemaAddition
+}
+
 // SchemaVerifier performs TOFU schema pinning for MCP tool definitions.
 // It is defined in the mcp package (rather than importing pkg/pins) to avoid
 // an import cycle: pkg/pins already imports pkg/mcp for the Tool type.
 // pkg/pins.GatewayAdapter implements this interface.
 type SchemaVerifier interface {
 	// VerifyOrPin pins tools on first use and verifies them on subsequent calls.
-	// Returns the list of modified tools (empty = no drift) and any error.
-	VerifyOrPin(serverName string, tools []Tool) ([]SchemaDrift, error)
+	// holdAdditions asks the store to leave tools that are not yet pinned
+	// unpinned. Added is non-empty only for those held additions. Drifts
+	// lists modified tools. An empty result is a clean verification.
+	VerifyOrPin(serverName string, tools []Tool, holdAdditions bool) (SchemaVerification, error)
 }
 
 // PinResetter is an optional extension of SchemaVerifier for clearing stored pin
