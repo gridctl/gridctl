@@ -22,13 +22,14 @@ import (
 	"github.com/gridctl/gridctl/pkg/pins"
 )
 
-// runSchemaPinAnnotationHold flips echo's destructiveHint on a running server
-// under block mode: the server is held, the diff names the annotations change
-// with old and new values, and approve releases it. An added tool that
-// declares a hint is then held with its annotations on the added-tool entry.
+// runSchemaPinAnnotationHold flips echo's destructiveHint from false to true
+// on a running server under block mode: the server is held, the diff names
+// the annotations change with old and new values, and approve releases it.
+// An added tool that declares a hint is then held with its annotations on
+// the added-tool entry.
 func runSchemaPinAnnotationHold(t *testing.T) {
 	t.Helper()
-	ctx, gw, apiTS, mcpTS := startPinHoldFixture(t, "block")
+	ctx, gw, apiTS, mcpTS := startPinHoldFixture(t, "block", "MOCK_ECHO_DESTRUCTIVE=false")
 	if _, err := gw.HandleToolsCall(ctx, mcp.ToolCallParams{
 		Name:      "echo__mutate_tools",
 		Arguments: map[string]any{"action": "annotate"},
@@ -61,7 +62,7 @@ func runSchemaPinAnnotationHold(t *testing.T) {
 	if mod.Name != "echo" || !slices.Equal(mod.ChangeKinds, []string{pins.ChangeKindAnnotations}) {
 		t.Fatalf("modified = %+v", mod)
 	}
-	if mod.OldAnnotations != "{}" || mod.NewAnnotations != `{"destructiveHint":true}` || !strings.HasPrefix(mod.NewHash, "h3:") {
+	if mod.OldAnnotations != `{"destructiveHint":false}` || mod.NewAnnotations != `{"destructiveHint":true}` || !strings.HasPrefix(mod.NewHash, "h3:") {
 		t.Fatalf("annotations %q -> %q (hash %s)", mod.OldAnnotations, mod.NewAnnotations, mod.NewHash)
 	}
 	approve := httpPost(t, apiTS.URL+"/api/pins/echo/approve", fmt.Sprintf(`{"expected_server_hash":%q,"reason":"reviewed the hint flip"}`, parsed.LiveServerHash))

@@ -415,12 +415,12 @@ func runSchemaPinWarnAdd(t *testing.T) {
 	t.Fatal("warn mode did not list the added tool")
 }
 
-func startPinHoldFixture(t *testing.T, action string) (context.Context, *mcp.Gateway, *httptest.Server, *httptest.Server) {
+func startPinHoldFixture(t *testing.T, action string, env ...string) (context.Context, *mcp.Gateway, *httptest.Server, *httptest.Server) {
 	t.Helper()
 	ctx, cancel := context.WithTimeout(context.Background(), 60*time.Second)
 	t.Cleanup(cancel)
 	port := freePort(t)
-	startMockCmd(t, "-port", fmt.Sprintf("%d", port), "-protocol", "2026-07-28", "-list-changed")
+	startMockCmdEnv(t, env, "-port", fmt.Sprintf("%d", port), "-protocol", "2026-07-28", "-list-changed")
 	waitForPort(t, ctx, port)
 	gw := mcp.NewGateway()
 	t.Cleanup(gw.Close)

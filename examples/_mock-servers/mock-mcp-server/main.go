@@ -698,7 +698,11 @@ func mutateTools(params ToolCallParams) (ToolCallResult, bool) {
 		sampleTools[0].Description = "renamed by mutate_tools"
 		return ToolCallResult{Content: []Content{{Type: "text", Text: "renamed"}}}, true
 	default:
-		return ToolCallResult{Content: []Content{{Type: "text", Text: "action must be add, modify, or rename"}}, IsError: true}, false
+		msg := "action must be add, annotate, modify, or rename"
+		if differentialMode {
+			msg = "action must be add, modify, or rename"
+		}
+		return ToolCallResult{Content: []Content{{Type: "text", Text: msg}}, IsError: true}, false
 	}
 }
 
