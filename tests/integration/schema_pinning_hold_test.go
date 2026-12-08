@@ -52,6 +52,12 @@ func TestSchemaPinningBlockHold(t *testing.T) {
 	t.Run("warn add", func(t *testing.T) {
 		runSchemaPinWarnAdd(t)
 	})
+	t.Run("annotation hint flip", func(t *testing.T) {
+		runSchemaPinAnnotationHold(t)
+	})
+	t.Run("upgrade from version 2", func(t *testing.T) {
+		runSchemaPinBlockUpgradeFromV2(t)
+	})
 }
 
 func runSchemaPinBlockHold(t *testing.T, protocol string) {

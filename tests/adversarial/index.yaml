@@ -356,13 +356,13 @@ scenarios:
     test: TestSchemaPinningBlockHold
     lanes: [integration, podman-integration]
     prerequisites: [subprocess]
-    expected_boundary: block mode withholds a drifted server, including one that added a tool or renamed one, from client lists, and approval releases the hold without a restart
+    expected_boundary: block mode withholds a drifted server, including one that added a tool, renamed one, or flipped a behavior hint (destructiveHint) on a tool, from client lists, and approval releases the hold without a restart; an added tool that declares a hint is held with its annotations on the diff; upgrading a version 2 pin file of clean h2 pins does not hold the server and rewrites the file as version 3 with h3 hashes
     nonclaims:
       - warn mode does not hold
       - not a proof that every operator surface hides the server
     budgets:
       max_payload_bytes: 65536
-      max_duration: 90s
+      max_duration: 120s
   - id: schema-pin-block-restart
     owner_package: tests/integration
     owner_issue: "1787"

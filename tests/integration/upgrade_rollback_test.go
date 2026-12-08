@@ -312,6 +312,59 @@ func TestUpgradeRollback_StateAware(t *testing.T) {
 		assertVersion(ctx, t, bin, home, "v9.0.2")
 	})
 
+	t.Run("tool pin version 3 against a target that reads 2", func(t *testing.T) {
+		home := filepath.Join(dir, "pin-v3-home")
+		if err := os.MkdirAll(home, 0o755); err != nil {
+			t.Fatal(err)
+		}
+		bin := upgradedInstall(ctx, t, home, newBin, copyOld)
+		// Both binaries come from this source and advertise tool_pins 3;
+		// make the retained target read version 2, as rc.10 does.
+		manifest := filepath.Join(home, ".gridctl", "versions", "manifest.json")
+		data, err := os.ReadFile(manifest)
+		if err != nil {
+			t.Fatal(err)
+		}
+		var man map[string]any
+		if err := json.Unmarshal(data, &man); err != nil {
+			t.Fatal(err)
+		}
+		for _, raw := range man["entries"].([]any) {
+			entry := raw.(map[string]any)
+			if schemas, ok := entry["schemas"].(map[string]any); ok && entry["tag"] == "v9.0.1" {
+				schemas["tool_pins"] = "2"
+			}
+		}
+		if data, err = json.Marshal(man); err != nil {
+			t.Fatal(err)
+		}
+		if err := os.WriteFile(manifest, data, 0o600); err != nil {
+			t.Fatal(err)
+		}
+		stateDir := filepath.Join(home, ".gridctl", "state")
+		if err := os.MkdirAll(stateDir, 0o755); err != nil {
+			t.Fatal(err)
+		}
+		if err := os.WriteFile(filepath.Join(stateDir, "lab.json"), []byte("{\"schema_version\":2,\"stack_name\":\"lab\",\"stack_file\":\"\",\"pid\":0}\n"), 0o600); err != nil {
+			t.Fatal(err)
+		}
+		pinDir := filepath.Join(home, ".gridctl", "pins")
+		if err := os.MkdirAll(pinDir, 0o755); err != nil {
+			t.Fatal(err)
+		}
+		if err := os.WriteFile(filepath.Join(pinDir, "lab.json"), []byte("{\"version\":\"3\"}\n"), 0o600); err != nil {
+			t.Fatal(err)
+		}
+		stdout, stderr, code := runUpgrade(ctx, t, bin, home, "", "", "upgrade", "--rollback", "--yes")
+		if code != 2 {
+			t.Fatalf("pin refusal exit = %d\nstdout: %s\nstderr: %s", code, stdout, stderr)
+		}
+		if !strings.Contains(stderr, "is version 3") || !strings.Contains(stderr, "reads version 2") {
+			t.Fatalf("stderr = %s", stderr)
+		}
+		assertVersion(ctx, t, bin, home, "v9.0.2")
+	})
+
 	t.Run("skill approvals", func(t *testing.T) {
 		home := filepath.Join(dir, "approvals-home")
 		if err := os.MkdirAll(home, 0o755); err != nil {
@@ -1318,6 +1371,12 @@ func TestUpgradeRollback_LockedStoreRestart(t *testing.T) {
 		}
 		const name = "rollback-lab"
 		_, port, pid := startUnlocked(t, bin, home, name)
+		// The pre-feature target reads tool pin version 2, so the version 3
+		// pin file the new daemon wrote would refuse the rollback before the
+		// restart check this case covers. Move it aside, as an operator would.
+		if err := os.Remove(filepath.Join(home, ".gridctl", "pins", name+".json")); err != nil && !os.IsNotExist(err) {
+			t.Fatal(err)
+		}
 
 		r = runCLI(ctx, t, bin, vaultSessionEnv(home), nil, "upgrade", "--rollback", "--restart", "--yes")
 		if r.code != 1 {

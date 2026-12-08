@@ -20,6 +20,7 @@ import (
 	"log"
 	"net/http"
 	"os"
+	"strconv"
 	"strings"
 	"sync"
 	"sync/atomic"
@@ -653,12 +654,36 @@ func mutateTools(params ToolCallParams) (ToolCallResult, bool) {
 	switch action {
 	case "add":
 		addedSeq++
-		sampleTools = append(sampleTools, Tool{
+		added := Tool{
 			Name:        fmt.Sprintf("added_tool_%d", addedSeq),
 			Description: "Added by mutate_tools",
 			InputSchema: map[string]any{"type": "object", "properties": map[string]any{}},
-		})
+		}
+		// An optional boolean destructive argument declares that hint on the
+		// added tool, for tests that review an added tool's annotations.
+		if d, ok := params.Arguments["destructive"].(bool); ok && !differentialMode {
+			added.Annotations = &ToolAnnotations{DestructiveHint: &d}
+		}
+		sampleTools = append(sampleTools, added)
 		return ToolCallResult{Content: []Content{{Type: "text", Text: "added"}}}, true
+	case "annotate":
+		if differentialMode {
+			return ToolCallResult{Content: []Content{{Type: "text", Text: "action must be add, modify, or rename"}}, IsError: true}, false
+		}
+		// Flip echo's destructiveHint: undeclared or false becomes true, true
+		// becomes false. The description and schemas stay as they were.
+		for i := range sampleTools {
+			if sampleTools[i].Name != "echo" {
+				continue
+			}
+			next := true
+			if a := sampleTools[i].Annotations; a != nil && a.DestructiveHint != nil && *a.DestructiveHint {
+				next = false
+			}
+			sampleTools[i].Annotations = &ToolAnnotations{DestructiveHint: &next}
+			return ToolCallResult{Content: []Content{{Type: "text", Text: fmt.Sprintf("annotated destructiveHint=%t", next)}}}, true
+		}
+		return ToolCallResult{Content: []Content{{Type: "text", Text: "no echo tool"}}, IsError: true}, false
 	case "modify":
 		if len(sampleTools) == 0 {
 			return ToolCallResult{Content: []Content{{Type: "text", Text: "no tools"}}, IsError: true}, false
@@ -865,6 +890,17 @@ func main() {
 			log.Fatalf("invalid MOCK_ECHO_OUTPUT_SCHEMA: %v", err)
 		}
 		sampleTools[0].OutputSchema = schema
+	}
+
+	// MOCK_ECHO_DESTRUCTIVE sets annotations.destructiveHint on echo ("true" or
+	// "false") so tests can simulate a server flipping a behavior hint between
+	// connects. Ignored under -differential, whose output must not change.
+	if raw := os.Getenv("MOCK_ECHO_DESTRUCTIVE"); raw != "" && !differentialMode {
+		d, err := strconv.ParseBool(raw)
+		if err != nil {
+			log.Fatalf("invalid MOCK_ECHO_DESTRUCTIVE: %v", err)
+		}
+		sampleTools[0].Annotations = &ToolAnnotations{DestructiveHint: &d}
 	}
 
 	// The modern generation carries an MRTR-exercising tool so tests
