@@ -6,6 +6,7 @@ All notable changes to gridctl will be documented in this file.
 
 ### Bug Fixes
 
+- `pack apply`, `pack status`, and `pack remove` text output prints a remediation that is a `gridctl` command as typed, one indented line per command, so it can be pasted. Prose remediations are still capitalized. Previously the first letter was capitalized (`Gridctl destroy <name>`) and only the first line of a multi-line remediation was indented. JSON output is unchanged.
 - With `gateway.security.schema_pinning.action` set to `block`, a tool added after the first pin, including a rename, is left unpinned and the server is held until an operator approves it. `action: warn` is unchanged: additions are still pinned on sight and listed. A hold released on reconnect, on replica recovery, or by leaving block mode opens the listen stream that a held registration skipped. A reload from block to warn re-verifies each server, so additions block held are pinned and their status returns to `pinned`. On the notification path, refreshed definitions are verified before they are listed, and a hold is released only after the verified list is in the cache. `added_tools` is added to `GET /api/pins/{server}/diff` and `pins diff --format json` (additive; `new_tools` is unchanged). In block mode a server with an unapproved addition reports pin status `drift`, the diff `status` is `drift`, and `pins verify`, `pins diff`, and `doctor --security` (`pin.schema.continuity`) report it. This is a bug fix against the documented meaning of `block` (Article VIII).
 
 ### Removed

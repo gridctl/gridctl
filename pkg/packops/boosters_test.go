@@ -453,3 +453,28 @@ func TestRemove_LeftoverWithoutBase(t *testing.T) {
 		t.Fatalf("lockfile packs = %v", names)
 	}
 }
+
+func TestRemove_LeftoverWithOtherAttachedWhileComposedRuns(t *testing.T) {
+	env := leftoverFixture(t, true, []string{"sre"}, nil)
+	saveRunning(t, "infra", env.composed)
+	launcher := &fakeLauncher{}
+	env.mgrs.Launcher = launcher
+
+	doc, err := env.mgrs.Remove(context.Background(), env.imp, "netops", RemoveOptions{})
+	if err != nil {
+		t.Fatal(err)
+	}
+	stack := rowOf(t, doc.Rows, "stack")
+	if stack.Action != "removed" || stack.Remediation != "gridctl pack remove sre\ngridctl pack apply infra" {
+		t.Fatalf("stack row = %+v", stack)
+	}
+	if _, statErr := os.Stat(env.composed); statErr != nil {
+		t.Fatalf("composed file removed while in use: %v", statErr)
+	}
+	if len(launcher.calls) != 0 || len(launcher.stopped) != 0 {
+		t.Fatalf("launcher called: %+v %+v", launcher.calls, launcher.stopped)
+	}
+	if got := strings.Join(lockedPackNames(t), ","); got != "infra,sre" {
+		t.Fatalf("lockfile packs = %s", got)
+	}
+}
