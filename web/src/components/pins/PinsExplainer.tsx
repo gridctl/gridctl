@@ -1,16 +1,16 @@
 // Copy is fixed to the runtime: warn is the default and does not stop
-// serving changed definitions, block refuses calls only when the stack says
-// so.
-// Do not claim the UI knows which policy is active, or that approving
-// resumes a blocked server.
+// serving changed definitions. Block withholds the server's tools, prompts,
+// and resources from clients and refuses its calls; approving releases a
+// hold with no restart once the server verifies clean.
+// Do not claim the UI knows which policy is active.
 
 const EXPLAINER =
-  "A pin is a fingerprint gridctl records the first time it sees an MCP server's tool definitions, a skill's files, or a context fragment (trust on first use). Drift means the current content no longer matches its pin. By default drift is recorded for review and the changed content keeps being served. Tool pins block calls only when the stack sets ";
+  "A pin is a fingerprint gridctl records the first time it sees an MCP server's tool definitions, a skill's files, or a context fragment (trust on first use). Drift means the current content no longer matches its pin. By default drift is recorded for review and the changed content keeps being served. A drifted MCP server is held only when the stack sets ";
 
 const SCHEMA_PINNING_BLOCK = 'gateway.security.schema_pinning.action: block';
 
 const EXPLAINER_REST =
-  '. Approving replaces the pin with the current content and adds an entry to the approval history. There is no undo.';
+  ': its tools, prompts, and resources are withheld from clients and its calls are refused until the drift is approved. Approving releases the hold with no restart once the server verifies clean. Approving replaces the pin with the current content and adds an entry to the approval history. There is no undo.';
 
 const SERVER_CONSEQUENCE_BEFORE =
   "While this drift is unapproved, the gateway keeps serving this MCP server's tools with the changed definitions (the default, ";
@@ -18,7 +18,7 @@ const SERVER_CONSEQUENCE_BEFORE =
 const SERVER_CONSEQUENCE_MID = '). If the stack sets ';
 
 const SERVER_CONSEQUENCE_AFTER =
-  ', calls to this server are refused instead. Approving pins the live definitions shown below as the new baseline.';
+  ', the server is held instead: its tools, prompts, and resources are withheld from clients and its calls are refused. Approving pins the live definitions shown below as the new baseline and releases a held server with no restart once it verifies clean.';
 
 export function PinsExplainer({ onDismiss }: { onDismiss: () => void }) {
   return (

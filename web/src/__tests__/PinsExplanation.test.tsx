@@ -149,7 +149,7 @@ describe('pins explainer', () => {
     renderWorkspace();
     const about = screen.getByRole('region', { name: 'About pins' });
     expect(about).toHaveTextContent(
-      'Tool pins block calls only when the stack sets gateway.security.schema_pinning.action: block',
+      'A drifted MCP server is held only when the stack sets gateway.security.schema_pinning.action: block: its tools, prompts, and resources are withheld from clients and its calls are refused until the drift is approved.',
     );
     expect(about).not.toHaveTextContent('A2A');
     expect(about).toHaveTextContent('Approving replaces the pin with the current content');
@@ -174,12 +174,21 @@ describe('pins explainer', () => {
     expect(useUIStore.getState().pinsPrefs.explainerDismissed).toBe(false);
   });
 
-  it('does not claim that approving resumes or unblocks a server', () => {
+  it('says approval releases a hold with no restart, and only for MCP servers', () => {
     const { container, rerender } = render(<PinsExplainer onDismiss={() => {}} />);
-    expect(container.textContent).not.toMatch(/resum|unblock/i);
-    for (const kind of ['server', 'skill', 'context'] as const) {
+    expect(container).toHaveTextContent(
+      'Approving releases the hold with no restart once the server verifies clean.',
+    );
+    rerender(<PinDriftConsequence kind="server" />);
+    expect(container).toHaveTextContent(
+      'the server is held instead: its tools, prompts, and resources are withheld from clients and its calls are refused.',
+    );
+    expect(container).toHaveTextContent(
+      'releases a held server with no restart once it verifies clean.',
+    );
+    for (const kind of ['skill', 'context'] as const) {
       rerender(<PinDriftConsequence kind={kind} />);
-      expect(container.textContent).not.toMatch(/resum|unblock/i);
+      expect(container.textContent).not.toMatch(/\bhold|\bheld\b|releas/i);
     }
   });
 });
@@ -190,6 +199,7 @@ describe('pin drift consequence', () => {
     const line = await screen.findByText(/While this drift is unapproved/);
     expect(line).toHaveTextContent('action: warn');
     expect(line).toHaveTextContent('schema_pinning.action: block');
+    expect(line).toHaveTextContent('its tools, prompts, and resources are withheld from clients and its calls are refused');
     expect(line).not.toHaveTextContent('A2A');
     const heading = screen.getByRole('heading', { name: 'Schema drift' });
     expect(heading.compareDocumentPosition(line) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy();

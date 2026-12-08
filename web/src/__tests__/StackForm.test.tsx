@@ -337,7 +337,7 @@ describe('StackForm Gateway Advanced section', () => {
     );
     fireEvent.click(screen.getByText('Gateway Advanced'));
     expect(screen.getByText('Warn (log and continue)')).toBeInTheDocument();
-    expect(screen.getByText('Block (reject tool calls)')).toBeInTheDocument();
+    expect(screen.getByText('Block (hold the server until approved)')).toBeInTheDocument();
   });
 
   it('hides schema pinning action dropdown when schema pinning is disabled', () => {
