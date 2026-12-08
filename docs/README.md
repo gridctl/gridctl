@@ -11,7 +11,7 @@ New to gridctl? Read in this order:
 3. **[Quick Start](../README.md#-quick-start)** - apply a pinned server and call a live tool
 4. **[Configuration Reference](config-schema.md)** - the shape of `stack.yaml`
 5. **[Skills](skills.md)** - serve skills to upstream MCP clients and project skills and agents onto disk
-6. **[Packs](packs.md)** - import skills, agents (including from declared external repositories), hooks, rules, wiring, and an optional stack as one unit from a git repo, extend a base pack with a fragment, and pin source commits with `gridctl pack lock`
+6. **[Packs](packs.md)** - import skills, agents (including from declared external repositories), hooks, rules, wiring, and an optional stack as one unit from a git repo, and pin source commits with `gridctl pack lock`
 7. **[Scaling](scaling.md)** and **[Usage Observability](usage-observability.md)** - operate at volume
 8. **[Troubleshooting](troubleshooting.md)** - when something goes wrong
 
