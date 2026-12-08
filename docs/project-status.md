@@ -7,7 +7,7 @@ Gridctl is preparing its 1.0 release. This page tracks the stability tier of eac
 - **Stable** - production-ready. Breaking public CLI, stack YAML, and MCP protocol changes require a major-version increment under Constitution Article VIII. The compatibility table records the prior `0.x` baseline; see the release notes for the 1.0 migration.
 - **Implemented** - shipped and tested in CI, and covered by Article VIII the same way as Stable. Not yet called Stable because the surface is newer and has less field use, or because it carries the acceptance-open marker.
 - **Experimental** - usable, and off by default or still changing shape. Expect changes between releases; each one follows Article VIII and gets a changelog entry. Pin a version if you build automation on top of it. The Experimental tier also covers features that ship dark behind the `experimental:` feature-flag registry (see [Config Schema](config-schema.md#experimental-feature-flags)).
-- **Removed in `<version>`** - no longer shipped. The Compatibility cell names the replacement.
+- **Removed in `<version>`** - no longer shipped. The Compatibility cell names the replacement where one exists.
 - **acceptance open** - a marker appended to a tier, as in `Implemented, acceptance open`. CI passes, and a named acceptance step outside the CI gate (a real client, host, provider, or runtime, or a hosted publication step) has not been run or recorded. The Compatibility cell names the step. The marker says nothing about Article VIII coverage.
 
 A label describes maturity and acceptance state. No label exempts a surface from Article VIII. Most shipped surfaces are Stable, newer surfaces are Implemented, and the hook kind is Experimental. A row whose named acceptance step is still open carries the marker.
@@ -42,7 +42,7 @@ Release baseline: **v1.0.0-rc.10** (see [CHANGELOG.md](../CHANGELOG.md) for rele
 | Reactive autoscaling | Stable | Backward compatible in 0.x |
 | Code mode | Stable | Failure logs included in v1.0.0-rc.2 use local categories without source excerpts or thrown values; caller-delivered errors remain available. Log wording is not a versioned contract; see [diagnostic migration](usage-observability.md#diagnostic-privacy-and-migration) |
 | Podman runtime | Stable | Backward compatible in 0.x |
-| Skills registry (prompts, resources) | Stable | Legacy prompts, `skills://registry/` resources, and projections remain available |
+| Skills registry (prompts, resources) | Stable | Prompts, `skills://registry/` resources, and projections are unchanged by the Skills over MCP extension (next row) |
 | Skills over MCP (`io.modelcontextprotocol/skills`) | Implemented, acceptance open | The extension, included in v1.0.0-rc.3, serves registry content; handshake declaration is client-gated. Nested skills use independent roots and are excluded from parent manifests. No host has been verified to consume the extension, including nested skills; server conformance alone does not establish host support. See [How skills reach the model](skills.md#how-skills-reach-the-model) |
 | Library workspace (UI) | Stable | No API guarantee (internal) |
 | Stack export (export) | Stable | Breaking security correction in v1.0.0-rc.1: references stay unresolved, and recognized inline credentials reject export. See [migration guidance](cli-reference.md#export-semantics) |
