@@ -25,27 +25,47 @@ type pinsToolDiff struct {
 	Findings       []pins.Finding `json:"findings"`
 	// Canonical schema serializations; Old* are empty for pins recorded
 	// before schema capture. ChangeKinds names the changed parts
-	// (description, input_schema, output_schema, schema_uncaptured).
-	OldInputSchema  string   `json:"old_input_schema,omitempty"`
-	NewInputSchema  string   `json:"new_input_schema,omitempty"`
-	OldOutputSchema string   `json:"old_output_schema,omitempty"`
-	NewOutputSchema string   `json:"new_output_schema,omitempty"`
-	ChangeKinds     []string `json:"change_kinds,omitempty"`
+	// (description, input_schema, output_schema, schema_uncaptured, title,
+	// annotations, execution, meta, metadata_uncaptured).
+	OldInputSchema  string `json:"old_input_schema,omitempty"`
+	NewInputSchema  string `json:"new_input_schema,omitempty"`
+	OldOutputSchema string `json:"old_output_schema,omitempty"`
+	NewOutputSchema string `json:"new_output_schema,omitempty"`
+	// Title and the canonical annotations, execution, and pinned _meta
+	// subset; Old* are empty for pins recorded before their capture.
+	OldTitle       string   `json:"old_title,omitempty"`
+	NewTitle       string   `json:"new_title,omitempty"`
+	OldAnnotations string   `json:"old_annotations,omitempty"`
+	NewAnnotations string   `json:"new_annotations,omitempty"`
+	OldExecution   string   `json:"old_execution,omitempty"`
+	NewExecution   string   `json:"new_execution,omitempty"`
+	OldMeta        string   `json:"old_meta,omitempty"`
+	NewMeta        string   `json:"new_meta,omitempty"`
+	ChangeKinds    []string `json:"change_kinds,omitempty"`
 	// GroupsRewriting names the tool groups whose overrides rewrite this
 	// tool's description. Advisory: those rewrites were written against the
 	// old upstream definition and should be reviewed against the drift.
 	GroupsRewriting []string `json:"groups_rewriting,omitempty"`
+	// GroupsOverridingHints names the tool groups whose overrides set an
+	// annotation hint on this tool. Clients of those groups see the
+	// override, not the downstream value; an override never causes drift.
+	GroupsOverridingHints []string `json:"groups_overriding_hints,omitempty"`
 }
 
 // pinsAddedTool is one live tool that is not in the pin record. Findings merge
 // the verify-time scan with the cross-server shadowing check (P006).
 type pinsAddedTool struct {
-	Name         string         `json:"name"`
-	Hash         string         `json:"hash"`
-	Description  string         `json:"description"`
-	InputSchema  string         `json:"input_schema"`
-	OutputSchema string         `json:"output_schema"`
-	Findings     []pins.Finding `json:"findings"`
+	Name         string `json:"name"`
+	Hash         string `json:"hash"`
+	Title        string `json:"title,omitempty"`
+	Description  string `json:"description"`
+	InputSchema  string `json:"input_schema"`
+	OutputSchema string `json:"output_schema"`
+	// Canonical annotations, execution, and pinned _meta subset.
+	Annotations string         `json:"annotations,omitempty"`
+	Execution   string         `json:"execution,omitempty"`
+	Meta        string         `json:"meta,omitempty"`
+	Findings    []pins.Finding `json:"findings"`
 }
 
 // pinsDiffResponse is the document returned by GET /api/pins/{server}/diff.
@@ -65,9 +85,16 @@ type pinsDiffResponse struct {
 	LastApproval   *pinapprovals.Entry `json:"last_approval,omitempty"`
 }
 
-// rewritingFor maps a drifted tool's raw name to the groups whose overrides
-// rewrite its description; nil disables the cross-reference.
-func buildPinsDiffResponse(vr *pins.VerifyResult, liveServerHash string, shadow map[string][]pins.Finding, rewritingFor func(toolName string) []string) pinsDiffResponse {
+// pinsGroupLookups maps a drifted tool's raw name to group cross-references.
+// rewriting names groups whose overrides rewrite its description;
+// overridingHints names groups whose overrides set an annotation hint. A nil
+// function disables that cross-reference.
+type pinsGroupLookups struct {
+	rewriting       func(toolName string) []string
+	overridingHints func(toolName string) []string
+}
+
+func buildPinsDiffResponse(vr *pins.VerifyResult, liveServerHash string, shadow map[string][]pins.Finding, groups pinsGroupLookups) pinsDiffResponse {
 	resp := pinsDiffResponse{
 		Server:         vr.ServerName,
 		Status:         vr.Status,
@@ -91,31 +118,47 @@ func buildPinsDiffResponse(vr *pins.VerifyResult, liveServerHash string, shadow 
 		resp.AddedTools = append(resp.AddedTools, pinsAddedTool{
 			Name:         t.Name,
 			Hash:         t.Hash,
+			Title:        t.Title,
 			Description:  t.Description,
 			InputSchema:  t.InputSchema,
 			OutputSchema: t.OutputSchema,
+			Annotations:  t.Annotations,
+			Execution:    t.Execution,
+			Meta:         t.Meta,
 			Findings:     findings,
 		})
 	}
 	for _, d := range vr.ModifiedTools {
 		findings := append(append([]pins.Finding{}, d.Findings...), shadow[d.Name]...)
-		var groupsRewriting []string
-		if rewritingFor != nil {
-			groupsRewriting = rewritingFor(d.Name)
+		var groupsRewriting, groupsOverridingHints []string
+		if groups.rewriting != nil {
+			groupsRewriting = groups.rewriting(d.Name)
+		}
+		if groups.overridingHints != nil {
+			groupsOverridingHints = groups.overridingHints(d.Name)
 		}
 		resp.ModifiedTools = append(resp.ModifiedTools, pinsToolDiff{
-			Name:            d.Name,
-			OldHash:         d.OldHash,
-			NewHash:         d.NewHash,
-			OldDescription:  d.OldDescription,
-			NewDescription:  d.NewDescription,
-			Findings:        findings,
-			OldInputSchema:  d.OldInputSchema,
-			NewInputSchema:  d.NewInputSchema,
-			OldOutputSchema: d.OldOutputSchema,
-			NewOutputSchema: d.NewOutputSchema,
-			ChangeKinds:     d.ChangeKinds,
-			GroupsRewriting: groupsRewriting,
+			Name:                  d.Name,
+			OldHash:               d.OldHash,
+			NewHash:               d.NewHash,
+			OldDescription:        d.OldDescription,
+			NewDescription:        d.NewDescription,
+			Findings:              findings,
+			OldInputSchema:        d.OldInputSchema,
+			NewInputSchema:        d.NewInputSchema,
+			OldOutputSchema:       d.OldOutputSchema,
+			NewOutputSchema:       d.NewOutputSchema,
+			OldTitle:              d.OldTitle,
+			NewTitle:              d.NewTitle,
+			OldAnnotations:        d.OldAnnotations,
+			NewAnnotations:        d.NewAnnotations,
+			OldExecution:          d.OldExecution,
+			NewExecution:          d.NewExecution,
+			OldMeta:               d.OldMeta,
+			NewMeta:               d.NewMeta,
+			ChangeKinds:           d.ChangeKinds,
+			GroupsRewriting:       groupsRewriting,
+			GroupsOverridingHints: groupsOverridingHints,
 		})
 	}
 	return resp
@@ -179,23 +222,28 @@ func (s *Server) handleListPins(w http.ResponseWriter, r *http.Request) {
 	sc := s.newScanContext()
 	for name, sp := range servers {
 		decorateServerPins(sc, name, sp)
-		stripPinSchemas(sp)
+		stripPinDefinitions(sp)
 	}
 	writeJSON(w, servers)
 }
 
-// stripPinSchemas clears the persisted canonical schemas from a server's pin
-// records before serialization. The list and get endpoints feed the UI's 3s
-// poll, nothing on those surfaces reads schemas, and a large stack's schemas
-// add hundreds of KB per cycle; the diff endpoint is the schema surface.
-// sp is the deep copy returned by the store's getters.
-func stripPinSchemas(sp *pins.ServerPins) {
+// stripPinDefinitions clears the persisted canonical schemas, title,
+// annotations, execution, and _meta from a server's pin records before
+// serialization. The list and get endpoints feed the UI's 3s poll, nothing on
+// those surfaces reads them, and a large stack's schemas add hundreds of KB
+// per cycle; the diff endpoint is the definition surface. sp is the deep copy
+// returned by the store's getters.
+func stripPinDefinitions(sp *pins.ServerPins) {
 	if sp == nil {
 		return
 	}
 	for _, rec := range sp.Tools {
 		rec.InputSchema = ""
 		rec.OutputSchema = ""
+		rec.Title = ""
+		rec.Annotations = ""
+		rec.Execution = ""
+		rec.Meta = ""
 	}
 }
 
@@ -235,7 +283,7 @@ func (s *Server) handleGetServerPins(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	decorateServerPins(s.newScanContext(), serverName, sp)
-	stripPinSchemas(sp)
+	stripPinDefinitions(sp)
 	writeJSON(w, sp)
 }
 
@@ -277,10 +325,15 @@ func (s *Server) handlePinsDiff(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 
-	resp := buildPinsDiffResponse(vr, liveHash, s.newScanContext().shadowFindings(serverName, tools),
-		func(toolName string) []string {
-			return s.gateway.CurrentGroupPolicy().GroupsRewritingTool(mcp.PrefixTool(serverName, toolName))
-		})
+	policy := s.gateway.CurrentGroupPolicy()
+	resp := buildPinsDiffResponse(vr, liveHash, s.newScanContext().shadowFindings(serverName, tools), pinsGroupLookups{
+		rewriting: func(toolName string) []string {
+			return policy.GroupsRewritingTool(mcp.PrefixTool(serverName, toolName))
+		},
+		overridingHints: func(toolName string) []string {
+			return policy.GroupsOverridingHints(mcp.PrefixTool(serverName, toolName))
+		},
+	})
 	// A held addition is drift even though no pinned tool was modified.
 	// Warn mode keeps the store's new_tools status.
 	if len(resp.AddedTools) > 0 && len(resp.ModifiedTools) == 0 && s.gateway.PinAction() == "block" {
