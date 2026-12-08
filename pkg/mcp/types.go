@@ -634,6 +634,38 @@ type ToolCallResult struct {
 	// unknown-tool protocol error, while the handshake path keeps the
 	// in-band isError result.
 	unknownTool bool
+
+	// relay carries the downstream server's result bytes from
+	// RPCClient.CallTool to the MCP edge. Nil when the bytes were not
+	// eligible or the gateway authored the result. Never serialized,
+	// logged, or exported; see toolResultWire.
+	relay *toolRelay
+}
+
+// toolRelay is the origin tools/call result beside its decoded view.
+// raw is the downstream object exactly as read. patched names the
+// top-level keys a gateway rewrite changed in the decoded view; the edge
+// replaces only those. tasksNegotiated records that the call carried the
+// Tasks extension to the server that answered.
+type toolRelay struct {
+	raw             json.RawMessage
+	patched         map[string]struct{}
+	tasksNegotiated bool
+}
+
+// markPatched records that a gateway rewrite changed key in the decoded
+// view. A result with no origin bytes needs no record: the edge encodes
+// the decoded view whole.
+func (r *ToolCallResult) markPatched(keys ...string) {
+	if r == nil || r.relay == nil {
+		return
+	}
+	if r.relay.patched == nil {
+		r.relay.patched = make(map[string]struct{}, len(keys))
+	}
+	for _, key := range keys {
+		r.relay.patched[key] = struct{}{}
+	}
 }
 
 // CallUsage is the optional per-call usage metadata that an MCP server may

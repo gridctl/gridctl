@@ -217,13 +217,11 @@ func TestStateless_ToolsCallMissingCapabilityMessage(t *testing.T) {
 			if method != "tools/call" {
 				return fmt.Errorf("unexpected method %s", method)
 			}
-			out, ok := result.(*ToolCallResult)
+			out, ok := result.(*json.RawMessage)
 			if !ok {
 				return fmt.Errorf("result type %T", result)
 			}
-			out.ResultType = ResultTypeInputRequired
-			out.InputRequests = json.RawMessage(`{"q":{"method":"elicitation/create","params":{}}}`)
-			out.RequestState = "s"
+			*out = json.RawMessage(`{"resultType":"input_required","inputRequests":{"q":{"method":"elicitation/create","params":{}}},"requestState":"s"}`)
 			return nil
 		},
 	}

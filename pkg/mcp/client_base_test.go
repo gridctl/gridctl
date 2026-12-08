@@ -609,8 +609,8 @@ func TestRPCClient_CallTool(t *testing.T) {
 	ft := &fakeTransport{
 		callFn: func(_ context.Context, method string, params any, result any) error {
 			if method == "tools/call" {
-				if r, ok := result.(*ToolCallResult); ok {
-					r.Content = []Content{{Type: "text", Text: "hello"}}
+				if r, ok := result.(*json.RawMessage); ok {
+					*r = json.RawMessage(`{"content":[{"type":"text","text":"hello"}]}`)
 				}
 			}
 			return nil

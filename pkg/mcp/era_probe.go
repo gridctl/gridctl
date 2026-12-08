@@ -307,12 +307,14 @@ func serverInfoFromMeta(meta map[string]any) ServerInfo {
 // large integer tool arguments. When the request context carries an
 // upstream client's declared capabilities, those replace the
 // synthesized clientCapabilities value after the allowlist filter, so
-// a server is told only what this hop can relay. onStrip receives the
+// a server is told only what this hop can relay. server is the name of
+// the server being stamped: Tasks is kept only when the context's
+// carriage grant names it. onStrip receives the
 // names removed from that declaration. A malformed declaration becomes
 // {}. Returns params unchanged when they are not a JSON object or when
 // a later marshal fails; that path does not report a strip and does
 // not send the unfiltered declaration.
-func stampStatelessMeta(ctx context.Context, paramsBytes json.RawMessage, version string, extensions []string, onStrip func([]string)) json.RawMessage {
+func stampStatelessMeta(ctx context.Context, paramsBytes json.RawMessage, server, version string, extensions []string, onStrip func([]string)) json.RawMessage {
 	var obj map[string]json.RawMessage
 	if len(paramsBytes) > 0 {
 		if err := json.Unmarshal(paramsBytes, &obj); err != nil {
@@ -338,7 +340,8 @@ func stampStatelessMeta(ctx context.Context, paramsBytes json.RawMessage, versio
 	}
 	var stripped []string
 	if caps := upstreamClientCapabilitiesFromContext(ctx); len(caps) > 0 {
-		filtered, removed := filterClientCapabilities(caps)
+		carryTasks := server != "" && tasksCarriageFromContext(ctx) == server
+		filtered, removed := filterClientCapabilities(caps, carryTasks)
 		if len(filtered) == 0 {
 			filtered = json.RawMessage(`{}`)
 		}
