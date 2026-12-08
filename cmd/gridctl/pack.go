@@ -311,11 +311,7 @@ func runPackAdd(ctx context.Context, stdout, stderr io.Writer, mgrs *packops.Man
 		fmt.Fprintf(stdout, "%s pack %q (%s) from %s\n", verb, doc.Pack, packImportCounts(doc, wiringLabel), repo)
 		printPackSources(stdout, stderr, doc.Sources)
 		if doc.Stack != nil {
-			if doc.Stack.Fragment {
-				fmt.Fprintf(stdout, "Stack: %s (fragment, extends %s, %s)\n", doc.Stack.Path, doc.Stack.Extends, serverCountLabel(doc.Stack.Servers))
-			} else {
-				fmt.Fprintf(stdout, "Stack: %s (%s, %s)\n", doc.Stack.Path, doc.Stack.Name, serverCountLabel(doc.Stack.Servers))
-			}
+			fmt.Fprintf(stdout, "Stack: %s (%s, %s)\n", doc.Stack.Path, doc.Stack.Name, serverCountLabel(doc.Stack.Servers))
 		}
 		printPackLock(stdout, doc.Lock)
 		for _, w := range doc.Warnings {
@@ -516,7 +512,7 @@ Exit codes:
 		// A signal-aware context lets ctrl-C cancel the launcher's
 		// passphrase prompt and restore the terminal.
 		ctx, stop := signal.NotifyContext(cmd.Context(), os.Interrupt, syscall.SIGTERM)
-		exit := runPackApply(ctx, os.Stdout, os.Stderr, mgrs, args[0], packApplyForce, packApplyDryRun, packApplyClients, packApplyPort, cmd.Flags().Changed("port"), format, *packApplyPlain)
+		exit := runPackApply(ctx, os.Stdout, os.Stderr, mgrs, args[0], packApplyForce, packApplyDryRun, packApplyClients, packApplyPort, format, *packApplyPlain)
 		stop()
 		if exit != ctxExitOK {
 			os.Exit(exit)
@@ -526,8 +522,8 @@ Exit codes:
 }
 
 // runPackApply projects one pack across every kind it selects.
-func runPackApply(ctx context.Context, stdout, stderr io.Writer, mgrs *packops.Managers, name string, force, dryRun bool, clientOverride []string, port int, portSet bool, format string, plain bool) int {
-	doc, err := mgrs.Apply(ctx, name, packops.ApplyOptions{Force: force, DryRun: dryRun, Clients: clientOverride, Port: port, PortSet: portSet})
+func runPackApply(ctx context.Context, stdout, stderr io.Writer, mgrs *packops.Managers, name string, force, dryRun bool, clientOverride []string, port int, format string, plain bool) int {
+	doc, err := mgrs.Apply(ctx, name, packops.ApplyOptions{Force: force, DryRun: dryRun, Clients: clientOverride, Port: port})
 	if err != nil {
 		fmt.Fprintln(stderr, err)
 		if errors.Is(err, packops.ErrPackRequires) {

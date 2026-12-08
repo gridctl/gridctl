@@ -465,7 +465,7 @@ sources:
 	}
 }
 
-func TestHandlePackGet_LockAndFragmentRows(t *testing.T) {
+func TestHandlePackGet_LeftoverFragmentRows(t *testing.T) {
 	srv, home := setupPackTestServer(t)
 	baseDir := filepath.Join(home, ".gridctl", "packs", "infra", "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa")
 	boosterDir := filepath.Join(home, ".gridctl", "packs", "booster", "bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb")
@@ -504,6 +504,43 @@ func TestHandlePackGet_LockAndFragmentRows(t *testing.T) {
 	body := rec.Body.String()
 	if !strings.Contains(body, `"kind":"fragment"`) || !strings.Contains(body, `"kind":"lock"`) {
 		t.Fatalf("rows missing: %s", body)
+	}
+	if !strings.Contains(body, `"state":"stale"`) || !strings.Contains(body, "gridctl pack remove booster") ||
+		!strings.Contains(body, "pack boosters were removed in v1.0.0-rc.11") {
+		t.Fatalf("leftover fragment row missing: %s", body)
+	}
+
+	rec = doJSON(t, srv, http.MethodPost, "/api/packs/booster/apply", `{}`)
+	if rec.Code != http.StatusUnprocessableEntity {
+		t.Fatalf("leftover apply status = %d, body %s", rec.Code, rec.Body.String())
+	}
+	if !strings.Contains(rec.Body.String(), "pack boosters were removed in v1.0.0-rc.11") ||
+		!strings.Contains(rec.Body.String(), "gridctl pack remove booster") {
+		t.Fatalf("leftover apply body = %s", rec.Body.String())
+	}
+}
+
+func TestHandlePackAddAndPreview_ExtendsIs422(t *testing.T) {
+	srv, home := setupPackTestServer(t)
+	manifest := `apiVersion: gridctl.dev/v1
+kind: Pack
+name: netops
+stack:
+  file: servers.yaml
+  extends: infra
+`
+	repo := packRepoFixture(t, manifest, map[string]string{"servers.yaml": "version: \"1\"\n"})
+	for _, path := range []string{"/api/packs", "/api/packs/preview"} {
+		rec := doJSON(t, srv, http.MethodPost, path, `{"repo":`+jsonQuote(repo)+`}`)
+		if rec.Code != http.StatusUnprocessableEntity {
+			t.Fatalf("%s status = %d, body %s", path, rec.Code, rec.Body.String())
+		}
+		if !strings.Contains(rec.Body.String(), "stack.extends: pack boosters were removed in v1.0.0-rc.11") {
+			t.Fatalf("%s body = %s", path, rec.Body.String())
+		}
+	}
+	if _, err := os.Stat(filepath.Join(home, ".gridctl", "skills.lock.yaml")); !os.IsNotExist(err) {
+		t.Fatalf("skills.lock.yaml written: %v", err)
 	}
 }
 

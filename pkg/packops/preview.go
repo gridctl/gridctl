@@ -131,10 +131,8 @@ func Preview(ctx context.Context, opts PreviewOptions) (*PreviewResult, error) {
 	resolved := resolvePackSelection(manifest, clone, sourceClones, discoveredRules)
 	var scratch Managers
 	scratch.LockPath = lockPath
-	resolved.lockExtends = nil
 	if plan != nil {
 		resolved.lock = plan.Summary
-		resolved.lockExtends = plan.Extends
 	}
 	stackSummary, stackWarnings := scratch.resolveCarriedStack(ctx, clone, manifest, &resolved, true)
 	stackWarnings = append(stackWarnings, sourceWarnings...)

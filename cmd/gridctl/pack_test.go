@@ -116,7 +116,7 @@ func TestRunPackApply_UnsupportedHookExitsZero(t *testing.T) {
 		Hooks:    hooksync.NewManagerWithHome(home, filepath.Join(home, ".gridctl", "registry")),
 	}
 	var stdout, stderr bytes.Buffer
-	exit := runPackApply(context.Background(), &stdout, &stderr, mgrs, "hook-pack", false, false, nil, 0, false, "", false)
+	exit := runPackApply(context.Background(), &stdout, &stderr, mgrs, "hook-pack", false, false, nil, 0, "", false)
 	if exit != ctxExitOK {
 		t.Fatalf("exit = %d\nstdout:\n%s\nstderr:\n%s", exit, stdout.String(), stderr.String())
 	}
@@ -359,7 +359,7 @@ func TestPackAddApplyStatusRemove_EndToEnd(t *testing.T) {
 	// Apply: skills + agents project (wiring skips, no gateway) with
 	// pack tags; exit 1 because the wiring row needs attention.
 	stdout.Reset()
-	exit := runPackApply(ctx, &stdout, &stderr, freshManagers(), "team-pack", false, false, nil, 8180, false, "json", false)
+	exit := runPackApply(ctx, &stdout, &stderr, freshManagers(), "team-pack", false, false, nil, 8180, "json", false)
 	if exit != ctxExitAttention {
 		t.Fatalf("apply exit = %d\n%s%s", exit, stdout.String(), stderr.String())
 	}
@@ -504,7 +504,7 @@ func TestPackApply_ForeignPackRefusal(t *testing.T) {
 	if exit := runPackAdd(ctx, &stdout, &stderr, freshManagers(), imp, repoA, "", "", false, false, "text", skills.AuthConfig{}, nil); exit != ctxExitOK {
 		t.Fatal(stderr.String())
 	}
-	if exit := runPackApply(ctx, &stdout, &stderr, freshManagers(), "team-pack", false, false, nil, 8180, false, "text", true); exit == ctxExitInfrastructure {
+	if exit := runPackApply(ctx, &stdout, &stderr, freshManagers(), "team-pack", false, false, nil, 8180, "text", true); exit == ctxExitInfrastructure {
 		t.Fatal(stderr.String())
 	}
 
@@ -521,7 +521,7 @@ func TestPackApply_ForeignPackRefusal(t *testing.T) {
 	}
 
 	stdout.Reset()
-	exit := runPackApply(ctx, &stdout, &stderr, freshManagers(), "other-pack", false, false, nil, 8180, false, "json", false)
+	exit := runPackApply(ctx, &stdout, &stderr, freshManagers(), "other-pack", false, false, nil, 8180, "json", false)
 	if exit != ctxExitAttention {
 		t.Fatalf("apply exit = %d, want 1 (foreign refusal)\n%s", exit, stdout.String())
 	}
@@ -552,7 +552,7 @@ func TestPackRemove_DriftedResourceKept(t *testing.T) {
 	if exit := runPackAdd(ctx, &stdout, &stderr, freshManagers(), imp, repo, "", "", false, false, "text", skills.AuthConfig{}, nil); exit != ctxExitOK {
 		t.Fatal(stderr.String())
 	}
-	if exit := runPackApply(ctx, &stdout, &stderr, freshManagers(), "team-pack", false, false, nil, 8180, false, "text", true); exit != ctxExitOK {
+	if exit := runPackApply(ctx, &stdout, &stderr, freshManagers(), "team-pack", false, false, nil, 8180, "text", true); exit != ctxExitOK {
 		t.Fatalf("apply: %s%s", stdout.String(), stderr.String())
 	}
 
@@ -823,7 +823,7 @@ func TestPackApply_UnsatisfiedRequiresExitsAttention(t *testing.T) {
 		t.Fatal(err)
 	}
 	var stdout, stderr bytes.Buffer
-	exit := runPackApply(context.Background(), &stdout, &stderr, freshManagers(), "netops", false, false, nil, 8180, false, "text", false)
+	exit := runPackApply(context.Background(), &stdout, &stderr, freshManagers(), "netops", false, false, nil, 8180, "text", false)
 	if exit != ctxExitAttention {
 		t.Fatalf("exit = %d, want 1\nstdout=%s\nstderr=%s", exit, stdout.String(), stderr.String())
 	}

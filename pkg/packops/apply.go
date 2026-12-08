@@ -25,9 +25,6 @@ type ApplyOptions struct {
 	// Port is the gateway port passed to the stack launcher. Zero means
 	// the launcher's default (the CLI passes 8180).
 	Port int
-	// PortSet is true when the caller passed --port. A booster apply ignores
-	// it while the base daemon is running and prints a note.
-	PortSet bool
 }
 
 // ApplyDoc is the machine-readable apply document.
@@ -53,6 +50,9 @@ func (m *Managers) Apply(ctx context.Context, name string, opts ApplyOptions) (*
 		return nil, err
 	}
 	locked := ps.Pack
+	if locked.Fragment != nil {
+		return nil, leftoverApplyError(name, locked.Fragment)
+	}
 	// Before stack launch, skill and agent sync, wiring, and rules.
 	// A pack imported before this field existed has an empty Requires
 	// and is not checked.
@@ -66,8 +66,8 @@ func (m *Managers) Apply(ctx context.Context, name string, opts ApplyOptions) (*
 
 	var rows []Row
 	var stack *stackOutcome
-	if locked.Stack != nil || locked.Fragment != nil {
-		row, outcome := m.applyPackStack(ctx, name, ps, opts)
+	if locked.Stack != nil {
+		row, outcome := m.applyPackStack(ctx, name, ps, lf, opts)
 		rows = append(rows, row)
 		stack = &outcome
 	}
@@ -210,7 +210,7 @@ func (m *Managers) applyWiring(ctx context.Context, name string, locked *skills.
 
 func stackWiringReady(action string) bool {
 	switch action {
-	case "started", "replaced", "unchanged", "reloaded", "composed", "would-start", "would-replace", "would-reload":
+	case "started", "replaced", "unchanged", "would-start", "would-replace":
 		return true
 	default:
 		return false

@@ -323,3 +323,34 @@ func assertEmptyStackPlan(t *testing.T, diff config.PlanDiff, server string) {
 		t.Fatalf("diff = %+v, want one mcp-server add and one network change", diff)
 	}
 }
+
+func TestRunPlan_NoLayersOutput(t *testing.T) {
+	t.Setenv("GRIDCTL_HOME", t.TempDir())
+	header := "# gridctl composed stack. Do not edit; re-run 'gridctl pack apply infra'.\n" +
+		"# layer: base pack=infra commit=aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa file=stack.yaml\n" +
+		"# layer: fragment pack=netops commit=bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb file=servers.yaml\n"
+	path := writePlanStack(t, header+"name: plan-layers\nmcp-servers:\n  - name: a\n    image: alpine\n    port: 3000\n")
+	withPlanJSON(t)
+
+	var runErr error
+	out := captureStdout(t, func() { runErr = runPlan(context.Background(), path) })
+	if runErr != nil {
+		t.Fatalf("runPlan: %v\n%s", runErr, out)
+	}
+	var doc map[string]any
+	if err := json.Unmarshal([]byte(out), &doc); err != nil {
+		t.Fatalf("stdout is not JSON: %v\n%s", err, out)
+	}
+	if _, ok := doc["layers"]; ok {
+		t.Fatalf("plan JSON carries layers: %s", out)
+	}
+
+	planFormat = ""
+	out = captureStdout(t, func() { runErr = runPlan(context.Background(), path) })
+	if runErr != nil {
+		t.Fatalf("runPlan text: %v\n%s", runErr, out)
+	}
+	if strings.Contains(out, "Layers:") {
+		t.Fatalf("plan text carries a Layers block:\n%s", out)
+	}
+}

@@ -11,8 +11,7 @@ import (
 )
 
 // RequiresConfig is the optional top-level requires block. Omitted means
-// no constraint (Article IX). A booster fragment cannot carry it; the
-// fragment allowlist rejects the key before decode.
+// no constraint (Article IX).
 type RequiresConfig struct {
 	// Gridctl is a semver constraint the running gridctl must satisfy.
 	// Empty means no constraint.

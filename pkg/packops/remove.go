@@ -68,30 +68,12 @@ func (m *Managers) Remove(ctx context.Context, imp *skills.Importer, name string
 	if lerr != nil {
 		return nil, lerr
 	}
-	if locked.Stack != nil {
-		boosters := attachedBoosters(lf, name)
-		if len(boosters) > 0 && !opts.Force {
-			names := make([]string, len(boosters))
-			for i, b := range boosters {
-				names[i] = b.Pack.Name
-			}
-			return nil, &packError{
-				reason: ErrBoostersAttached,
-				msg:    fmt.Sprintf("pack '%s' has attached boosters (%s); remove them first or pass --force", name, strings.Join(names, ", ")),
-			}
-		}
-	}
 	if locked.Fragment != nil {
-		row, block, rerr := m.removeBooster(ctx, name, locked, lf, opts)
+		row, rerr := m.removeLeftoverBooster(name, locked, lf, opts.DryRun)
 		if rerr != nil {
 			return nil, rerr
 		}
-		if row != nil {
-			rows = append(rows, *row)
-		}
-		if block {
-			return &RemoveDoc{SchemaVersion: SchemaVersion, Pack: name, DryRun: opts.DryRun, Rows: rows, Kept: kept}, nil
-		}
+		rows = append(rows, row)
 	} else if locked.Stack != nil {
 		row, block, rerr := m.removeStack(ctx, name, locked.Stack, opts.DryRun)
 		if rerr != nil {

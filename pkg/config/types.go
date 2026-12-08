@@ -15,8 +15,7 @@ type Stack struct {
 	Extends string `yaml:"extends,omitempty"` // Path to a parent stack file for composition
 	// Requires is an optional tool-version floor. Omitted means no
 	// constraint (Article IX). Both the parent and the child constraints
-	// apply across extends. Not accepted in an override file or a booster
-	// fragment.
+	// apply across extends. Not accepted in an override file.
 	Requires   *RequiresConfig  `yaml:"requires,omitempty" json:"requires,omitempty"`
 	Gateway    *GatewayConfig   `yaml:"gateway,omitempty"`
 	Logging    *LoggingConfig   `yaml:"logging,omitempty"`
