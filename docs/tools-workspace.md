@@ -76,7 +76,7 @@ Both paths refuse to empty a server's whitelist. A server whose every exposed to
 
 MCP servers may annotate tools with `readOnlyHint`, `destructiveHint`, `idempotentHint`, and `openWorldHint`. The list shows compact chips (RO, RW, DESTR, SAFE, IDEM, OPEN, CLOSED) for declared hints, and the detail rail spells them out under Hints. The Legend button at the end of the list's filter row lists every chip with its full name and meaning, including the policy `BLOCKED` and `APPROVAL` chips.
 
-Treat these as claims, not guarantees: they are reported by the server and not verified by gridctl. Per the MCP spec, a tool that declares nothing should be treated as potentially destructive and open-world; the Hints section says so explicitly for unannotated tools.
+Treat these as claims, not guarantees: they are reported by the server and not verified by gridctl. Schema pins do record them, so a server that changes a declared hint, or starts or stops declaring one, shows as pin drift ([Schema Pinning](config-schema.md#security)). Per the MCP spec, a tool that declares nothing should be treated as potentially destructive and open-world; the Hints section says so explicitly for unannotated tools.
 
 ## Fleet, Access, and Groups
 
