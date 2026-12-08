@@ -142,6 +142,30 @@ func (ps *PinStore) scanFindings(t mcp.Tool) []Finding {
 	return FilterFindings(ScanTool(t), ps.scanIgnore)
 }
 
+// upgradeFindings rescans a tool whose pin is gaining scheme three fields
+// without discarding stored evidence: with the scanner off the stored rows
+// stay as they are, and stored rows for ignored codes are kept beside the
+// fresh scan. Caller must hold ps.mu.
+func (ps *PinStore) upgradeFindings(stored []Finding, t mcp.Tool) []Finding {
+	if !ps.scanEnabled {
+		return stored
+	}
+	out := ps.scanFindings(t)
+	if len(ps.scanIgnore) == 0 {
+		return out
+	}
+	ignored := make(map[string]bool, len(ps.scanIgnore))
+	for _, code := range ps.scanIgnore {
+		ignored[strings.ToUpper(strings.TrimSpace(code))] = true
+	}
+	for _, f := range stored {
+		if ignored[f.Code] {
+			out = append(out, f)
+		}
+	}
+	return out
+}
+
 // ScanEnabled reports whether the poisoning scanner is on for this store.
 // Callers that compute supplementary findings outside the store (the API
 // layer's cross-server shadowing check) use this to honor the same config.
@@ -594,13 +618,14 @@ func (ps *PinStore) verifyAndUpdate(serverName string, sp *ServerPins, tools []m
 		// Fill title, annotations, execution, and _meta onto clean pins
 		// recorded before h3. Older schemes do not cover these fields, so
 		// this trusts the live values on first contact; rescanning keeps the
-		// newly pinned text from escaping the poisoning heuristics.
+		// newly pinned text from escaping the poisoning heuristics, without
+		// discarding stored findings the current scan settings would hide.
 		if metadataUncaptured {
 			pin.Title = t.Title
 			pin.Annotations = parts.Annotations
 			pin.Execution = parts.Execution
 			pin.Meta = parts.Meta
-			pin.Findings = ps.scanFindings(t)
+			pin.Findings = ps.upgradeFindings(pin.Findings, t)
 		}
 	}
 	if upgraded > 0 {
