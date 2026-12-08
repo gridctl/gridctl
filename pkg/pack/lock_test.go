@@ -1,6 +1,7 @@
 package pack
 
 import (
+	"encoding/json"
 	"errors"
 	"os"
 	"path/filepath"
@@ -11,41 +12,68 @@ import (
 )
 
 func TestStackSpec_ScalarRoundTrip(t *testing.T) {
-	raw := []byte("apiVersion: gridctl.dev/v1\nkind: Pack\nname: neteng\nstack: stack.yaml\n")
-	m, err := Parse(raw)
-	if err != nil {
-		t.Fatal(err)
-	}
-	if m.Stack.File != "stack.yaml" || m.Stack.Extends != "" || m.IsBooster() {
-		t.Fatalf("stack = %+v booster=%v", m.Stack, m.IsBooster())
-	}
-	out, err := yaml.Marshal(m)
-	if err != nil {
-		t.Fatal(err)
-	}
-	if !strings.Contains(string(out), "stack: stack.yaml\n") {
-		t.Fatalf("yaml =\n%s", out)
-	}
-	if strings.Contains(string(out), "file:") {
-		t.Fatalf("scalar stack emitted a mapping:\n%s", out)
+	for _, raw := range []string{
+		"apiVersion: gridctl.dev/v1\nkind: Pack\nname: neteng\nstack: stack.yaml\n",
+		"apiVersion: gridctl.dev/v1\nkind: Pack\nname: neteng\nstack:\n  file: stack.yaml\n",
+	} {
+		m, err := Parse([]byte(raw))
+		if err != nil {
+			t.Fatal(err)
+		}
+		if m.Stack.File != "stack.yaml" || m.Stack.Extends != "" {
+			t.Fatalf("stack = %+v", m.Stack)
+		}
+		out, err := yaml.Marshal(m)
+		if err != nil {
+			t.Fatal(err)
+		}
+		if !strings.Contains(string(out), "stack: stack.yaml\n") {
+			t.Fatalf("yaml =\n%s", out)
+		}
+		if strings.Contains(string(out), "file:") {
+			t.Fatalf("stack emitted a mapping:\n%s", out)
+		}
+		js, err := json.Marshal(m)
+		if err != nil {
+			t.Fatal(err)
+		}
+		if !strings.Contains(string(js), `"stack":"stack.yaml"`) {
+			t.Fatalf("json = %s", js)
+		}
 	}
 }
 
-func TestStackSpec_Mapping(t *testing.T) {
-	raw := []byte("apiVersion: gridctl.dev/v1\nkind: Pack\nname: netops\nstack:\n  file: servers.yaml\n  extends: network-eng\n")
-	m, err := Parse(raw)
-	if err != nil {
-		t.Fatal(err)
+func TestStackSpec_ExtendsRefused(t *testing.T) {
+	cases := map[string]string{
+		"file and extends": "apiVersion: gridctl.dev/v1\nkind: Pack\nname: netops\nstack:\n  file: servers.yaml\n  extends: infra\n",
+		"extends only":     "apiVersion: gridctl.dev/v1\nkind: Pack\nname: netops\nstack:\n  extends: infra\n",
 	}
-	if m.Stack.File != "servers.yaml" || m.Stack.Extends != "network-eng" || !m.IsBooster() {
-		t.Fatalf("stack = %+v", m.Stack)
+	for name, raw := range cases {
+		t.Run(name, func(t *testing.T) {
+			_, err := Parse([]byte(raw))
+			assertBoostersRemoved(t, err)
+		})
 	}
-	out, err := yaml.Marshal(m)
-	if err != nil {
-		t.Fatal(err)
+	t.Run("json extends only", func(t *testing.T) {
+		var m Manifest
+		if err := json.Unmarshal([]byte(`{"apiVersion":"gridctl.dev/v1","kind":"Pack","name":"netops","stack":{"extends":"infra"}}`), &m); err != nil {
+			t.Fatal(err)
+		}
+		assertBoostersRemoved(t, m.Validate())
+	})
+}
+
+func assertBoostersRemoved(t *testing.T, err error) {
+	t.Helper()
+	if !errors.Is(err, ErrBoostersRemoved) {
+		t.Fatalf("err = %v, want ErrBoostersRemoved", err)
 	}
-	if !strings.Contains(string(out), "extends: network-eng") || !strings.Contains(string(out), "file: servers.yaml") {
-		t.Fatalf("yaml =\n%s", out)
+	msg := err.Error()
+	if !strings.Contains(msg, "pack boosters were removed in v1.0.0-rc.11") || !strings.Contains(msg, "stack file") {
+		t.Fatalf("message = %q", msg)
+	}
+	if strings.Contains(msg, "unknown stack field") {
+		t.Fatalf("message = %q", msg)
 	}
 }
 
@@ -55,10 +83,8 @@ func TestStackSpec_Rejects(t *testing.T) {
 		yaml string
 		want string
 	}{
-		{"missing file", "apiVersion: gridctl.dev/v1\nkind: Pack\nname: netops\nstack:\n  extends: infra\n", "requires file"},
+		{"empty mapping", "apiVersion: gridctl.dev/v1\nkind: Pack\nname: netops\nstack: {}\n", "stack mapping requires file"},
 		{"unknown key", "apiVersion: gridctl.dev/v1\nkind: Pack\nname: netops\nstack:\n  file: servers.yaml\n  gateway: true\n", "unknown stack field \"gateway\""},
-		{"self extends", "apiVersion: gridctl.dev/v1\nkind: Pack\nname: netops\nstack:\n  file: servers.yaml\n  extends: netops\n", "must not equal the pack name"},
-		{"bad extends", "apiVersion: gridctl.dev/v1\nkind: Pack\nname: netops\nstack:\n  file: servers.yaml\n  extends: Infra\n", "lowercase"},
 	}
 	for _, tc := range cases {
 		t.Run(tc.name, func(t *testing.T) {
@@ -67,6 +93,24 @@ func TestStackSpec_Rejects(t *testing.T) {
 				t.Fatalf("err = %v, want %q", err, tc.want)
 			}
 		})
+	}
+	t.Run("json empty mapping", func(t *testing.T) {
+		var m Manifest
+		err := json.Unmarshal([]byte(`{"apiVersion":"gridctl.dev/v1","kind":"Pack","name":"netops","stack":{}}`), &m)
+		if err == nil || !strings.Contains(err.Error(), "stack mapping requires file") {
+			t.Fatalf("err = %v", err)
+		}
+	})
+}
+
+func TestParseLockFile_IgnoresExtendsMap(t *testing.T) {
+	raw := "version: 1\npack: netops\nmanifestDigest: sha256:ab\nextends:\n  infra:\n    repo: https://token@example.com/infra.git\n    commit: abc\n"
+	got, err := ParseLockFile([]byte(raw))
+	if err != nil {
+		t.Fatal(err)
+	}
+	if got.Pack != "netops" {
+		t.Fatalf("lock = %+v", got)
 	}
 }
 
@@ -188,7 +232,6 @@ sources:
       credential_ref: ${var:GIT_TOKEN}
 stack:
   file: servers.yaml
-  extends: infra
 `
 	otherAuth := strings.Replace(base, "GIT_TOKEN", "OTHER", 1)
 	noComment := strings.Replace(base, "# a comment that must not stale the lock\n", "", 1)
@@ -210,12 +253,17 @@ stack:
 	if !strings.HasPrefix(ManifestDigest(a), "sha256:") {
 		t.Fatalf("digest = %s", ManifestDigest(a))
 	}
-	noExtends := strings.Replace(base, "  extends: infra\n", "", 1)
-	d, err := Parse([]byte(noExtends))
-	if err != nil {
-		t.Fatal(err)
+}
+
+func TestManifestDigest_Pinned(t *testing.T) {
+	empty := &Manifest{APIVersion: APIVersion, Kind: Kind, Name: "demo"}
+	if got, want := ManifestDigest(empty), "sha256:82722638ece5b88ac62c3c6a1f365bf4b84615dcf88a0cf362993354ae002349"; got != want {
+		t.Fatalf("no-source digest = %s, want %s", got, want)
 	}
-	if ManifestDigest(d) == ManifestDigest(a) {
-		t.Fatal("extends did not change the digest")
+	one := &Manifest{APIVersion: APIVersion, Kind: Kind, Name: "demo", Sources: map[string]Source{
+		"shared": {Repo: "https://example.com/shared.git", Ref: "v1", Path: "skills"},
+	}}
+	if got, want := ManifestDigest(one), "sha256:79cf6b522df6f40ae450b7df282da4da1a76b5b163e66cf776a4d4ef656543fe"; got != want {
+		t.Fatalf("one-source digest = %s, want %s", got, want)
 	}
 }
