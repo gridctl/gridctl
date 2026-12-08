@@ -335,10 +335,9 @@ func readCallLog(t *testing.T, root string) string {
 // in scripts/example-stacks.sh excludes, by name and by path.
 var nonStackExamples = []string{
 	"examples/skills.yaml",
-	"examples/booster-pack/gridctl-pack.yaml",
+	"examples/portable-pack/gridctl-pack.yaml",
 	"examples/gateways/gateway-remote.yaml",
 	"examples/stack-declaration-policy/policy.yaml",
-	"examples/booster-pack/servers.yaml",
 	"examples/tracing/otel-collector-config.yaml",
 }
 
@@ -368,7 +367,7 @@ func TestValidateExamplesScript(t *testing.T) {
 			wantOutput: []string{"unexpected exit 3 for examples/stack.yaml", "boom"}},
 		{name: "missing binary", files: []string{"examples/stack.yaml"}, noBinary: true, wantFail: true,
 			wantOutput: []string{"task build:go"}},
-		{name: "no stacks", files: []string{"examples/booster-pack/gridctl-pack.yaml"}, stdout: "valid", rc: 0, wantFail: true,
+		{name: "no stacks", files: []string{"examples/portable-pack/gridctl-pack.yaml"}, stdout: "valid", rc: 0, wantFail: true,
 			wantOutput: []string{"No example stacks found"}},
 		{name: "pack manifest skipped by name", files: []string{"examples/stack.yaml", "examples/pack/gridctl-pack.yaml"}, stdout: "valid", rc: 0,
 			wantCalled: []string{"examples/stack.yaml"}, notCalled: []string{"gridctl-pack.yaml"}},

@@ -224,7 +224,6 @@ func TestWorkflowExampleStackExclusions(t *testing.T) {
 	// carries the $root prefix because find prints paths under that root.
 	for _, path := range []string{
 		"examples/stack-declaration-policy/policy.yaml",
-		"examples/booster-pack/servers.yaml",
 		"examples/tracing/otel-collector-config.yaml",
 	} {
 		if !strings.Contains(text, `-not -path "$root/`+path+`"`) {
