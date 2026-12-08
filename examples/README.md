@@ -87,7 +87,6 @@ gridctl apply examples/python-sources/pypi.yaml
 | var-sets-scoped | stdio | Variable sets scoped to named servers and resources |
 | providers | stdio | External `exec` and `onepassword` providers with `${secret:}` references |
 | vault-basic | stdio, http | Deprecated `${vault:}` alias (regression fixture) |
-| vault-sets | http (container) | Deprecated vault sets (regression fixture) |
 | autoscale-basic | stdio | Reactive autoscaling with `autoscale:` |
 | otlp-jaeger | - | Gateway OTLP trace export |
 | otel-collector | - | Gateway OTLP trace and metrics export to a local collector |
