@@ -109,8 +109,7 @@ the import lock, is a constraint the target tag does not satisfy. The line is
 `stack <name> (<file>) requires gridctl <constraint>; <tag> does not satisfy it`
 or `pack <name> requires gridctl <constraint>; <tag> does not satisfy it`. A
 `requires.gridctl` string that does not parse is also a refusal
-(`cannot confirm <tag> satisfies it`). Put the floor on a base stack; a
-booster fragment cannot carry `requires`. The reader follows
+(`cannot confirm <tag> satisfies it`). The reader follows
 `extends` itself, up to 10 files, and does not expand variables, open the vault,
 or fetch a URL parent. A parent that is a URL, already in the chain, missing,
 unparsable, or past that depth is a warning; later floors in that chain are not
@@ -1312,7 +1311,7 @@ Static heuristics are one layer. Published benchmarks put signature-only detecti
 
 `gridctl skill add` clones each source repo into `~/.gridctl/cache/repos/<hash>/`, where `<hash>` is derived from the repo URL. The cache holds only clones; everything user-facing lives elsewhere (installed skills in `~/.gridctl/registry/skills/`, tracking in `~/.gridctl/skills.lock.yaml`). Deleting the cache directory is always safe: the next `skill add` or `skill update` that needs a repo re-clones it.
 
-A pack-carried stack does not run from that cache. `pack add` copies the pinned commit to `~/.gridctl/packs/<name>/<commit>/`, and `pack apply` starts the daemon from that checkout, or from `~/.gridctl/packs/<base>/composed/stack.yaml` when boosters are attached. Deleting the clone cache does not stop that daemon. Deleting the pack checkout makes `pack status` report `target-missing` until the next `pack add`. Deleting `composed/` while boosters are still attached makes the base `fragment` rows `stale` until the next `gridctl pack apply <base>`.
+A pack-carried stack does not run from that cache. `pack add` copies the pinned commit to `~/.gridctl/packs/<name>/<commit>/`, and `pack apply` starts the daemon from that checkout. Deleting the clone cache does not stop that daemon. Deleting the pack checkout makes `pack status` report `target-missing` until the next `pack add`.
 
 Git-sourced MCP server image builds use a separate builder namespace. Each active build plan gets an isolated checkout under `~/.gridctl/cache/builder/worktrees/`, resolved to the fetched commit, and removes that checkout when the plan closes. Deleting leftover builder worktrees is safe when no build is running; the next apply creates a fresh checkout.
 
