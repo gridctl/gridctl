@@ -2753,13 +2753,19 @@ export async function fetchServerPins(): Promise<Record<string, ServerPins>> {
  * schema_uncaptured marks pins recorded before schema capture: the old
  * schemas are unrecoverable, so the hash move may include a schema change
  * that cannot be shown. It appears alongside 'description' when the prose
- * also moved.
+ * also moved. metadata_uncaptured is the same state for title, annotations,
+ * execution, and the pinned _meta keys.
  */
 export type PinsChangeKind =
   | 'description'
   | 'input_schema'
   | 'output_schema'
-  | 'schema_uncaptured';
+  | 'schema_uncaptured'
+  | 'title'
+  | 'annotations'
+  | 'execution'
+  | 'meta'
+  | 'metadata_uncaptured';
 
 export interface PinsToolDiff {
   name: string;
@@ -2777,10 +2783,24 @@ export interface PinsToolDiff {
   new_input_schema?: string;
   old_output_schema?: string;
   new_output_schema?: string;
+  // Title and canonical annotations, execution, and pinned _meta subset.
+  // Optional for an older daemon; old_* are absent for pins recorded before
+  // their capture.
+  old_title?: string;
+  new_title?: string;
+  old_annotations?: string;
+  new_annotations?: string;
+  old_execution?: string;
+  new_execution?: string;
+  old_meta?: string;
+  new_meta?: string;
   change_kinds?: PinsChangeKind[];
   // Tool groups whose overrides rewrite this tool's description; those
   // rewrites were written against the old upstream definition.
   groups_rewriting?: string[];
+  // Tool groups whose overrides set an annotation hint on this tool; their
+  // clients see the override, not the downstream value.
+  groups_overriding_hints?: string[];
 }
 
 /** One tool the server added after its pin. Optional fields tolerate an older daemon. */
@@ -2790,6 +2810,11 @@ export interface PinsAddedTool {
   description: string;
   input_schema: string;
   output_schema: string;
+  // Title and canonical annotations, execution, and pinned _meta subset.
+  title?: string;
+  annotations?: string;
+  execution?: string;
+  meta?: string;
   findings?: PinFinding[];
 }
 

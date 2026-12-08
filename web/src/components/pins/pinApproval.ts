@@ -1,4 +1,4 @@
-import { HTTPError, type PinFinding, type PinsDiff } from '../../lib/api';
+import { HTTPError, type PinFinding, type PinsChangeKind, type PinsDiff } from '../../lib/api';
 import { lineDiffExceedsCap, MAX_DIFF_LINES, prettySchema } from '../../lib/diff';
 
 // Every approve surface (server, skill, and context drift, and proposals)
@@ -33,27 +33,32 @@ export function approvalRisk(input: {
 }
 
 // serverDiffTruncated mirrors what the drift panels render for modified
-// tools: a schema diff past the line cap, or an uncaptured-old schema that
-// pretty-prints past it.
+// tools: a schema, annotations, execution, or _meta diff past the line cap,
+// or an uncaptured-old value that pretty-prints past it.
 export function serverDiffTruncated(diff: PinsDiff): boolean {
+  const pastCap = (s: string | undefined) => prettySchema(s ?? '').split('\n').length > MAX_DIFF_LINES;
   return diff.modified_tools.some((t) => {
     const kinds = t.change_kinds ?? [];
-    if (
-      kinds.includes('input_schema') &&
-      lineDiffExceedsCap(prettySchema(t.old_input_schema ?? ''), prettySchema(t.new_input_schema ?? ''))
-    ) {
+    const pairs: [PinsChangeKind, string | undefined, string | undefined][] = [
+      ['input_schema', t.old_input_schema, t.new_input_schema],
+      ['output_schema', t.old_output_schema, t.new_output_schema],
+      ['annotations', t.old_annotations, t.new_annotations],
+      ['execution', t.old_execution, t.new_execution],
+      ['meta', t.old_meta, t.new_meta],
+    ];
+    for (const [kind, oldValue, newValue] of pairs) {
+      if (kinds.includes(kind) && lineDiffExceedsCap(prettySchema(oldValue ?? ''), prettySchema(newValue ?? ''))) {
+        return true;
+      }
+    }
+    if (kinds.includes('schema_uncaptured') && [t.new_input_schema, t.new_output_schema].some(pastCap)) {
       return true;
     }
     if (
-      kinds.includes('output_schema') &&
-      lineDiffExceedsCap(prettySchema(t.old_output_schema ?? ''), prettySchema(t.new_output_schema ?? ''))
+      kinds.includes('metadata_uncaptured') &&
+      [t.new_annotations, t.new_execution, t.new_meta].some(pastCap)
     ) {
       return true;
-    }
-    if (kinds.includes('schema_uncaptured')) {
-      return [t.new_input_schema, t.new_output_schema].some(
-        (s) => prettySchema(s ?? '').split('\n').length > MAX_DIFF_LINES,
-      );
     }
     return false;
   });

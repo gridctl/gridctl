@@ -70,6 +70,11 @@ const CHANGE_KIND_LABELS: Record<PinsChangeKind, string> = {
   input_schema: 'input schema',
   output_schema: 'output schema',
   schema_uncaptured: 'schema (old uncaptured)',
+  title: 'title',
+  annotations: 'annotations',
+  execution: 'execution',
+  meta: '_meta (pinned keys)',
+  metadata_uncaptured: 'title, annotations, execution, _meta (old uncaptured)',
 };
 
 // ---------------------------------------------------------------------------
@@ -453,7 +458,11 @@ function ModifiedToolCard({
   const hasSchemaPanels =
     kinds.includes('input_schema') ||
     kinds.includes('output_schema') ||
-    kinds.includes('schema_uncaptured');
+    kinds.includes('schema_uncaptured') ||
+    kinds.includes('annotations') ||
+    kinds.includes('execution') ||
+    kinds.includes('meta') ||
+    kinds.includes('metadata_uncaptured');
 
   // Word-level diff of the descriptions; null when either side is empty,
   // equal, or the pair is too large to diff (plain rows render instead).
@@ -524,6 +533,23 @@ function ModifiedToolCard({
             </p>
           )}
 
+          {kinds.includes('title') && (
+            <>
+              <TitleRow kind="old" title={d.old_title ?? ''} />
+              <TitleRow kind="new" title={d.new_title ?? ''} />
+            </>
+          )}
+
+          {kinds.includes('metadata_uncaptured') && (
+            <>
+              <p className="text-2xs text-status-pending">
+                Pinned before title, annotations, execution, and _meta capture; the old values are
+                unavailable. Review the new values before approving.
+              </p>
+              <TitleRow kind="new" title={d.new_title ?? ''} />
+            </>
+          )}
+
           {(d.groups_rewriting?.length ?? 0) > 0 && (
             <p className="text-2xs text-text-muted">
               Also rewritten by groups:{' '}
@@ -536,6 +562,14 @@ function ModifiedToolCard({
               – review group overrides against the new definition.
             </p>
           )}
+
+          {(d.groups_overriding_hints ?? []).map((g) => (
+            <p key={g} className="text-2xs text-text-muted">
+              Group <span className="font-mono text-text-secondary">{escapeNonPrintable(g)}</span>{' '}
+              overrides this tool&apos;s annotation hints; clients of that group see the override,
+              not the downstream value.
+            </p>
+          ))}
 
           <FindingsList findings={d.findings} />
         </div>
@@ -572,9 +606,60 @@ function ModifiedToolCard({
                 />
               </>
             )}
+            {kinds.includes('annotations') && (
+              <SchemaDiffBlock
+                label="Annotations changed"
+                toolName={d.name}
+                oldSchema={d.old_annotations ?? ''}
+                newSchema={d.new_annotations ?? ''}
+              />
+            )}
+            {kinds.includes('execution') && (
+              <SchemaDiffBlock
+                label="Execution changed"
+                toolName={d.name}
+                oldSchema={d.old_execution ?? ''}
+                newSchema={d.new_execution ?? ''}
+              />
+            )}
+            {kinds.includes('meta') && (
+              <SchemaDiffBlock
+                label="_meta (pinned keys) changed"
+                toolName={d.name}
+                oldSchema={d.old_meta ?? ''}
+                newSchema={d.new_meta ?? ''}
+              />
+            )}
+            {kinds.includes('metadata_uncaptured') && (
+              <>
+                <SchemaBlock label="New annotations" toolName={d.name} schema={d.new_annotations ?? ''} />
+                <SchemaBlock label="New execution" toolName={d.name} schema={d.new_execution ?? ''} />
+                <SchemaBlock label="New _meta (pinned keys)" toolName={d.name} schema={d.new_meta ?? ''} />
+              </>
+            )}
           </div>
         )}
       </div>
+    </div>
+  );
+}
+
+// One side of a title change. The title is attacker-controlled text and is
+// escaped like a description.
+function TitleRow({ kind, title }: { kind: 'old' | 'new'; title: string }) {
+  return (
+    <div className="flex items-start gap-2 text-2xs">
+      <span
+        className={cn(
+          'flex-shrink-0 font-mono',
+          kind === 'old' ? 'text-status-error/80' : 'text-status-running/80',
+        )}
+      >
+        {kind} title
+      </span>
+      <span className="min-w-0 text-text-secondary whitespace-pre-wrap break-words">
+        {title ? escapeNonPrintable(title) : <em className="text-text-muted">no title</em>}
+      </span>
     </div>
   );
 }
@@ -744,6 +829,21 @@ function NewToolCard({
           <SchemaBlock label="New input schema" toolName={shownName} schema={added.input_schema ?? ''} />
           {added.output_schema ? (
             <SchemaBlock label="New output schema" toolName={shownName} schema={added.output_schema} />
+          ) : null}
+          {added.title ? (
+            <p className="text-2xs text-text-secondary whitespace-pre-wrap break-words">
+              <span className="font-mono text-text-muted">title </span>
+              {escapeNonPrintable(added.title)}
+            </p>
+          ) : null}
+          {added.annotations && added.annotations !== '{}' ? (
+            <SchemaBlock label="New annotations" toolName={shownName} schema={added.annotations} />
+          ) : null}
+          {added.execution && added.execution !== '{}' ? (
+            <SchemaBlock label="New execution" toolName={shownName} schema={added.execution} />
+          ) : null}
+          {added.meta && added.meta !== '{}' ? (
+            <SchemaBlock label="New _meta (pinned keys)" toolName={shownName} schema={added.meta} />
           ) : null}
           <FindingsList findings={added.findings} />
         </>

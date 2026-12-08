@@ -112,6 +112,23 @@ describe('serverDiffTruncated', () => {
     expect(serverDiffTruncated(diff([tool({ change_kinds: ['schema_uncaptured'], new_output_schema: small })]))).toBe(false);
     expect(MAX_DIFF_LINES).toBe(2000);
   });
+
+  it('counts annotations, execution, and meta panels against the cap', () => {
+    for (const [kind, oldKey, newKey] of [
+      ['annotations', 'old_annotations', 'new_annotations'],
+      ['execution', 'old_execution', 'new_execution'],
+      ['meta', 'old_meta', 'new_meta'],
+    ] as const) {
+      expect(serverDiffTruncated(diff([tool({ change_kinds: [kind], [oldKey]: '{}', [newKey]: bigSchema('m') })]))).toBe(true);
+      expect(serverDiffTruncated(diff([tool({ change_kinds: [kind], [oldKey]: '{}', [newKey]: '{"x":1}' })]))).toBe(false);
+    }
+    expect(
+      serverDiffTruncated(diff([tool({ change_kinds: ['metadata_uncaptured'], new_annotations: bigSchema('a') })])),
+    ).toBe(true);
+    expect(
+      serverDiffTruncated(diff([tool({ change_kinds: ['metadata_uncaptured'], new_meta: '{}' })])),
+    ).toBe(false);
+  });
 });
 
 describe('splitEvidence', () => {
