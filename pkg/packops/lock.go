@@ -30,23 +30,16 @@ type LockSourceDoc struct {
 	Error  string `json:"error,omitempty"`
 }
 
-// LockExtendsDoc is one base pack recorded in a pack lock document.
-type LockExtendsDoc struct {
-	Repo   string `json:"repo"`
-	Commit string `json:"commit"`
-}
-
 // LockDoc is the machine-readable pack lock document.
 type LockDoc struct {
-	SchemaVersion int                       `json:"schema_version"`
-	Pack          string                    `json:"pack"`
-	Path          string                    `json:"path"`
-	Status        string                    `json:"status"`
-	Reason        string                    `json:"reason,omitempty"`
-	Digest        string                    `json:"digest,omitempty"`
-	Sources       []LockSourceDoc           `json:"sources,omitempty"`
-	Extends       map[string]LockExtendsDoc `json:"extends,omitempty"`
-	Warnings      []string                  `json:"warnings,omitempty"`
+	SchemaVersion int             `json:"schema_version"`
+	Pack          string          `json:"pack"`
+	Path          string          `json:"path"`
+	Status        string          `json:"status"`
+	Reason        string          `json:"reason,omitempty"`
+	Digest        string          `json:"digest,omitempty"`
+	Sources       []LockSourceDoc `json:"sources,omitempty"`
+	Warnings      []string        `json:"warnings,omitempty"`
 }
 
 // LockOptions parameterizes gridctl pack lock.
@@ -56,8 +49,8 @@ type LockOptions struct {
 	Auth       skills.AuthConfig
 	SourceAuth map[string]skills.AuthConfig
 	Resolver   skills.CredentialResolver
-	// LockPath is the import lockfile used for stored auth and the extends
-	// entry. Empty means the HOME-derived default.
+	// LockPath is the import lockfile used for stored auth. Empty means
+	// the HOME-derived default.
 	LockPath string
 }
 
@@ -65,9 +58,15 @@ type LockOptions struct {
 type lockPlan struct {
 	Summary *LockSummary
 	Commits map[string]string
-	Extends map[string]pack.LockedExtends
-	// report is true when the manifest declares sources or stack.extends.
+	// report is true when the manifest declares sources.
 	report bool
+}
+
+func planSummary(plan *lockPlan) *LockSummary {
+	if plan == nil {
+		return nil
+	}
+	return plan.Summary
 }
 
 // Lock writes gridctl-pack.lock.yaml, or with Check compares it and writes
@@ -143,21 +142,6 @@ func Lock(ctx context.Context, opts LockOptions) (*LockDoc, error) {
 			Ref:    manifest.Sources[name].Ref,
 			Commit: rs.sha,
 			Path:   manifest.Sources[name].Path,
-		}
-	}
-	extends, warn, err := extendsFromLockfile(importLock, manifest)
-	if err != nil {
-		return nil, err
-	}
-	if warn != "" {
-		doc.Warnings = append(doc.Warnings, warn)
-	}
-	if len(extends) > 0 {
-		lf.Extends = map[string]pack.LockedExtends{}
-		doc.Extends = map[string]LockExtendsDoc{}
-		for name, ext := range extends {
-			lf.Extends[name] = ext
-			doc.Extends[name] = LockExtendsDoc{Repo: redactRepo(ext.Repo), Commit: ext.Commit}
 		}
 	}
 	if unresolved {
@@ -248,26 +232,6 @@ func sortedSourceNames(manifest *pack.Manifest) []string {
 	return names
 }
 
-func extendsFromLockfile(lockPath string, manifest *pack.Manifest) (map[string]pack.LockedExtends, string, error) {
-	if manifest == nil || manifest.Stack.Extends == "" {
-		return nil, "", nil
-	}
-	lf, err := skills.ReadLockFile(lockPath)
-	if err != nil {
-		return nil, "", err
-	}
-	base, err := findPack(lf, manifest.Stack.Extends)
-	if err != nil {
-		if errors.Is(err, ErrNotImported) {
-			return nil, fmt.Sprintf("base pack '%s' is not added; extends entry omitted", manifest.Stack.Extends), nil
-		}
-		return nil, "", err
-	}
-	return map[string]pack.LockedExtends{
-		manifest.Stack.Extends: {Repo: base.Source.Repo, Commit: base.Source.CommitSHA},
-	}, "", nil
-}
-
 // decideLock reads a cloned pack's lock and decides whether add honors it.
 // A newer lock version is an error regardless of flags. --locked refuses a
 // stale or absent lock before the caller clones sources or writes.
@@ -276,7 +240,7 @@ func decideLock(cloneRoot string, manifest *pack.Manifest, opts AddOptions) (*lo
 	if manifest == nil {
 		return plan, nil
 	}
-	plan.report = len(manifest.Sources) > 0 || manifest.Stack.Extends != ""
+	plan.report = len(manifest.Sources) > 0
 	if opts.Locked && opts.IgnoreLock {
 		return nil, &packError{reason: ErrLockFlags, msg: "--locked and --ignore-lock cannot be used together"}
 	}
@@ -304,7 +268,6 @@ func decideLock(cloneRoot string, manifest *pack.Manifest, opts AddOptions) (*lo
 	if err != nil {
 		return nil, err
 	}
-	plan.Extends = lf.Extends
 	reason := lockStaleReason(manifest, digest, lf)
 	if opts.IgnoreLock {
 		plan.Summary = &LockSummary{State: "ignored", Path: pack.LockFileName, Digest: digest, Reason: reason}
@@ -330,24 +293,4 @@ func lockStaleError(reason string) error {
 		reason: ErrLockStale,
 		msg:    fmt.Sprintf("lock is stale (%s); run 'gridctl pack lock' in the pack repository or re-run without --locked", reason),
 	}
-}
-
-// extendsLockNote compares an imported base with the lock's extends entry.
-// A repo mismatch is an unresolved detail. A commit mismatch is a note, and
-// under --locked an error returned before any write.
-func extendsLockNote(base packSource, locked pack.LockedExtends, lockedFlag bool) (note, unresolved string, err error) {
-	if locked.Repo != "" && base.Source.Repo != locked.Repo {
-		return "", fmt.Sprintf("base pack '%s' is added from %s, lock expects %s", base.Pack.Name, redactRepo(base.Source.Repo), redactRepo(locked.Repo)), nil
-	}
-	if locked.Commit != "" && base.Source.CommitSHA != locked.Commit {
-		note = fmt.Sprintf("base %s at %s, lock expects %s", base.Pack.Name, skills.ShortSHA(base.Source.CommitSHA), skills.ShortSHA(locked.Commit))
-		if lockedFlag {
-			return "", "", &packError{
-				reason: ErrLockStale,
-				msg:    fmt.Sprintf("lock is stale (%s); run 'gridctl pack lock' in the pack repository or re-run without --locked", note),
-			}
-		}
-		return note, "", nil
-	}
-	return "", "", nil
 }

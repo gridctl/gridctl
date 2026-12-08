@@ -146,9 +146,6 @@ func (m *Managers) Add(ctx context.Context, imp *skills.Importer, opts AddOption
 	if err != nil {
 		return nil, err
 	}
-	if err := m.refuseLockedExtends(manifest, plan, opts); err != nil {
-		return nil, err
-	}
 	if plan != nil && plan.Commits != nil {
 		opts.lockedCommits = plan.Commits
 	}
@@ -158,13 +155,9 @@ func (m *Managers) Add(ctx context.Context, imp *skills.Importer, opts AddOption
 	}
 	discoveredRules := discoverPackRules(clone.RepoPath)
 	resolved := resolvePackSelection(manifest, clone, sourceClones, discoveredRules)
-	// The extends check in resolveFragment reads these fields. Preview sets
-	// them before resolveCarriedStack; add must do the same or a base-repo
-	// mismatch is never reported.
 	if plan != nil {
 		resolved.lock = plan.Summary
 		resolved.honoredLock = plan.Summary != nil && plan.Summary.State == "honored"
-		resolved.lockExtends = plan.Extends
 	}
 	stackSummary, stackWarnings := m.resolveCarriedStack(ctx, clone, manifest, &resolved, opts.DryRun)
 	stackWarnings = append(stackWarnings, sourceWarnings...)
@@ -306,10 +299,8 @@ type resolvedSelection struct {
 	// createdCheckout is a directory this add created. A later lockfile
 	// write failure deletes it. A reused checkout is left alone.
 	createdCheckout string
-	fragment        *skills.LockedFragment
 	lock            *LockSummary
 	honoredLock     bool
-	lockExtends     map[string]pack.LockedExtends
 }
 
 // pendingStack is a carried stack waiting for SnapshotWorktree.
@@ -320,8 +311,6 @@ type pendingStack struct {
 	stackPath     string
 	name          string
 	manifestStack string
-	fragment      bool
-	baseName      string
 }
 
 // PackRuleFile is one discovered rule fragment in a pack repo.
@@ -633,10 +622,9 @@ func recordLockedPack(ctx context.Context, lockPath string, m *pack.Manifest, re
 			Variables:         lockedVariableDeclarations(m.Variables),
 			Stack:             resolved.stack,
 			UnresolvedDetails: resolved.unresolvedDetails,
-			Fragment:          resolved.fragment,
 			Requires:          packRequiresConstraint(m),
 		}
-		if resolved.lock != nil && (len(m.Sources) > 0 || m.Stack.Extends != "") {
+		if resolved.lock != nil && len(m.Sources) > 0 {
 			packRecord.Lock = &skills.LockedPackLock{
 				State:  resolved.lock.State,
 				Digest: resolved.lock.Digest,
@@ -896,9 +884,6 @@ func (m *Managers) resolveCarriedStack(ctx context.Context, clone *skills.CloneR
 	if manifest.Stack.File == "" {
 		return nil, nil
 	}
-	if manifest.IsBooster() {
-		return m.resolveFragment(ctx, clone, manifest, resolved, dryRun)
-	}
 	token := "stack:" + manifest.Stack.File
 	rel := filepath.FromSlash(manifest.Stack.File)
 	stackPath := filepath.Join(clone.RepoPath, rel)
@@ -1009,17 +994,6 @@ func (m *Managers) materializeCarriedStack(ctx context.Context, resolved *resolv
 	if err != nil {
 		discardCheckout(resolved.createdCheckout)
 		return fail(err.Error())
-	}
-	if pending.fragment {
-		resolved.fragment = &skills.LockedFragment{
-			Base:        pending.baseName,
-			Path:        pending.manifestStack,
-			Name:        pending.name,
-			ContentHash: hash,
-			CheckoutDir: pending.dest,
-		}
-		resolved.stack = nil
-		return nil
 	}
 	resolved.stack = &skills.LockedStack{
 		Path:        pending.manifestStack,

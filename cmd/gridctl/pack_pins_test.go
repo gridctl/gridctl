@@ -45,7 +45,7 @@ func TestPackApply_RecordsRulePinDrift(t *testing.T) {
 	}
 	stdout.Reset()
 	stderr.Reset()
-	if exit := runPackApply(ctx, &stdout, &stderr, fresh(), "team-pack", false, false, nil, 0, false, "text", false); exit != 0 {
+	if exit := runPackApply(ctx, &stdout, &stderr, fresh(), "team-pack", false, false, nil, 0, "text", false); exit != 0 {
 		t.Fatalf("apply exit = %d\n%s%s", exit, stdout.String(), stderr.String())
 	}
 	pin := mustContextPin(t, "style")
@@ -71,7 +71,7 @@ func TestPackApply_RecordsRulePinDrift(t *testing.T) {
 
 	stdout.Reset()
 	stderr.Reset()
-	if exit := runPackApply(ctx, &stdout, &stderr, fresh(), "team-pack", false, false, nil, 0, false, "text", false); exit != 0 {
+	if exit := runPackApply(ctx, &stdout, &stderr, fresh(), "team-pack", false, false, nil, 0, "text", false); exit != 0 {
 		t.Fatalf("second apply exit = %d\n%s%s", exit, stdout.String(), stderr.String())
 	}
 	drifted := mustContextPin(t, "style")

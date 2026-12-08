@@ -29,15 +29,16 @@ var ErrNewerPackLockVersion = errors.New("pack lock was written by a newer gridc
 // commitPattern is a full git object id. Short SHAs are not lock inputs.
 var commitPattern = regexp.MustCompile(`^[0-9a-f]{40}$`)
 
-// LockFile is gridctl-pack.lock.yaml. The digest covers sources and
-// stack.extends only. Comments, formatting, auth blocks, and every other
-// manifest field do not stale the lock and never appear in it.
+// LockFile is gridctl-pack.lock.yaml. The digest covers sources only,
+// plus an extends key with a fixed empty value kept so existing digests
+// do not change. Comments, formatting, auth blocks, and every other
+// manifest field do not stale the lock and never appear in it. An
+// extends: map in an older lock is ignored.
 type LockFile struct {
-	Version        int                      `yaml:"version"`
-	Pack           string                   `yaml:"pack"`
-	ManifestDigest string                   `yaml:"manifestDigest"`
-	Sources        map[string]LockedSource  `yaml:"sources,omitempty"`
-	Extends        map[string]LockedExtends `yaml:"extends,omitempty"`
+	Version        int                     `yaml:"version"`
+	Pack           string                  `yaml:"pack"`
+	ManifestDigest string                  `yaml:"manifestDigest"`
+	Sources        map[string]LockedSource `yaml:"sources,omitempty"`
 }
 
 // LockedSource is one resolved sources: entry. Repo carries no credential
@@ -47,12 +48,6 @@ type LockedSource struct {
 	Ref    string `yaml:"ref,omitempty"`
 	Commit string `yaml:"commit"`
 	Path   string `yaml:"path,omitempty"`
-}
-
-// LockedExtends is the base pack a booster extends, pinned by repo and commit.
-type LockedExtends struct {
-	Repo   string `yaml:"repo"`
-	Commit string `yaml:"commit"`
 }
 
 // ParseLockFile decodes a pack lock. version greater than LockVersion is
@@ -87,14 +82,6 @@ func validateLockRepos(lf *LockFile) error {
 		}
 		if !commitPattern.MatchString(src.Commit) {
 			return fmt.Errorf("source %q commit %q must be a 40-character hexadecimal SHA", name, src.Commit)
-		}
-	}
-	for name, ext := range lf.Extends {
-		if err := rejectUserinfo(ext.Repo); err != nil {
-			return fmt.Errorf("extends %q repo: %w", name, err)
-		}
-		if !commitPattern.MatchString(ext.Commit) {
-			return fmt.Errorf("extends %q commit %q must be a 40-character hexadecimal SHA", name, ext.Commit)
 		}
 	}
 	return nil
@@ -190,13 +177,13 @@ type digestBody struct {
 }
 
 // ManifestDigest returns sha256:<hex> over the canonical JSON encoding of
-// sources and stack.extends, with auth blocks stripped. Comments, formatting,
+// sources, with auth blocks stripped, and an extends key that is always
+// the empty string so existing digests do not change. Comments, formatting,
 // and every non-source manifest field do not stale the lock. encoding/json
 // sorts map keys, so source order does not matter.
 func ManifestDigest(m *Manifest) string {
 	body := digestBody{Sources: map[string]digestSource{}, Extends: ""}
 	if m != nil {
-		body.Extends = m.Stack.Extends
 		for name, src := range m.Sources {
 			body.Sources[name] = digestSource{Repo: src.Repo, Ref: src.Ref, Path: src.Path}
 		}

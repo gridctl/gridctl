@@ -4,6 +4,7 @@ import (
 	"bytes"
 	"context"
 	"encoding/json"
+	"errors"
 	"os"
 	"path/filepath"
 	"strings"
@@ -14,6 +15,7 @@ import (
 	"github.com/gridctl/gridctl/pkg/config"
 	"github.com/gridctl/gridctl/pkg/hookpins"
 	"github.com/gridctl/gridctl/pkg/hooksync"
+	"github.com/gridctl/gridctl/pkg/pack"
 	"github.com/gridctl/gridctl/pkg/packops"
 	"github.com/gridctl/gridctl/pkg/project"
 	"github.com/gridctl/gridctl/pkg/skills"
@@ -116,7 +118,7 @@ func TestRunPackApply_UnsupportedHookExitsZero(t *testing.T) {
 		Hooks:    hooksync.NewManagerWithHome(home, filepath.Join(home, ".gridctl", "registry")),
 	}
 	var stdout, stderr bytes.Buffer
-	exit := runPackApply(context.Background(), &stdout, &stderr, mgrs, "hook-pack", false, false, nil, 0, false, "", false)
+	exit := runPackApply(context.Background(), &stdout, &stderr, mgrs, "hook-pack", false, false, nil, 0, "", false)
 	if exit != ctxExitOK {
 		t.Fatalf("exit = %d\nstdout:\n%s\nstderr:\n%s", exit, stdout.String(), stderr.String())
 	}
@@ -359,7 +361,7 @@ func TestPackAddApplyStatusRemove_EndToEnd(t *testing.T) {
 	// Apply: skills + agents project (wiring skips, no gateway) with
 	// pack tags; exit 1 because the wiring row needs attention.
 	stdout.Reset()
-	exit := runPackApply(ctx, &stdout, &stderr, freshManagers(), "team-pack", false, false, nil, 8180, false, "json", false)
+	exit := runPackApply(ctx, &stdout, &stderr, freshManagers(), "team-pack", false, false, nil, 8180, "json", false)
 	if exit != ctxExitAttention {
 		t.Fatalf("apply exit = %d\n%s%s", exit, stdout.String(), stderr.String())
 	}
@@ -504,7 +506,7 @@ func TestPackApply_ForeignPackRefusal(t *testing.T) {
 	if exit := runPackAdd(ctx, &stdout, &stderr, freshManagers(), imp, repoA, "", "", false, false, "text", skills.AuthConfig{}, nil); exit != ctxExitOK {
 		t.Fatal(stderr.String())
 	}
-	if exit := runPackApply(ctx, &stdout, &stderr, freshManagers(), "team-pack", false, false, nil, 8180, false, "text", true); exit == ctxExitInfrastructure {
+	if exit := runPackApply(ctx, &stdout, &stderr, freshManagers(), "team-pack", false, false, nil, 8180, "text", true); exit == ctxExitInfrastructure {
 		t.Fatal(stderr.String())
 	}
 
@@ -521,7 +523,7 @@ func TestPackApply_ForeignPackRefusal(t *testing.T) {
 	}
 
 	stdout.Reset()
-	exit := runPackApply(ctx, &stdout, &stderr, freshManagers(), "other-pack", false, false, nil, 8180, false, "json", false)
+	exit := runPackApply(ctx, &stdout, &stderr, freshManagers(), "other-pack", false, false, nil, 8180, "json", false)
 	if exit != ctxExitAttention {
 		t.Fatalf("apply exit = %d, want 1 (foreign refusal)\n%s", exit, stdout.String())
 	}
@@ -552,7 +554,7 @@ func TestPackRemove_DriftedResourceKept(t *testing.T) {
 	if exit := runPackAdd(ctx, &stdout, &stderr, freshManagers(), imp, repo, "", "", false, false, "text", skills.AuthConfig{}, nil); exit != ctxExitOK {
 		t.Fatal(stderr.String())
 	}
-	if exit := runPackApply(ctx, &stdout, &stderr, freshManagers(), "team-pack", false, false, nil, 8180, false, "text", true); exit != ctxExitOK {
+	if exit := runPackApply(ctx, &stdout, &stderr, freshManagers(), "team-pack", false, false, nil, 8180, "text", true); exit != ctxExitOK {
 		t.Fatalf("apply: %s%s", stdout.String(), stderr.String())
 	}
 
@@ -823,7 +825,7 @@ func TestPackApply_UnsatisfiedRequiresExitsAttention(t *testing.T) {
 		t.Fatal(err)
 	}
 	var stdout, stderr bytes.Buffer
-	exit := runPackApply(context.Background(), &stdout, &stderr, freshManagers(), "netops", false, false, nil, 8180, false, "text", false)
+	exit := runPackApply(context.Background(), &stdout, &stderr, freshManagers(), "netops", false, false, nil, 8180, "text", false)
 	if exit != ctxExitAttention {
 		t.Fatalf("exit = %d, want 1\nstdout=%s\nstderr=%s", exit, stdout.String(), stderr.String())
 	}
@@ -856,5 +858,99 @@ sources:
 	}
 	if strings.Contains(stdout.String(), "Run 'gridctl pack apply") {
 		t.Fatalf("partial add invited apply:\n%s", stdout.String())
+	}
+}
+
+const packExtendsManifest = `apiVersion: gridctl.dev/v1
+kind: Pack
+name: netops
+skills: [alpha]
+stack:
+  file: servers.yaml
+  extends: infra
+`
+
+func TestPackAdd_ExtendsManifestExitsAttention(t *testing.T) {
+	imp, freshManagers := packTestEnv(t)
+	repo := packFixture(t, packExtendsManifest, map[string]string{"servers.yaml": "version: \"1\"\n"})
+	for _, dryRun := range []bool{false, true} {
+		var stdout, stderr bytes.Buffer
+		exit := runPackAdd(context.Background(), &stdout, &stderr, freshManagers(), imp, repo, "", "", false, dryRun, "text", skills.AuthConfig{}, nil)
+		if exit != ctxExitAttention {
+			t.Fatalf("dry-run=%v exit = %d, want 1\nstdout=%s\nstderr=%s", dryRun, exit, stdout.String(), stderr.String())
+		}
+		if !strings.Contains(stderr.String(), "pack boosters were removed in v1.0.0-rc.11") {
+			t.Fatalf("dry-run=%v stderr = %q", dryRun, stderr.String())
+		}
+		if _, err := os.Stat(skills.LockFilePath()); !os.IsNotExist(err) {
+			t.Fatalf("dry-run=%v import lockfile written: %v", dryRun, err)
+		}
+	}
+}
+
+func TestPackApply_LeftoverBoosterExitsAttention(t *testing.T) {
+	_, freshManagers := packTestEnv(t)
+	lf := &skills.LockFile{Sources: map[string]skills.LockedSource{
+		"netops": {
+			Repo: "https://example.com/netops.git",
+			Pack: &skills.LockedPack{
+				Name:     "netops",
+				Skills:   []string{"alpha"},
+				Fragment: &skills.LockedFragment{Base: "infra", Path: "servers.yaml", Name: "infra"},
+			},
+		},
+	}}
+	if err := skills.WriteLockFile(skills.LockFilePath(), lf); err != nil {
+		t.Fatal(err)
+	}
+	var stdout, stderr bytes.Buffer
+	exit := runPackApply(context.Background(), &stdout, &stderr, freshManagers(), "netops", false, false, nil, 8180, "text", false)
+	if exit != ctxExitAttention {
+		t.Fatalf("exit = %d, want 1\nstdout=%s\nstderr=%s", exit, stdout.String(), stderr.String())
+	}
+	if stdout.Len() != 0 {
+		t.Fatalf("projected output:\n%s", stdout.String())
+	}
+	want := "pack 'netops' extends 'infra': pack boosters were removed in v1.0.0-rc.11; run 'gridctl pack remove netops' and move the fragment's servers into a stack file\n"
+	if stderr.String() != want {
+		t.Fatalf("stderr = %q", stderr.String())
+	}
+}
+
+func TestPackLockErrorExit(t *testing.T) {
+	dir := t.TempDir()
+	if err := os.WriteFile(filepath.Join(dir, pack.ManifestFileName), []byte(packExtendsManifest), 0o644); err != nil {
+		t.Fatal(err)
+	}
+	for _, check := range []bool{false, true} {
+		_, err := packops.Lock(context.Background(), packops.LockOptions{Dir: dir, Check: check})
+		if err == nil {
+			t.Fatalf("check=%v: lock accepted an extends manifest", check)
+		}
+		if got := packLockErrorExit(err); got != ctxExitAttention {
+			t.Fatalf("check=%v: exit = %d, want 1 (err = %v)", check, got, err)
+		}
+		if _, statErr := os.Stat(filepath.Join(dir, pack.LockFileName)); !os.IsNotExist(statErr) {
+			t.Fatalf("check=%v: lock file written: %v", check, statErr)
+		}
+	}
+	if got := packLockErrorExit(errors.New("unreadable manifest")); got != ctxExitInfrastructure {
+		t.Fatalf("other error exit = %d, want 2", got)
+	}
+}
+
+func TestRenderPackRows_CommandRemediationIsPasteable(t *testing.T) {
+	var out bytes.Buffer
+	renderPackRows(&out, []packops.Row{
+		{Kind: "stack", Name: "stack.yaml", Action: "error", Detail: "pack boosters were removed in v1.0.0-rc.11; still extended by netops, sre",
+			Remediation: "gridctl pack remove netops\ngridctl pack remove sre\ngridctl pack apply infra"},
+		{Kind: "skill", Name: "alpha", State: "drifted", Detail: "edited", Remediation: "re-run 'gridctl pack apply infra'"},
+	}, true)
+	got := out.String()
+	if !strings.Contains(got, "\n  gridctl pack remove netops\n  gridctl pack remove sre\n  gridctl pack apply infra\n") {
+		t.Fatalf("command remediation not printed as typed:\n%s", got)
+	}
+	if !strings.Contains(got, "\n  Re-run 'gridctl pack apply infra'\n") {
+		t.Fatalf("prose remediation not capitalized:\n%s", got)
 	}
 }

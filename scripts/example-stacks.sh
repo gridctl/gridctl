@@ -22,11 +22,6 @@
 # document (different schema), not a stack. stack.yaml in that directory
 # remains validated.
 #
-# examples/booster-pack/servers.yaml is a stack fragment, not a runnable
-# stack. Fragments cannot declare name or network, so stack validation
-# rejects the file on purpose. gridctl-pack.yaml in that directory remains
-# excluded by name.
-#
 # examples/tracing/otel-collector-config.yaml is a collector config, not a
 # stack. otel-collector.yaml in that directory remains validated.
 #
@@ -40,6 +35,5 @@ example_stacks() {
     -not -name "gridctl-pack.yaml" \
     -not -name "gateway-remote.yaml" \
     -not -path "$root/examples/stack-declaration-policy/policy.yaml" \
-    -not -path "$root/examples/booster-pack/servers.yaml" \
     -not -path "$root/examples/tracing/otel-collector-config.yaml" | sort
 }

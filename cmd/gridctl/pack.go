@@ -120,7 +120,8 @@ An unsatisfied requires.gridctl floor exits 1 and imports nothing.
 
 Exit codes:
   0  imported cleanly
-  1  partial (unresolved selections, skipped resources, or a failed source), or an unsatisfied requires.gridctl floor
+  1  partial (unresolved selections, skipped resources, or a failed source), an unsatisfied requires.gridctl floor,
+     or a manifest that declares stack.extends
   2  infrastructure error (clone, auth, missing or invalid manifest)`,
 	Args:    cobra.ExactArgs(1),
 	PreRunE: validatePackAddFlags,
@@ -272,7 +273,7 @@ func runPackAdd(ctx context.Context, stdout, stderr io.Writer, mgrs *packops.Man
 			fmt.Fprintln(stderr, err.Error())
 			return ctxExitAttention
 		}
-		if errors.Is(err, packops.ErrLockStale) {
+		if errors.Is(err, packops.ErrLockStale) || errors.Is(err, pack.ErrBoostersRemoved) {
 			fmt.Fprintln(stderr, err.Error())
 			return ctxExitAttention
 		}
@@ -311,11 +312,7 @@ func runPackAdd(ctx context.Context, stdout, stderr io.Writer, mgrs *packops.Man
 		fmt.Fprintf(stdout, "%s pack %q (%s) from %s\n", verb, doc.Pack, packImportCounts(doc, wiringLabel), repo)
 		printPackSources(stdout, stderr, doc.Sources)
 		if doc.Stack != nil {
-			if doc.Stack.Fragment {
-				fmt.Fprintf(stdout, "Stack: %s (fragment, extends %s, %s)\n", doc.Stack.Path, doc.Stack.Extends, serverCountLabel(doc.Stack.Servers))
-			} else {
-				fmt.Fprintf(stdout, "Stack: %s (%s, %s)\n", doc.Stack.Path, doc.Stack.Name, serverCountLabel(doc.Stack.Servers))
-			}
+			fmt.Fprintf(stdout, "Stack: %s (%s, %s)\n", doc.Stack.Path, doc.Stack.Name, serverCountLabel(doc.Stack.Servers))
 		}
 		printPackLock(stdout, doc.Lock)
 		for _, w := range doc.Warnings {
@@ -495,7 +492,8 @@ An unsatisfied recorded requires.gridctl floor exits 1 and projects nothing.
 
 Exit codes:
   0  everything applied, ignoring informational skipped-unsupported hook rows
-  1  a resource was skipped or failed, or the recorded requires.gridctl floor is unsatisfied
+  1  a resource was skipped or failed, the recorded requires.gridctl floor is unsatisfied,
+     or the record extends another pack (pack boosters were removed)
   2  infrastructure error`,
 	Args: cobra.ExactArgs(1),
 	RunE: func(cmd *cobra.Command, args []string) error {
@@ -516,7 +514,7 @@ Exit codes:
 		// A signal-aware context lets ctrl-C cancel the launcher's
 		// passphrase prompt and restore the terminal.
 		ctx, stop := signal.NotifyContext(cmd.Context(), os.Interrupt, syscall.SIGTERM)
-		exit := runPackApply(ctx, os.Stdout, os.Stderr, mgrs, args[0], packApplyForce, packApplyDryRun, packApplyClients, packApplyPort, cmd.Flags().Changed("port"), format, *packApplyPlain)
+		exit := runPackApply(ctx, os.Stdout, os.Stderr, mgrs, args[0], packApplyForce, packApplyDryRun, packApplyClients, packApplyPort, format, *packApplyPlain)
 		stop()
 		if exit != ctxExitOK {
 			os.Exit(exit)
@@ -526,11 +524,11 @@ Exit codes:
 }
 
 // runPackApply projects one pack across every kind it selects.
-func runPackApply(ctx context.Context, stdout, stderr io.Writer, mgrs *packops.Managers, name string, force, dryRun bool, clientOverride []string, port int, portSet bool, format string, plain bool) int {
-	doc, err := mgrs.Apply(ctx, name, packops.ApplyOptions{Force: force, DryRun: dryRun, Clients: clientOverride, Port: port, PortSet: portSet})
+func runPackApply(ctx context.Context, stdout, stderr io.Writer, mgrs *packops.Managers, name string, force, dryRun bool, clientOverride []string, port int, format string, plain bool) int {
+	doc, err := mgrs.Apply(ctx, name, packops.ApplyOptions{Force: force, DryRun: dryRun, Clients: clientOverride, Port: port})
 	if err != nil {
 		fmt.Fprintln(stderr, err)
-		if errors.Is(err, packops.ErrPackRequires) {
+		if errors.Is(err, packops.ErrPackRequires) || errors.Is(err, pack.ErrBoostersRemoved) {
 			return ctxExitAttention
 		}
 		return ctxExitInfrastructure
@@ -573,9 +571,20 @@ func renderPackRows(w io.Writer, rows []packops.Row, plain bool) {
 		}
 		fmt.Fprintf(w, "\n%s %s: %s.\n", r.Kind, r.Name, r.Detail)
 		if r.Remediation != "" {
-			fmt.Fprintf(w, "  %s\n", capitalizeFirst(r.Remediation))
+			for _, line := range strings.Split(packRemediationText(r.Remediation), "\n") {
+				fmt.Fprintf(w, "  %s\n", line)
+			}
 		}
 	}
+}
+
+// packRemediationText capitalizes prose remediation but leaves a bare
+// command as typed, so it can be pasted.
+func packRemediationText(s string) string {
+	if strings.HasPrefix(s, "gridctl ") {
+		return s
+	}
+	return capitalizeFirst(s)
 }
 
 // packActionLabel decorates actions/states with the shared glyphs.
@@ -841,7 +850,7 @@ clone or write. A missing lock under --check is stale.
 
 Exit codes:
   0  written or unchanged
-  1  stale (under --check) or a source failed to resolve
+  1  stale (under --check), a source failed to resolve, or the manifest declares stack.extends
   2  unreadable manifest, invalid lock, or write failure`,
 	Args: cobra.MaximumNArgs(1),
 	RunE: func(cmd *cobra.Command, args []string) error {
@@ -869,7 +878,7 @@ Exit codes:
 		})
 		if err != nil {
 			fmt.Fprintln(os.Stderr, err)
-			os.Exit(ctxExitInfrastructure)
+			os.Exit(packLockErrorExit(err))
 		}
 		if strings.EqualFold(format, "json") {
 			if err := output.EncodeJSON(os.Stdout, doc); err != nil {
@@ -889,6 +898,16 @@ Exit codes:
 		}
 		return nil
 	},
+}
+
+// packLockErrorExit maps a 'pack lock' error to its exit code. A manifest
+// that declares stack.extends is a refusal the user acts on, not an
+// infrastructure failure.
+func packLockErrorExit(err error) int {
+	if errors.Is(err, pack.ErrBoostersRemoved) {
+		return ctxExitAttention
+	}
+	return ctxExitInfrastructure
 }
 
 func printPackLockDoc(w io.Writer, doc *packops.LockDoc) {

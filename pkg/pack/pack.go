@@ -15,6 +15,7 @@ package pack
 
 import (
 	"encoding/json"
+	"errors"
 	"fmt"
 	"os"
 	"path"
@@ -43,6 +44,10 @@ const LegacyAPIVersion = "gridctl.dev/v1alpha1"
 // acceptedAPIVersions lists every manifest schema this gridctl parses,
 // current first for error text.
 var acceptedAPIVersions = []string{APIVersion, LegacyAPIVersion}
+
+// ErrBoostersRemoved refuses a manifest that declares stack.extends and
+// an imported pack record that still extends another pack's stack.
+var ErrBoostersRemoved = errors.New("pack boosters were removed in v1.0.0-rc.11")
 
 // Kind is the manifest's required kind value.
 const Kind = "Pack"
@@ -182,8 +187,7 @@ type Manifest struct {
 	Variables map[string]VariableDeclaration `yaml:"variables,omitempty" json:"variables,omitempty"`
 	// Stack names a stack file inside this repository. Empty means the
 	// pack carries no stack and apply does not start a gateway. A scalar
-	// is today's path. A mapping with extends names a fragment that
-	// composes onto another pack's stack.
+	// and the mapping form {file: <path>} are equivalent.
 	Stack StackSpec `yaml:"stack,omitempty" json:"stack,omitempty"`
 	// Requires is an optional semver floor for the running gridctl.
 	// Older readers ignore the key (Parse is not strict). Enforcement is
@@ -198,9 +202,10 @@ type RequiresConfig struct {
 	Gridctl string `yaml:"gridctl,omitempty" json:"gridctl,omitempty"`
 }
 
-// StackSpec is a carried stack path, or a fragment that extends another
-// pack. Extends empty means a plain carried stack. JSON and YAML emit the
-// scalar path in that case so existing readers see today's shape.
+// StackSpec is a carried stack path. The mapping form with file is
+// accepted. Extends is decoded only so Validate can refuse a manifest
+// that still declares it (ErrBoostersRemoved). JSON and YAML always emit
+// the scalar path.
 type StackSpec struct {
 	File    string `yaml:"file,omitempty" json:"file,omitempty"`
 	Extends string `yaml:"extends,omitempty" json:"extends,omitempty"`
@@ -211,9 +216,10 @@ func (s StackSpec) IsZero() bool {
 	return s.File == "" && s.Extends == ""
 }
 
-// UnmarshalYAML accepts a scalar path or a mapping with file and optional
-// extends. A mapping without file is an error that names the line. An
-// unknown mapping key is an error that names the key.
+// UnmarshalYAML accepts a scalar path or a mapping with file (and the
+// removed extends key, which Validate refuses). A mapping with neither
+// key is an error that names the line. An unknown mapping key is an
+// error that names the key.
 func (s *StackSpec) UnmarshalYAML(value *yaml.Node) error {
 	switch value.Kind {
 	case yaml.ScalarNode:
@@ -239,7 +245,7 @@ func (s *StackSpec) UnmarshalYAML(value *yaml.Node) error {
 		if err := value.Decode(&raw); err != nil {
 			return err
 		}
-		if raw.File == "" {
+		if raw.File == "" && raw.Extends == "" {
 			return fmt.Errorf("stack mapping requires file (line %d)", value.Line)
 		}
 		s.File = raw.File
@@ -250,27 +256,14 @@ func (s *StackSpec) UnmarshalYAML(value *yaml.Node) error {
 	}
 }
 
-// MarshalYAML emits a scalar when Extends is empty so a round trip of
-// today's manifests stays a string.
+// MarshalYAML emits the scalar path.
 func (s StackSpec) MarshalYAML() (any, error) {
-	if s.Extends == "" {
-		return s.File, nil
-	}
-	return &struct {
-		File    string `yaml:"file"`
-		Extends string `yaml:"extends,omitempty"`
-	}{File: s.File, Extends: s.Extends}, nil
+	return s.File, nil
 }
 
-// MarshalJSON emits a JSON string when Extends is empty.
+// MarshalJSON emits the path as a JSON string.
 func (s StackSpec) MarshalJSON() ([]byte, error) {
-	if s.Extends == "" {
-		return json.Marshal(s.File)
-	}
-	return json.Marshal(struct {
-		File    string `json:"file"`
-		Extends string `json:"extends,omitempty"`
-	}{File: s.File, Extends: s.Extends})
+	return json.Marshal(s.File)
 }
 
 // UnmarshalJSON accepts a string or the object form.
@@ -292,18 +285,12 @@ func (s *StackSpec) UnmarshalJSON(data []byte) error {
 	if err := json.Unmarshal(data, &raw); err != nil {
 		return err
 	}
-	if raw.File == "" {
+	if raw.File == "" && raw.Extends == "" {
 		return fmt.Errorf("stack mapping requires file")
 	}
 	s.File = raw.File
 	s.Extends = raw.Extends
 	return nil
-}
-
-// IsBooster reports whether this pack extends another pack's stack.
-// A booster's File is a fragment, not a standalone stack.
-func (m *Manifest) IsBooster() bool {
-	return m != nil && m.Stack.Extends != ""
 }
 
 // VariableDeclaration documents a pack prerequisite.
@@ -363,10 +350,10 @@ func (m *Manifest) Validate() error {
 			return fmt.Errorf("variable %q has unsupported type %q", key, declaration.Type)
 		}
 	}
-	if err := validateStackPath(m.Stack.File); err != nil {
-		return err
+	if m.Stack.Extends != "" {
+		return fmt.Errorf("stack.extends: %w; move the fragment's mcp-servers, resources, and variables into a stack file", ErrBoostersRemoved)
 	}
-	if err := m.validateExtends(); err != nil {
+	if err := validateStackPath(m.Stack.File); err != nil {
 		return err
 	}
 	if err := m.validateSources(); err != nil {
@@ -524,19 +511,6 @@ func (m *Manifest) validateSelections(selections []Selection, kind string) error
 			return fmt.Errorf("%s %q is selected more than once (%s and %s)", kind, sel.Name, prev, owner)
 		}
 		seen[sel.Name] = owner
-	}
-	return nil
-}
-
-func (m *Manifest) validateExtends() error {
-	if m.Stack.Extends == "" {
-		return nil
-	}
-	if !namePattern.MatchString(m.Stack.Extends) {
-		return fmt.Errorf("stack.extends %q must be lowercase letters, digits, and hyphens", m.Stack.Extends)
-	}
-	if m.Stack.Extends == m.Name {
-		return fmt.Errorf("stack.extends %q must not equal the pack name", m.Name)
 	}
 	return nil
 }

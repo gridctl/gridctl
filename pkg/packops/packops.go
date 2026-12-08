@@ -43,10 +43,6 @@ var (
 	ErrLockStale = errors.New("pack lock is stale")
 	// ErrLockFlags marks --locked and --ignore-lock used together.
 	ErrLockFlags = errors.New("locked and ignore-lock are mutually exclusive")
-	// ErrBoostersAttached marks removal of a base that still has boosters.
-	ErrBoostersAttached = errors.New("pack has attached boosters")
-	// ErrBaseNotAdded marks a booster whose base pack is not imported.
-	ErrBaseNotAdded = errors.New("base pack is not added")
 	// ErrPackRequires marks a pack whose requires.gridctl the running
 	// gridctl does not satisfy, or whose constraint does not parse.
 	// Nothing is imported or projected.

@@ -174,12 +174,12 @@ func packErrorStatus(err error) int {
 		return http.StatusConflict
 	case errors.As(err, &fe):
 		return http.StatusConflict
-	case errors.Is(err, packops.ErrNoManifest), errors.Is(err, packops.ErrPackRequires):
+	case errors.Is(err, packops.ErrNoManifest), errors.Is(err, packops.ErrPackRequires),
+		errors.Is(err, pack.ErrBoostersRemoved):
 		return http.StatusUnprocessableEntity
 	case errors.Is(err, packops.ErrLockFlags):
 		return http.StatusBadRequest
-	case errors.Is(err, packops.ErrBoostersAttached), errors.Is(err, packops.ErrLockStale),
-		errors.Is(err, pack.ErrNewerPackLockVersion):
+	case errors.Is(err, packops.ErrLockStale), errors.Is(err, pack.ErrNewerPackLockVersion):
 		return http.StatusConflict
 	case errors.Is(err, skills.ErrImportLockBusy):
 		return http.StatusServiceUnavailable

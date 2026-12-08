@@ -11,7 +11,7 @@ New to gridctl? Read in this order:
 3. **[Quick Start](../README.md#-quick-start)** - apply a pinned server and call a live tool
 4. **[Configuration Reference](config-schema.md)** - the shape of `stack.yaml`
 5. **[Skills](skills.md)** - serve skills to upstream MCP clients and project skills and agents onto disk
-6. **[Packs](packs.md)** - import skills, agents (including from declared external repositories), hooks, rules, wiring, and an optional stack as one unit from a git repo, extend a base pack with a fragment, and pin source commits with `gridctl pack lock`
+6. **[Packs](packs.md)** - import skills, agents (including from declared external repositories), hooks, rules, wiring, and an optional stack as one unit from a git repo, and pin source commits with `gridctl pack lock`
 7. **[Scaling](scaling.md)** and **[Usage Observability](usage-observability.md)** - operate at volume
 8. **[Troubleshooting](troubleshooting.md)** - when something goes wrong
 
@@ -37,7 +37,7 @@ New to gridctl? Read in this order:
 |----------|-------------|
 | [Concepts](concepts.md) | Stack, pack, skill, agent, hook, rule fragment, global context, wiring, registry, projection, group, client profile, call policy, link, and service |
 | [Skills](skills.md) | Author `SKILL.md` files, serve prompts, resources, and Skills over MCP manifests, import from git, a local directory, or a client home, and project skills and agents onto disk via `gridctl skill project` |
-| [Packs](packs.md) | One `gridctl-pack.yaml` manifest importing skills, agents (including from declared external repositories), hooks, rule fragments, wiring, and an optional stack as a unit, with cascade removal of tagged projections and recorded rules, booster fragments, and `gridctl-pack.lock.yaml` |
+| [Packs](packs.md) | One `gridctl-pack.yaml` manifest importing skills, agents (including from declared external repositories), hooks, rule fragments, wiring, and an optional stack as a unit, with cascade removal of tagged projections and recorded rules, and `gridctl-pack.lock.yaml` |
 | [Hooks](hooks.md) | Pack hook definitions: `hook.json` schema, import, scan, `--trust`, content pins, Claude Code projection, REST, and the Library Hooks segment |
 | [Proposals](proposals.md) | Staged diffs against skills, rule fragments, and hooks: `gridctl propose`, review with `gridctl proposals`, apply and record paths, REST, and the Library Proposals segment |
 | [Tools Workspace](tools-workspace.md) | Curate the exposed tool surface - whitelists, policy verdicts, Audit Mode, annotation hints, fleet actions, per-client access, groups, and calling a tool with Try it |
