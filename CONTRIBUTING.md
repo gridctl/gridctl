@@ -73,7 +73,7 @@ Tasks live in `Taskfile.yml`; `task --list` shows the full catalog. The most com
 
 > The `gridctl` binary on your `$PATH` is typically a released build. Test local changes with `task build` followed by `./gridctl …`.
 >
-> A transitional Makefile shim forwards the old `make <target>` names to their `task` equivalents.
+> The old `make` targets were removed; running `make` prints a pointer to Task and exits nonzero.
 
 ## 🔧 Making Changes
 
