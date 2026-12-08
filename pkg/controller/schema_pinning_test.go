@@ -4,6 +4,7 @@ import (
 	"errors"
 	"os"
 	"path/filepath"
+	"strings"
 	"testing"
 
 	"github.com/gridctl/gridctl/internal/api"
@@ -52,6 +53,54 @@ func TestResolveSchemaPinning(t *testing.T) {
 			if enabled != tt.wantEnabled || action != tt.wantAction || scan != tt.wantScan || len(ignore) != tt.wantIgnore {
 				t.Errorf("resolveSchemaPinning() = (%v, %q, %v, %d codes), want (%v, %q, %v, %d codes)",
 					enabled, action, scan, len(ignore), tt.wantEnabled, tt.wantAction, tt.wantScan, tt.wantIgnore)
+			}
+		})
+	}
+}
+
+func TestSchemaPinningDefaultActionNotice(t *testing.T) {
+	server := func(name string, enabled, pin *bool) config.MCPServer {
+		return config.MCPServer{Name: name, Enabled: enabled, PinSchemas: pin}
+	}
+	withServers := func(s *config.Stack, servers ...config.MCPServer) *config.Stack {
+		s.MCPServers = servers
+		return s
+	}
+	tests := []struct {
+		name       string
+		stack      *config.Stack
+		wantNotice bool
+	}{
+		{"nil stack", nil, false},
+		{"no gateway block with one server", withServers(&config.Stack{}, server("a", nil, nil)), true},
+		{"empty schema_pinning block", withServers(pinningStack(&config.SchemaPinningConfig{}), server("a", nil, nil)), true},
+		{"security block without schema_pinning", withServers(pinningStack(nil), server("a", nil, nil)), true},
+		{"enabled true only", withServers(pinningStack(&config.SchemaPinningConfig{Enabled: boolPtr(true)}), server("a", nil, nil)), true},
+		{"explicit action warn", withServers(pinningStack(&config.SchemaPinningConfig{Action: "warn"}), server("a", nil, nil)), false},
+		{"explicit action block", withServers(pinningStack(&config.SchemaPinningConfig{Action: "block"}), server("a", nil, nil)), false},
+		{"enabled false", withServers(pinningStack(&config.SchemaPinningConfig{Enabled: boolPtr(false)}), server("a", nil, nil)), false},
+		{"no servers", &config.Stack{}, false},
+		{"every server opted out", withServers(&config.Stack{}, server("a", nil, boolPtr(false)), server("b", nil, boolPtr(false))), false},
+		{"one server opted out and one not", withServers(&config.Stack{}, server("a", nil, boolPtr(false)), server("b", nil, nil)), true},
+		{"explicit pin_schemas true", withServers(&config.Stack{}, server("a", nil, boolPtr(true))), true},
+		{"only a disabled server", withServers(&config.Stack{}, server("a", boolPtr(false), nil)), false},
+	}
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			got := schemaPinningDefaultActionNotice(tt.stack)
+			if !tt.wantNotice {
+				if got != "" {
+					t.Errorf("schemaPinningDefaultActionNotice() = %q, want no notice", got)
+				}
+				return
+			}
+			for _, want := range []string{"gateway.security.schema_pinning.action: block", "keep being served", "action: warn"} {
+				if !strings.Contains(got, want) {
+					t.Errorf("schemaPinningDefaultActionNotice() = %q, want it to contain %q", got, want)
+				}
+			}
+			if strings.Contains(got, "\n") {
+				t.Errorf("notice must be one line, got %q", got)
 			}
 		})
 	}

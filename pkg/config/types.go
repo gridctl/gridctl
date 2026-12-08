@@ -672,7 +672,8 @@ type SchemaPinningConfig struct {
 	Enabled *bool `yaml:"enabled,omitempty" json:"enabled,omitempty"`
 	// Action is the response when drift is detected: "warn" (default) or "block".
 	// warn: log a structured diff and continue serving.
-	// block: reject all tool calls from the drifted server until approved.
+	// block: withhold the drifted server's tools, prompts, and resources from
+	// client lists and refuse its calls until approved.
 	Action string `yaml:"action,omitempty" json:"action,omitempty"`
 	// Scan controls the poisoning heuristics run over tool definitions at
 	// pin and drift time. Default: true. Findings are always advisory; this
