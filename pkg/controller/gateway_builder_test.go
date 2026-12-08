@@ -665,6 +665,35 @@ func TestGatewayBuilder_PrintEndpoints(t *testing.T) {
 	builder.printEndpoints(inst)
 }
 
+func TestGatewayBuilder_PrintEndpointsLegacySSE(t *testing.T) {
+	cfg := Config{Port: 8888}
+	stack := &config.Stack{Name: "test"}
+	rt := runtime.NewOrchestrator(nil, nil)
+	builder := NewGatewayBuilder(cfg, stack, "/path/stack.yaml", rt, &runtime.UpResult{})
+	builder.registryDir = t.TempDir()
+
+	inst, err := builder.Build(false)
+	if err != nil {
+		t.Fatalf("Build() returned error: %v", err)
+	}
+
+	stdout := captureStdout(t)
+	builder.printEndpoints(inst)
+	out := stdout()
+
+	if !strings.Contains(out, "POST /mcp") {
+		t.Errorf("banner does not list POST /mcp:\n%s", out)
+	}
+	if !strings.Contains(out, "GET  /sse         - Legacy negotiation hint (points clients at POST /mcp)") {
+		t.Errorf("banner does not describe /sse as a legacy negotiation hint:\n%s", out)
+	}
+	for _, stale := range []string{"/message", "Claude Desktop"} {
+		if strings.Contains(out, stale) {
+			t.Errorf("banner still mentions %q:\n%s", stale, out)
+		}
+	}
+}
+
 func TestGatewayBuilder_SetupHotReload_NoWatch(t *testing.T) {
 	regDir := t.TempDir()
 	cfg := Config{Port: 8180, Watch: false}
