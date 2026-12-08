@@ -82,6 +82,7 @@ Use when tool calls have highly variable runtimes (e.g. some take 50ms, others t
 - **Shared external resources stay single-threaded.** If the server holds one DB connection or one API token, replicas share the same bottleneck. They give you crash survivability but no throughput gain.
 - **Tool namespace is unchanged.** Clients still see one `junos__*` tool surface. The replica choice is invisible - never shows up in tool names, tool arguments, or response envelopes.
 - **Schema pinning stays per-server.** All replicas must expose the same tool schema. If one replica's schema drifts, the gateway logs a WARN - treat it like any other schema-drift event.
+- **Tasks needs one replica.** A server that declares the Tasks extension (`io.modelcontextprotocol/tasks`) is offered to clients for Tasks only while it has exactly one replica. `tools/call` and the task methods pick their replicas independently, so a task created on one replica could be polled on another. With more than one replica, `server/discover` does not declare Tasks, the client's Tasks declaration is stripped on requests to that server, and status lists it as stripped. The task methods still route to the server and a compliant server refuses them with `-32021`. Autoscaling that adds a replica has the same effect. See [Tasks through the gateway](troubleshooting.md#tasks-through-the-gateway).
 
 ---
 

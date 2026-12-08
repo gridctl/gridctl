@@ -644,7 +644,7 @@ The gateway serves both generations concurrently and bridges mixed fleets; a mix
 
 `resources_subscribe` means the server declared `resources.subscribe`. The gateway never advertises that capability and has no `resources/subscribe` handler. `resources/subscribe` returns method-not-found (`-32601`) through the gateway. Resource list-changed is not an entry: the gateway advertises `resources.listChanged` on the stateless generation.
 
-`tasks` means the server declared `io.modelcontextprotocol/tasks` and the stripped list below does not already name Tasks. The row says `tasks (not declared to this server)`: the gateway does not declare the extension to that server, and it does not advertise the extension upward. A `tools/call` result that creates a task is truncated: `ToolCallResult` has no task fields, so a task handle in that result does not survive the relay. `tasks/get`, `tasks/update`, and `tasks/cancel` are raw-proxied only when exactly one stateless server declares the extension. A compliant server refuses those methods with `-32021` because the client did not declare the extension. When two or more servers declare it, those methods fail, because a bare task handle cannot be routed without gateway-side task state. If the stripped list names Tasks, that stripped entry replaces this one. A server never shows both. See [POST /mcp](api-reference.md#post-mcp).
+`tasks` means the server declared `io.modelcontextprotocol/tasks` and the stripped list below does not already name Tasks. The row says `task status notifications (not relayed on subscriptions/listen)`: the gateway relays task creation and the task methods, but it does not relay task status notifications on `subscriptions/listen`, so a client has to poll with `tasks/get`. If the stripped list names Tasks, that stripped entry replaces this one. A server never shows both. See [Tasks through the gateway](#tasks-through-the-gateway) and [POST /mcp](api-reference.md#post-mcp).
 
 `extension` means the server declared an extension other than Tasks, skills, and the UI extension (`io.modelcontextprotocol/ui`). Those other extensions are not relayed. The UI extension is left off this list because the gateway has a carry path for it (`protocol_extensions`); the list does not say whether that path carried it. An identifier is printed only when it is one to 128 characters of ASCII letters, digits, `.`, `_`, `/`, and `-`. Anything else is `extension (unprintable identifier)`, and the identifier is not printed. At most eight extension entries are listed, then a count of the rest (`N more extensions`). That cap is for extension entries only.
 
@@ -657,6 +657,22 @@ The gateway serves both generations concurrently and bridges mixed fleets; a mix
 File uploads are not implemented. A server that declares that extension shows as an `extension` entry. There is no separate file-uploads row.
 
 The cross-generation MRTR gap is described at the end of [Protocol generation mismatch](#protocol-generation-mismatch): a handshake-era client calling a stateless-era tool that needs additional input receives a clear error instead of an interim result.
+
+### Tasks through the gateway
+
+The gateway carries the Tasks extension (`io.modelcontextprotocol/tasks`) for one server per caller. A stateless client is offered Tasks in `server/discover`, and its Tasks declaration reaches a server, only when the client can see exactly one server that declares Tasks and that server has one replica. The server's `CreateTaskResult` comes back unchanged, and `tasks/get`, `tasks/update`, and `tasks/cancel` go to the same server. Every other stateless downstream request has Tasks removed from the client capabilities, and status lists `extensions/io.modelcontextprotocol/tasks` as stripped for that server.
+
+A caller may not be offered Tasks for these reasons:
+
+- A client profile or group hides the Tasks server from that caller.
+- The caller can see two or more servers that declare Tasks. A bare task handle cannot be routed without gateway-side task state, which gridctl does not keep, so neither server receives the declaration. The task methods fail with `-32602` that names the cause.
+- The Tasks server has more than one replica. A task created on one replica could be polled on another. The task methods still route to that server, without the declaration, and a compliant server refuses them with `-32021`. See [Scaling](scaling.md).
+- The server is held for schema-pin approval. A held server is hidden, so a task created before the hold cannot be polled through the gateway until the server is approved.
+- The client uses the handshake generation, or the call runs inside code mode. Neither can poll a task.
+
+A `tools/call` that returns a task the gateway did not negotiate for that caller becomes an `isError` result. Its text says the server started a task this caller cannot poll through the gateway and that the operation may still be running. The gateway does not cancel the task and keeps no record of it, so check the server before retrying a tool that is not idempotent. The run record for that call is `transport_error` with completion `unknown`.
+
+A result retrieved through `tasks/get` is relayed as the server sent it. It is not truncated, converted, metered, or recorded as a run. Task status notifications on `subscriptions/listen` are not relayed.
 
 ### What the gateway changes on purpose
 
@@ -672,19 +688,17 @@ A call through the gateway is not a byte copy of the downstream server's answer.
 | R06 | A group rename replaces the exposed name, patches the quoted name in the routing wrapper, and retitles a synthesized title to the alias. A description override replaces the description | group endpoints |
 | R07 | Deferred mode replaces the tool list with `search_tools` and `call_tool`. Code mode replaces it with `search` and `execute` | that mode is on |
 | R08 | A text block whose text is JSON is converted to the configured output format | `output_format` is set, and is not `json` or `text` |
-| R09 | A client capability the gateway cannot carry, other than the Tasks strip, is removed on the downstream request | stateless downstream requests |
+| R09 | A client capability the gateway cannot carry is removed on the downstream request. Tasks is removed unless the target is the caller's single visible, single-replica Tasks server | stateless downstream requests |
 | R10 | Text above the result limit (64 KB by default) is cut to a prefix plus a truncation marker. Oversized `structuredContent` is dropped and a text notice is added | every `tools/call` |
 | R11 | `serverInfo`, the capability object, `protocolVersion`, and `supportedVersions` are the gateway's. A group endpoint suffixes the name | `initialize`, `server/discover` |
 | R12 | An unknown tool is a `-32602` error on the stateless edge and an `isError` result on the handshake edge | a name that routes nowhere |
-| R13 | A handshake client receives an `isError` result instead of `input_required` | handshake client, stateless server |
+| R13 | A handshake client receives an `isError` result instead of a result whose `resultType` is neither absent nor `complete` (`input_required`, a task, or an unknown type) | handshake client, stateless server |
 | R14 | A stateless downstream request carries the gateway's protocol version, `clientInfo` (`gridctl-gateway`), and the filtered client capabilities. Trace keys appear only when a sampled span is present | every stateless downstream request |
 | R15 | A `tools/call` with no `arguments` reaches the server as `arguments: {}` | every `tools/call` |
 
+Truncation (R10), output conversion (R08), the MRTR envelope (R02), and the synthesized `resultType` (R04) are key-level rewrites of the server's `tools/call` result. Each replaces only the top-level keys it changed, so keys the gateway does not model, and the number and string literals inside them, reach the client unchanged. A result with a duplicate top-level key, a top-level key that differs from a modeled key only by case (including a non-ASCII case fold), or a duplicate key inside a content block is not relayed as sent. It is re-encoded from the gateway's decoded view, which drops keys the gateway does not model and rounds an integer above 2^53 inside the result `_meta`. That fallback is the only place this rounding still applies.
+
 These are known gaps, not intended rewrites. None of them is fixed yet.
-
-G01 drops top-level `tools/call` result keys that the closed result struct does not model. The task-field half of that loss is unobservable until the Tasks strip is lifted, so a later change has to add that case.
-
-G02 strips Tasks from the client capabilities sent downstream and does not declare Tasks upward. A server that would return a task result returns an ordinary result instead.
 
 G03 drops the client's request `_meta` on `tools/call` before the server sees it. `prompts/get` and `resources/read` still forward those keys.
 
@@ -692,9 +706,7 @@ G04 rounds an integer argument above 2^53 on the way to the server.
 
 G05 turns a downstream JSON-RPC error on `tools/call` into an `isError` result whose text starts with `Error calling tool:`. `prompts/get` and `resources/read` relay the code, message, and data.
 
-G06 rounds an integer above 2^53 inside a `tools/call` result `_meta` object. A content-block `_meta` stays raw and is not this gap.
-
-The suite does not compare key order, whitespace, or the JSON-RPC `id` and `jsonrpc` members. It does not compare HTTP headers. It does not cover stdio, process, or SSE downstream transports, notifications and streams (including progress), `resources/templates/list`, `completion/complete`, `ping`, `logging/setLevel`, or REST and CLI calls. The fixture is a stand-in. A third-party server and a real host through the gateway are manual checks.
+The suite does not compare key order, whitespace, or the JSON-RPC `id` and `jsonrpc` members. It does not compare HTTP headers. It does not cover stdio, process, or SSE downstream transports, notifications and streams (including progress), `resources/templates/list`, `completion/complete`, `ping`, `logging/setLevel`, or REST and CLI calls. It does not compare a `tools/call` result above the 16 MiB relay limit: such a result becomes an `isError` result that names its size and the limit, and no part of it is relayed. It does not compare the refusal of a task result the gateway did not negotiate; unit tests cover that. The fixture is a stand-in. A third-party server and a real host through the gateway are manual checks.
 
 ### Timeout waiting for MCP server
 
