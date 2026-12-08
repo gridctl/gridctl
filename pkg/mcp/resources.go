@@ -195,13 +195,18 @@ func (g *Gateway) fanOutList(ctx context.Context, method string, want func(Capab
 	if len(targets) == 0 {
 		return nil
 	}
+	// Resolve the caller's Tasks server once, then grant per target before
+	// the stamp runs, so that server is not recorded as stripped by a list.
+	carriage := g.tasksCarriageServer(ctx)
 	done := make(chan struct{}, len(targets))
 	for i, client := range targets {
 		go func(i int, client AgentClient) {
 			defer func() { done <- struct{}{} }()
-			// Grant per target before the stamp runs, so the caller's
-			// Tasks server is not recorded as stripped by a list.
-			page, err := list(g.withTasksCarriage(ctx, client.Name()), client)
+			grant := ""
+			if carriage != "" && client.Name() == carriage {
+				grant = carriage
+			}
+			page, err := list(withTasksGrant(ctx, grant), client)
 			item := listedPage{name: client.Name(), page: page}
 			if err != nil {
 				item.err = err

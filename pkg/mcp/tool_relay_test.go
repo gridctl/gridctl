@@ -1242,6 +1242,56 @@ func TestTasksCarriage_MultiReplicaServerGetsNothing(t *testing.T) {
 	}
 }
 
+// The carriage decision and Tasks resolution inspect the fleet without
+// picking, so stateless tools/call traffic keeps alternating across a
+// round-robin set while other servers are called and resolved in between.
+func TestTasksCarriage_DoesNotAdvanceReplicaCursor(t *testing.T) {
+	cases := []struct {
+		name    string
+		caps    map[string]any
+		srvCaps Capabilities
+	}{
+		{"no declaration", map[string]any{}, Capabilities{}},
+		{"tasks declared", tasksDeclaration(), Capabilities{}},
+		{"tasks declared, target declares tasks", tasksDeclaration(), tasksCaps()},
+	}
+	for _, tc := range cases {
+		t.Run(tc.name, func(t *testing.T) {
+			g := NewGateway()
+			first := addRelayServer(t, g, "srv", EraStateless, tc.srvCaps, `{"content":[]}`)
+			secondSrv := &relayServer{name: "srv", body: first.body}
+			second := newRelayClient("srv", EraStateless, tc.srvCaps, secondSrv)
+			g.Router().GetReplicaSet("srv").AddReplica(second)
+			addRelayServer(t, g, "tasky", EraStateless, tasksCaps(), `{"content":[]}`)
+			srv := NewStreamableHTTPServer(g, nil)
+
+			const n = 10
+			var order []int
+			for i := 0; i < n; i++ {
+				before := first.count("tools/call")
+				statelessToolCall(t, srv, "srv__echo", tc.caps)
+				if first.count("tools/call") > before {
+					order = append(order, 0)
+				} else {
+					order = append(order, 1)
+				}
+				// Traffic and resolution that walk the fleet between calls.
+				statelessToolCall(t, srv, "tasky__echo", tc.caps)
+				_ = g.DeclaredExtensions()
+				_, _, _ = g.taskCapableClient(context.Background())
+			}
+			for i := 1; i < n; i++ {
+				if order[i] == order[i-1] {
+					t.Fatalf("calls did not alternate across replicas: %v", order)
+				}
+			}
+			if a, b := first.count("tools/call"), secondSrv.count("tools/call"); a != n/2 || b != n/2 {
+				t.Fatalf("replica0=%d replica1=%d, want %d each", a, b, n/2)
+			}
+		})
+	}
+}
+
 func TestTasksCarriage_ListThenCallRecordsNoStrip(t *testing.T) {
 	g := NewGateway()
 	server := addRelayServer(t, g, "tasky", EraStateless, tasksCapsWithPrompts(), `{"content":[]}`)
