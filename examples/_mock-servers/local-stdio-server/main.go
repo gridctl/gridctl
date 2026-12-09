@@ -20,6 +20,9 @@
 // instead: server/discover replaces the handshake and ping, results
 // carry resultType and cache metadata, and the removed legacy methods
 // answer -32601 (mirroring mock-mcp-server's -protocol flag).
+//
+// With -echo-params the server also lists echo_params, which returns
+// the raw params of its own tools/call request as text, in both modes.
 package main
 
 import (
@@ -34,6 +37,7 @@ import (
 var (
 	protocol    string
 	listChanged bool
+	echoParams  bool
 	// emitListChanged is set by mutate_tools and consumed after the call
 	// response is written. The reader is single-threaded.
 	emitListChanged bool
@@ -178,6 +182,30 @@ var sampleTools = []Tool{
 	},
 }
 
+// echoParamsTool returns the raw params of its own request. It is listed
+// only with -echo-params so the default tool list does not change.
+var echoParamsTool = Tool{
+	Name:        "echo_params",
+	Description: "Returns the raw params of this tools/call request as text",
+	InputSchema: map[string]any{
+		"type":       "object",
+		"properties": map[string]any{},
+	},
+}
+
+// callTool serves tools/call from the request's raw params, so
+// echo_params can return them verbatim.
+func callTool(raw json.RawMessage) (ToolCallResult, *Error) {
+	var params ToolCallParams
+	if err := json.Unmarshal(raw, &params); err != nil {
+		return ToolCallResult{}, &Error{Code: -32602, Message: "Invalid params"}
+	}
+	if echoParams && params.Name == echoParamsTool.Name {
+		return ToolCallResult{Content: []Content{{Type: "text", Text: string(raw)}}}, nil
+	}
+	return handleToolCall(params), nil
+}
+
 // DiscoverResult is the server/discover response (2026-07-28).
 type DiscoverResult struct {
 	ResultType        string         `json:"resultType"`
@@ -232,12 +260,12 @@ func handleModernRequest(req Request) *Response {
 			Tools:      sampleTools,
 		}
 	case "tools/call":
-		var params ToolCallParams
-		if err := json.Unmarshal(req.Params, &params); err != nil {
-			resp.Error = &Error{Code: -32602, Message: "Invalid params"}
+		result, rpcErr := callTool(req.Params)
+		if rpcErr != nil {
+			resp.Error = rpcErr
 			return resp
 		}
-		resp.Result = modernToolCallResult{ToolCallResult: handleToolCall(params), ResultType: "complete"}
+		resp.Result = modernToolCallResult{ToolCallResult: result, ResultType: "complete"}
 	case "initialize":
 		resp.Error = &Error{Code: -32601, Message: "initialize is not supported; this server speaks protocol versions: 2026-07-28"}
 	default:
@@ -276,11 +304,10 @@ func handleRequest(req Request) *Response {
 		result = ToolsListResult{Tools: append([]Tool(nil), sampleTools...)}
 
 	case "tools/call":
-		var params ToolCallParams
-		if err := json.Unmarshal(req.Params, &params); err != nil {
-			rpcErr = &Error{Code: -32602, Message: "Invalid params"}
+		if called, callErr := callTool(req.Params); callErr != nil {
+			rpcErr = callErr
 		} else {
-			result = handleToolCall(params)
+			result = called
 		}
 
 	case "ping":
@@ -376,7 +403,11 @@ func handleToolCall(params ToolCallParams) ToolCallResult {
 func main() {
 	flag.StringVar(&protocol, "protocol", "", "Protocol generation: empty for legacy handshake, 2026-07-28 for stateless")
 	flag.BoolVar(&listChanged, "list-changed", false, "Declare tools.listChanged and emit notifications/tools/list_changed after mutate_tools")
+	flag.BoolVar(&echoParams, "echo-params", false, "List echo_params, which returns the raw params of its own tools/call request")
 	flag.Parse()
+	if echoParams {
+		sampleTools = append(sampleTools, echoParamsTool)
+	}
 	if listChanged && !modernMode() {
 		sampleTools = append(sampleTools, Tool{
 			Name:        "mutate_tools",

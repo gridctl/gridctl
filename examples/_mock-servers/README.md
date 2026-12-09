@@ -54,6 +54,11 @@ stateless generation instead: `server/discover` replaces the handshake
 and ping, results carry `resultType` and cache metadata, and the removed
 legacy methods answer `-32601`.
 
+Pass `-echo-params` to add an `echo_params` tool that returns the raw
+`params` of its own `tools/call` request as text, in either generation.
+Integration tests use it to read the `_meta` and arguments the server
+received. Without the flag the tool list is unchanged.
+
 ## 🌐 mock-mcp-server
 
 A Go-based MCP server that supports HTTP and SSE transports.

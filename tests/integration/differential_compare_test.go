@@ -572,10 +572,6 @@ func segmentIndex(segments []string, key string) int {
 	return -1
 }
 
-func segmentContains(segments []string, key string) bool {
-	return segmentIndex(segments, key) >= 0
-}
-
 func elementKey(path string) string {
 	i := strings.LastIndex(path, "[")
 	j := strings.LastIndex(path, "]")
@@ -812,42 +808,85 @@ func TestDifferentialComparator_Negative(t *testing.T) {
 		}
 	})
 
-	t.Run("near miss G03 protocol version", func(t *testing.T) {
+	t.Run("near miss R14 protocol version", func(t *testing.T) {
+		// A stateless server must receive the gateway's protocol version,
+		// so a dropped one is a relay fault, not the strip.
 		ctx := base
-		ctx.Expected = []string{"G03"}
-		rep := compareRaw(t, ctx, []byte(`{"_meta":{"io.modelcontextprotocol/protocolVersion":"2026-07-28"}}`), []byte(`{"_meta":{}}`))
-		if !hasPrefix(rep.lines, "undeclared difference") || !linesContain(rep.lines, "row G03") {
-			t.Fatalf("protocol version drop was claimed by G03: %v", rep.lines)
+		ctx.Expected = []string{"R14"}
+		rep := compareRaw(t, ctx, []byte(`{"_meta":{"io.modelcontextprotocol/protocolVersion":"2026-07-28","v":1}}`), []byte(`{"_meta":{"v":1}}`))
+		if !hasPrefix(rep.lines, "undeclared difference") || !linesContain(rep.lines, "row R14") {
+			t.Fatalf("protocol version drop on a stateless server was claimed by R14: %v", rep.lines)
 		}
 	})
 
-	t.Run("near miss G03 capability", func(t *testing.T) {
+	t.Run("near miss R14 capability", func(t *testing.T) {
 		ctx := base
-		ctx.Expected = []string{"G03"}
+		ctx.Expected = []string{"R14"}
 		direct := `{"_meta":{"io.modelcontextprotocol/clientCapabilities":{"experimental":{"diff":true},"extensions":{"io.modelcontextprotocol/ui":{}}}}}`
 		gateway := `{"_meta":{"io.modelcontextprotocol/clientCapabilities":{"extensions":{}}}}`
 		rep := compareRaw(t, ctx, []byte(direct), []byte(gateway))
-		if !hasPrefix(rep.lines, "undeclared difference") || !linesContain(rep.lines, "row G03") {
-			t.Fatalf("capability drop was claimed by G03: %v", rep.lines)
+		if !hasPrefix(rep.lines, "undeclared difference") || !linesContain(rep.lines, "row R14") {
+			t.Fatalf("capability drop was claimed by R14: %v", rep.lines)
 		}
 	})
 
-	t.Run("G03 claims a client key", func(t *testing.T) {
-		ctx := base
-		ctx.Expected = []string{"G03"}
-		rep := compareRaw(t, ctx, []byte(`{"_meta":{"com.example/trace":"abc"}}`), []byte(`{"_meta":{}}`))
+	legacy := base
+	legacy.Pair = generationPair{genStateless, genHandshake}
+
+	t.Run("R14 claims owned keys stripped for a handshake server", func(t *testing.T) {
+		ctx := legacy
+		ctx.Expected = []string{"R14"}
+		direct := `{"_meta":{"io.modelcontextprotocol/protocolVersion":"2026-07-28","io.modelcontextprotocol/clientInfo":{"name":"c"},` +
+			`"io.modelcontextprotocol/clientCapabilities":{},"traceparent":"t","tracestate":"s","baggage":"b","IO.ModelContextProtocol/ProtocolVersion":"x","v":1}}`
+		rep := compareRaw(t, ctx, []byte(direct), []byte(`{"_meta":{"v":1}}`))
 		if len(rep.lines) != 0 {
-			t.Fatalf("client key was not claimed: %v", rep.lines)
+			t.Fatalf("owned key strip was not claimed: %v", rep.lines)
 		}
 	})
 
-	t.Run("G03 whole meta with a protocol key", func(t *testing.T) {
+	t.Run("R14 claims trace keys stripped for a stateless server", func(t *testing.T) {
 		ctx := base
-		ctx.Expected = []string{"G03"}
+		ctx.Expected = []string{"R14"}
+		rep := compareRaw(t, ctx, []byte(`{"_meta":{"traceparent":"t","tracestate":"s","baggage":"b","v":1}}`), []byte(`{"_meta":{"v":1}}`))
+		if len(rep.lines) != 0 {
+			t.Fatalf("trace key strip was not claimed: %v", rep.lines)
+		}
+	})
+
+	t.Run("R14 claims a whole meta of owned keys", func(t *testing.T) {
+		ctx := legacy
+		ctx.Expected = []string{"R14"}
+		rep := compareRaw(t, ctx, []byte(`{"_meta":{"io.modelcontextprotocol/protocolVersion":"2026-07-28","baggage":"b"}}`), []byte(`{}`))
+		if len(rep.lines) != 0 {
+			t.Fatalf("whole _meta of owned keys was not claimed: %v", rep.lines)
+		}
+	})
+
+	t.Run("near miss R14 vendor key", func(t *testing.T) {
+		ctx := legacy
+		ctx.Expected = []string{"R14"}
+		rep := compareRaw(t, ctx, []byte(`{"_meta":{"com.example/trace":"abc","v":1}}`), []byte(`{"_meta":{"v":1}}`))
+		if !hasPrefix(rep.lines, "undeclared difference") || !linesContain(rep.lines, "row R14") {
+			t.Fatalf("dropped vendor key was claimed by R14: %v", rep.lines)
+		}
+	})
+
+	t.Run("near miss R14 progress token", func(t *testing.T) {
+		ctx := legacy
+		ctx.Expected = []string{"R14"}
+		rep := compareRaw(t, ctx, []byte(`{"_meta":{"progressToken":"tok-1","v":1}}`), []byte(`{"_meta":{"v":1}}`))
+		if !hasPrefix(rep.lines, "undeclared difference") || !linesContain(rep.lines, "row R14") {
+			t.Fatalf("dropped progressToken was claimed by R14: %v", rep.lines)
+		}
+	})
+
+	t.Run("near miss R14 whole meta with a vendor key", func(t *testing.T) {
+		ctx := legacy
+		ctx.Expected = []string{"R14"}
 		direct := `{"_meta":{"io.modelcontextprotocol/protocolVersion":"2026-07-28","com.example/trace":"abc"}}`
 		rep := compareRaw(t, ctx, []byte(direct), []byte(`{}`))
-		if !hasPrefix(rep.lines, "undeclared difference") {
-			t.Fatalf("whole _meta with a protocol key was claimed: %v", rep.lines)
+		if !hasPrefix(rep.lines, "undeclared difference") || !linesContain(rep.lines, "row R14") {
+			t.Fatalf("whole _meta with a vendor key was claimed by R14: %v", rep.lines)
 		}
 	})
 
