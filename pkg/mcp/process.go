@@ -385,21 +385,11 @@ func (c *ProcessClient) call(ctx context.Context, method string, params any, res
 	idBytes, _ := json.Marshal(id)
 	rawID := json.RawMessage(idBytes)
 
-	var paramsBytes json.RawMessage
-	if params != nil {
-		var err error
-		paramsBytes, err = json.Marshal(params)
-		if err != nil {
-			return fmt.Errorf("marshaling params: %w", err)
-		}
-	}
-
-	// Inject _meta.traceparent for downstream MCP servers that support it.
-	paramsBytes = injectMetaTraceparent(ctx, paramsBytes)
-	// Stateless-era servers require version, capabilities, and identity
-	// in _meta on every request.
-	if c.Era() == EraStateless {
-		paramsBytes = stampStatelessMeta(ctx, paramsBytes, c.Name(), c.ProtocolVersion(), c.copyProtocolExtensions(), c.notifyCapabilityStrip)
+	// Remove the client's owned _meta keys, then write the gateway's
+	// trace keys and, on a stateless server, its protocol keys.
+	paramsBytes, err := c.encodeParams(ctx, params)
+	if err != nil {
+		return err
 	}
 
 	req := jsonrpc.Request{
@@ -618,7 +608,7 @@ func (c *ProcessClient) Ping(ctx context.Context) error {
 	// tripping -32601 into a permanent unhealthy loop.
 	if c.Era() == EraStateless {
 		var result DiscoverResult
-		if err := c.call(ctx, "server/discover", map[string]any{"_meta": statelessMetaMap(c.ProtocolVersion(), c.copyProtocolExtensions())}, &result); err != nil {
+		if err := c.call(ctx, "server/discover", gatewayMetaParams{"_meta": statelessMetaMap(c.ProtocolVersion(), c.copyProtocolExtensions())}, &result); err != nil {
 			return err
 		}
 		return verifyDiscoverHealth(result)

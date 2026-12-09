@@ -164,7 +164,7 @@ func (r *RPCClient) probeDiscover(ctx context.Context) (bool, error) {
 	probeCtx, cancel := context.WithTimeout(ctx, discoverProbeTimeout)
 	defer cancel()
 
-	params := map[string]any{"_meta": statelessMetaMap(StatelessProtocolVersion, r.copyProtocolExtensions())}
+	params := gatewayMetaParams{"_meta": statelessMetaMap(StatelessProtocolVersion, r.copyProtocolExtensions())}
 	var result DiscoverResult
 	err := r.transport.call(probeCtx, "server/discover", params, &result)
 	if err == nil {
