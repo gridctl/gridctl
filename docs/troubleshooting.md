@@ -658,7 +658,7 @@ The gateway serves both generations concurrently and bridges mixed fleets; a mix
 
 `server_requests` means the server's generation is handshake. The gateway does not relay server-initiated requests on that generation. Elicitation, sampling, and roots from the server are not forwarded to the client. A stateless server does not get this entry: that generation relays the client's elicitation, sampling, and roots declarations, and additional input travels inside the tool result.
 
-`progress` means the generation is handshake or stateless. The gateway does not relay progress notifications on either generation.
+`progress` means the generation is handshake or stateless. The row reads `progress notifications (token carried, notifications not relayed)`. The gateway carries a client's `progressToken` to the server on `tools/call`, `prompts/get`, and `resources/read`, but it does not relay the server's progress notifications on either generation, so a client that sends a token sees no progress. Tokens are passed through unchanged, so tokens from different clients can repeat on one downstream connection.
 
 `stripped` means the gateway withheld a client capability from this server. A name is printed only under the same character rules. A name outside that pattern, including the strip store's `(invalid name)`, is not printed; the label is `stripped (unprintable name)`. The gateway's own `(more)` overflow becomes `more stripped capabilities` rather than the raw token. The strip store already keeps at most 32 names, so this list does not apply the eight-entry cap. When the list names Tasks, that stripped entry replaces the static `tasks` entry.
 
@@ -701,16 +701,14 @@ A call through the gateway is not a byte copy of the downstream server's answer.
 | R11 | `serverInfo`, the capability object, `protocolVersion`, and `supportedVersions` are the gateway's. A group endpoint suffixes the name | `initialize`, `server/discover` |
 | R12 | An unknown tool is a `-32602` error on the stateless edge and an `isError` result on the handshake edge | a name that routes nowhere |
 | R13 | A handshake client receives an `isError` result instead of a result whose `resultType` is neither absent nor `complete` (`input_required`, a task, or an unknown type) | handshake client, stateless server |
-| R14 | A stateless downstream request carries the gateway's protocol version, `clientInfo` (`gridctl-gateway`), and the filtered client capabilities. Trace keys appear only when a sampled span is present | every stateless downstream request |
+| R14 | The client's values for six request `_meta` keys are removed before the gateway writes its own: `io.modelcontextprotocol/protocolVersion`, `io.modelcontextprotocol/clientInfo`, `io.modelcontextprotocol/clientCapabilities`, `traceparent`, `tracestate`, and `baggage` (matched case-insensitively, the way a Go server binds them). A stateless server then receives the gateway's protocol version, `clientInfo` (`gridctl-gateway`), and the filtered client capabilities; a handshake server receives none of the three. For the trace keys the gateway writes its own, and only when a sampled span is present. On `tools/call` that span continues the client's trace, including its `tracestate` and baggage, when the client sent a valid `traceparent`. Every other client `_meta` key reaches the server unchanged | every relayed method with client params (`tools/call`, `prompts/get`, `resources/read`, and the task methods), both generations |
 | R15 | A `tools/call` with no `arguments` reaches the server as `arguments: {}` | every `tools/call` |
 
 Truncation (R10), output conversion (R08), the MRTR envelope (R02), and the synthesized `resultType` (R04) are key-level rewrites of the server's `tools/call` result. Each replaces only the top-level keys it changed, so keys the gateway does not model, and the number and string literals inside them, reach the client unchanged. A result with a duplicate top-level key, a top-level key that differs from a modeled key only by case (including a non-ASCII case fold), or a duplicate key inside a content block is not relayed as sent. It is re-encoded from the gateway's decoded view, which drops keys the gateway does not model and rounds an integer above 2^53 inside the result `_meta`. That fallback is the only place this rounding still applies.
 
-These are known gaps, not intended rewrites. None of them is fixed yet.
+`tools/call` arguments reach the server with their number literals as written, including an integer above 2^53, `1.0`, and a literal outside the `float64` range such as `1e400`. Key order and duplicate keys inside `arguments` are not preserved: the arguments object is re-encoded with sorted keys, and a duplicated key keeps its last value.
 
-G03 drops the client's request `_meta` on `tools/call` before the server sees it. `prompts/get` and `resources/read` still forward those keys.
-
-G04 rounds an integer argument above 2^53 on the way to the server.
+This is a known gap, not an intended rewrite, and it is not fixed yet.
 
 G05 turns a downstream JSON-RPC error on `tools/call` into an `isError` result whose text starts with `Error calling tool:`. `prompts/get` and `resources/read` relay the code, message, and data.
 

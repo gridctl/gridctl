@@ -322,6 +322,10 @@ type Gateway struct {
 	downstreamTimers   map[string]*time.Timer
 	downstreamClosed   bool
 	downstreamDebounce time.Duration
+	// downstreamRefreshes counts notification-driven tool refreshes in
+	// flight. Add happens under downstreamMu while downstreamClosed is
+	// false, so Close can wait for them after it sets the flag.
+	downstreamRefreshes sync.WaitGroup
 
 	// stripMu guards stripped and stripEpochs. The transport request path
 	// records names here and must not take mu. The entry outlives replica
@@ -1662,6 +1666,9 @@ func (g *Gateway) Close() {
 			closer.Close()
 		}
 	}
+	// A refresh already past its context checks can still verify pins and
+	// write the pin store. Wait so nothing writes after Close returns.
+	g.downstreamRefreshes.Wait()
 }
 
 // ServerInfo returns the gateway server info.
@@ -3377,7 +3384,7 @@ func (g *Gateway) dispatchToolsCall(ctx context.Context, params ToolCallParams, 
 	start := time.Now()
 
 	replica.IncInFlight()
-	result, err := client.CallTool(ctx, toolName, params.Arguments)
+	result, err := client.CallTool(withCarriedMeta(ctx, params.meta), toolName, params.Arguments)
 	replica.DecInFlight()
 	duration := time.Since(start)
 	downstreamDur = duration

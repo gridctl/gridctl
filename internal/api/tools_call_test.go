@@ -177,6 +177,7 @@ func TestHandleToolsCall_ValidationStatuses(t *testing.T) {
 		{name: "array", body: `[]`, ct: "application/json", wantStatus: 400, wantCode: errCodeInvalidJSON},
 		{name: "trailing", body: `{"name":"echo__echo"}{}`, ct: "application/json", wantStatus: 400, wantCode: errCodeInvalidJSON},
 		{name: "unknown field", body: `{"name":"echo__echo","group":"x"}`, ct: "application/json", wantStatus: 400, wantCode: errCodeInvalidJSON},
+		{name: "request _meta is an unknown field", body: `{"name":"echo__echo","arguments":{},"_meta":{"progressToken":"t"}}`, ct: "application/json", wantStatus: 400, wantCode: errCodeInvalidJSON},
 		{name: "null arguments", body: `{"name":"echo__echo","arguments":null}`, ct: "application/json", wantStatus: 400, wantCode: errCodeInvalidJSON},
 		{name: "empty name", body: `{"name":"echo__"}`, ct: "application/json", wantStatus: 400, wantCode: errCodeInvalidName},
 		{name: "empty client", body: `{"name":"echo__echo","client":"  "}`, ct: "application/json", wantStatus: 400, wantCode: errCodeInvalidClient},

@@ -615,7 +615,7 @@ func (g *Gateway) readDownstreamListen(ctx context.Context, loop *listenLoop, cl
 		// second upstream event. The first connect follows registration,
 		// which already notified resources; a later connect reindexes so a
 		// missed resource event is not silent.
-		g.refreshServerToolsFromNotification(ctx, loop.name)
+		g.trackedToolRefresh(ctx, loop.name)
 		if attempt > 1 && kinds.resources {
 			g.reindexResources(loop.name)
 		}

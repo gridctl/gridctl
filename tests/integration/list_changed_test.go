@@ -239,9 +239,9 @@ func TestListChanged_MutateProcessAndHTTP(t *testing.T) {
 	})
 
 	t.Run("process block", func(t *testing.T) {
+		store := pins.NewWithPath(t.TempDir(), "list-changed-block")
 		gw := mcp.NewGateway()
 		t.Cleanup(gw.Close)
-		store := pins.NewWithPath(t.TempDir(), "list-changed-block")
 		gw.SetSchemaVerifier(pins.NewGatewayAdapter(store), "block")
 		gw.SetListChangeTiming(40*time.Millisecond, time.Second)
 		gw.SetDownstreamRefreshDebounce(40 * time.Millisecond)

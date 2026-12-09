@@ -585,6 +585,64 @@ func TestDownstreamRefresh_DebouncePinsAndClose(t *testing.T) {
 			t.Fatal("Close did not unblock the refresh promptly")
 		}
 	})
+
+	t.Run("close waits for in-flight verification", func(t *testing.T) {
+		ctrl := gomock.NewController(t)
+		g := NewGateway()
+		g.SetDownstreamRefreshDebounce(15 * time.Millisecond)
+		verifier := &blockingVerifier{started: make(chan struct{}), release: make(chan struct{})}
+		g.SetSchemaVerifier(verifier, "warn")
+		mock := NewMockAgentClient(ctrl)
+		mock.EXPECT().Name().Return("srv").AnyTimes()
+		mock.EXPECT().Tools().Return([]Tool{testTool("echo", "hi")}).AnyTimes()
+		mock.EXPECT().RefreshTools(gomock.Any()).Return(nil).Times(1)
+		g.Router().AddClient(mock)
+		g.scheduleDownstreamToolRefresh("srv")
+		select {
+		case <-verifier.started:
+		case <-time.After(time.Second):
+			t.Fatal("verification did not start")
+		}
+		closed := make(chan struct{})
+		go func() {
+			g.Close()
+			close(closed)
+		}()
+		select {
+		case <-closed:
+			t.Fatal("Close returned while a refresh was still verifying pins")
+		case <-time.After(50 * time.Millisecond):
+		}
+		close(verifier.release)
+		select {
+		case <-closed:
+		case <-time.After(time.Second):
+			t.Fatal("Close did not return after the refresh finished")
+		}
+		if !verifier.finished.Load() {
+			t.Fatal("Close returned before the verification finished")
+		}
+		g.trackedToolRefresh(context.Background(), "srv")
+		if got := verifier.calls.Load(); got != 1 {
+			t.Fatalf("verifications = %d, want 1 (refresh ran after Close)", got)
+		}
+	})
+}
+
+type blockingVerifier struct {
+	started  chan struct{}
+	release  chan struct{}
+	calls    atomic.Int32
+	finished atomic.Bool
+}
+
+func (v *blockingVerifier) VerifyOrPin(string, []Tool, bool) (SchemaVerification, error) {
+	if v.calls.Add(1) == 1 {
+		close(v.started)
+	}
+	<-v.release
+	v.finished.Store(true)
+	return SchemaVerification{}, nil
 }
 
 func TestHandleToolsList_UsesVisibleTools(t *testing.T) {

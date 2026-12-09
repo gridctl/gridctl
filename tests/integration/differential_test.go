@@ -315,7 +315,7 @@ func (env *diffEnv) compareResponses(t *testing.T, ctx context.Context, name, me
 	checkCompare(t, name, method, env.pair, directBody, gatewayBody, true, expected, ctxExtra, env.coverage)
 }
 
-func (env *diffEnv) compareRecorded(t *testing.T, ctx context.Context, name, method string, directParams, gatewayParams json.RawMessage, expected []string, ctxExtra func(*caseContext)) {
+func (env *diffEnv) compareRecorded(t *testing.T, ctx context.Context, name, method string, directParams, gatewayParams json.RawMessage, expected []string, ctxExtra func(*caseContext)) (directRaw, gatewayRaw []byte) {
 	t.Helper()
 	_, directBody, _ := env.direct.post(t, ctx, method, directParams, true)
 	directRaw, directSeq := readLastRequest(t, ctx, env.port, method)
@@ -329,6 +329,7 @@ func (env *diffEnv) compareRecorded(t *testing.T, ctx context.Context, name, met
 		t.Fatalf("%s: a leg did not return a JSON-RPC result\ndirect=%s\ngateway=%s", name, directBody, gatewayBody)
 	}
 	checkCompare(t, name, method, env.pair, directRaw, gatewayRaw, false, expected, ctxExtra, env.coverage)
+	return directRaw, gatewayRaw
 }
 
 func jsonRPCResult(body []byte) bool {
@@ -528,9 +529,9 @@ func runSameGeneration(t *testing.T, ctx context.Context, env *diffEnv) {
 		caps := `{"elicitation":{},"experimental":{"diff":true}}`
 		extra := `"` + diffTraceKey + `":"` + diffTraceValue + `","progressToken":"` + diffProgressToken + `"`
 		callMeta := metaObject(env.pair.Client, caps, extra)
-		expected := []string{"G03"}
+		var expected []string
 		if env.pair.Server == genStateless {
-			expected = append(expected, "R14", "R09")
+			expected = []string{"R14", "R09"}
 		}
 		env.compareRecorded(t, ctx, "_meta", "tools/call", toolParams("echo", `{"message":"hi"}`, callMeta), toolParams(gwName("echo"), `{"message":"hi"}`, callMeta), expected, func(c *caseContext) {
 			c.Features = map[string]bool{"experimental": true}
@@ -558,9 +559,9 @@ func runSameGeneration(t *testing.T, ctx context.Context, env *diffEnv) {
 		env.compareRecorded(t, ctx, "resources/read _meta", "resources/read", params, params, expected, nil)
 	})
 	t.Run("large integer", func(t *testing.T) {
-		expected := []string{"G04"}
+		var expected []string
 		if env.pair.Server == genStateless {
-			expected = append(expected, "R14")
+			expected = []string{"R14"}
 		}
 		args := `{"n":9007199254740993}`
 		env.compareRecorded(t, ctx, "large integer", "tools/call", toolParams("echo", args, meta), toolParams(gwName("echo"), args, meta), expected, nil)
@@ -634,6 +635,32 @@ func runCrossLegacyServer(t *testing.T, ctx context.Context, handshake *diffEnv)
 		env.compareResponses(t, ctx, "unknown", "tools/call", toolParams(diffUnknownTool, `{}`, meta), toolParams(diffUnknownTool, `{}`, meta), []string{"R12"}, func(c *caseContext) {
 			c.Features = map[string]bool{"unknownTool": true}
 		})
+	})
+
+	// The direct leg hands the fixture the client's protocol and trace
+	// keys. Propagation is pinned off, so the gateway leg carries none of
+	// them, and the client's other keys arrive unchanged. Comparing legs
+	// alone would not catch trace keys relayed verbatim, so each case also
+	// checks them by name.
+	withoutTracePropagation(t)
+	traceMeta := `"traceparent":"00-0af7651916cd43dd8448eb211c80319c-b7ad6b7169203331-01","tracestate":"client=1","baggage":"k=v"`
+	extra := `"` + diffTraceKey + `":"` + diffTraceValue + `","progressToken":"` + diffProgressToken + `",` + traceMeta
+	callMeta := metaObject(genStateless, `{"elicitation":{}}`, extra)
+	t.Run("request meta tools/call", func(t *testing.T) {
+		args := `{"message":"hi"}`
+		direct, gateway := env.compareRecorded(t, ctx, "_meta", "tools/call", toolParams("echo", args, callMeta), toolParams(gwName+"echo", args, callMeta), []string{"R14"}, nil)
+		assertTraceKeysStripped(t, "tools/call", direct, gateway)
+	})
+	t.Run("request meta prompts/get", func(t *testing.T) {
+		params := withMeta(`{"name":"greet","arguments":{"who":"Ada"}}`, callMeta)
+		gw := withMeta(`{"name":"`+gwName+`greet","arguments":{"who":"Ada"}}`, callMeta)
+		direct, gateway := env.compareRecorded(t, ctx, "prompts/get _meta", "prompts/get", params, gw, []string{"R14"}, nil)
+		assertTraceKeysStripped(t, "prompts/get", direct, gateway)
+	})
+	t.Run("request meta resources/read", func(t *testing.T) {
+		params := withMeta(`{"uri":"file:///diff/note"}`, callMeta)
+		direct, gateway := env.compareRecorded(t, ctx, "resources/read _meta", "resources/read", params, params, []string{"R14"}, nil)
+		assertTraceKeysStripped(t, "resources/read", direct, gateway)
 	})
 }
 

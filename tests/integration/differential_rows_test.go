@@ -51,9 +51,10 @@ var handshakeClientModernServer = []generationPair{{genHandshake, genStateless}}
 var statelessServerPairs = []generationPair{{genStateless, genStateless}, {genHandshake, genStateless}}
 
 // differentialRows is the suite's claim table. R01-R15 are declared
-// rewrites. G03 onward are gaps the current relay has and a later item
-// is expected to close. The raw tools/call relay closed G01, G02, and
-// G06, and their IDs are not reused.
+// rewrites. G05 is a gap the current relay has and a later item is
+// expected to close. The raw tools/call relay closed G01, G02, and G06,
+// request _meta carriage closed G03 and G04, and their IDs are not
+// reused.
 var differentialRows = []diffRow{
 	{
 		ID: "R01", Name: "prefixed tool and prompt names",
@@ -135,27 +136,15 @@ var differentialRows = []diffRow{
 	},
 	{
 		ID: "R14", Name: "gateway request meta",
-		Where:     "pkg/mcp/era_probe.go stampStatelessMeta; pkg/mcp/meta_inject.go injectMetaTraceparent",
-		Condition: "every stateless downstream request; protocol version, clientInfo gridctl-gateway, and client capabilities are gateway-owned. Trace keys need a sampled span and are not required to fire",
-		Kind:      declaredRewrite, Pairs: statelessServerPairs, Claims: claimsR14,
+		Where:     "pkg/mcp/request_meta.go stripOwnedMeta and prepareDownstreamParams; pkg/mcp/era_probe.go stampStatelessMeta; pkg/mcp/meta_inject.go injectMetaTraceparent",
+		Condition: "every downstream request with client params; the strip removes the client's protocolVersion, clientInfo, clientCapabilities, traceparent, tracestate, and baggage, then a stateless server receives the gateway's protocol version, clientInfo gridctl-gateway, and client capabilities. Trace keys need a sampled span and are not required to fire",
+		Kind:      declaredRewrite, Pairs: allPairs, Claims: claimsR14,
 	},
 	{
 		ID: "R15", Name: "empty arguments object",
 		Where:     "pkg/mcp/client_base.go CallTool",
 		Condition: "every tools/call; a call with no arguments reaches the server as arguments {}",
 		Kind:      declaredRewrite, Pairs: allPairs, Claims: claimsR15,
-	},
-	{
-		ID: "G03", Name: "tools/call drops client request meta",
-		Where:     "pkg/mcp/types.go ToolCallParams; pkg/mcp/client_base.go CallTool",
-		Condition: "tools/call; the client's request _meta does not reach the server",
-		Kind:      expectedDifference, Owner: "item 15", Pairs: allPairs, Claims: claimsG03,
-	},
-	{
-		ID: "G04", Name: "large integer argument rounded",
-		Where:     "pkg/mcp/tool_call_decode.go decodeUpstreamToolCall",
-		Condition: "tools/call arguments; an integer above 2^53 reaches the server rounded through float64",
-		Kind:      expectedDifference, Owner: "item 15 (proposed)", Pairs: allPairs, Claims: claimsG04,
 	},
 	{
 		ID: "G05", Name: "tools/call JSON-RPC error becomes isError",
@@ -168,9 +157,9 @@ var differentialRows = []diffRow{
 func TestDifferential_RowTable(t *testing.T) {
 	want := []string{
 		"R01", "R02", "R03", "R04", "R05", "R06", "R07", "R08", "R09", "R10", "R11", "R12", "R13", "R14", "R15",
-		"G03", "G04", "G05",
+		"G05",
 	}
-	for _, closed := range []string{"G01", "G02", "G06"} {
+	for _, closed := range []string{"G01", "G02", "G03", "G04", "G06"} {
 		for _, row := range differentialRows {
 			if row.ID == closed {
 				t.Errorf("closed row %s is still declared", closed)
@@ -560,6 +549,9 @@ func handshakeReplacementText(resultType string) string {
 }
 
 func claimsR14(d difference, c caseContext) bool {
+	if claimsOwnedMetaStrip(d, c) {
+		return true
+	}
 	if c.Pair.Server != genStateless || !strings.Contains(d.Path, "_meta") || !d.GatewayPresent {
 		return false
 	}
@@ -593,67 +585,54 @@ func claimsR15(d difference, c caseContext) bool {
 	return ok && len(obj) == 0
 }
 
-func claimsG03(d difference, c caseContext) bool {
-	if c.Method != "tools/call" || !d.DirectPresent || d.GatewayPresent {
+var (
+	ownedProtocolMetaKeys = []string{
+		"io.modelcontextprotocol/protocolVersion",
+		"io.modelcontextprotocol/clientInfo",
+		"io.modelcontextprotocol/clientCapabilities",
+	}
+	ownedTraceMetaKeys = []string{"traceparent", "tracestate", "baggage"}
+)
+
+// claimsOwnedMetaStrip claims a client _meta key the gateway removed
+// before relaying: a trace key on any server, or a protocol key on a
+// handshake server (a stateless server receives the gateway's values
+// instead). The whole _meta is claimed only when every key the client
+// sent is one of those.
+func claimsOwnedMetaStrip(d difference, c caseContext) bool {
+	if !d.DirectPresent || d.GatewayPresent || len(d.Segments) == 0 || d.Segments[0] != "_meta" {
 		return false
 	}
-	if segmentContains(d.Segments, "io.modelcontextprotocol/clientCapabilities") {
+	if len(d.Segments) >= 2 {
+		return strippedMetaKey(d.Segments[1], c)
+	}
+	obj, ok := d.Direct.(map[string]any)
+	if !ok || len(obj) == 0 {
 		return false
 	}
-	// The whole params _meta is a client-key loss only when it holds no
-	// protocol key. A dropped protocol key belongs to R14, not here.
-	if len(d.Segments) == 1 && d.Segments[0] == "_meta" {
-		return !metaHasProtocolKey(d.Direct)
-	}
-	if len(d.Segments) != 2 || d.Segments[0] != "_meta" {
-		return false
-	}
-	key := d.Segments[1]
-	if strings.HasPrefix(key, "io.modelcontextprotocol/") || key == "traceparent" || key == "tracestate" || key == "baggage" {
-		return false
+	for key := range obj {
+		if !strippedMetaKey(key, c) {
+			return false
+		}
 	}
 	return true
 }
 
-func metaHasProtocolKey(v any) bool {
-	obj, ok := v.(map[string]any)
-	if !ok {
+func strippedMetaKey(key string, c caseContext) bool {
+	for _, owned := range ownedTraceMetaKeys {
+		if strings.EqualFold(key, owned) {
+			return true
+		}
+	}
+	if c.Pair.Server != genHandshake {
 		return false
 	}
-	for key := range obj {
-		if strings.HasPrefix(key, "io.modelcontextprotocol/") {
+	for _, owned := range ownedProtocolMetaKeys {
+		if strings.EqualFold(key, owned) {
 			return true
 		}
 	}
 	return false
-}
-
-func claimsG04(d difference, _ caseContext) bool {
-	if !strings.Contains(d.Path, "arguments") {
-		return false
-	}
-	return roundedLargeInteger(d)
-}
-
-func roundedLargeInteger(d difference) bool {
-	direct, ok1 := d.Direct.(json.Number)
-	gateway, ok2 := d.Gateway.(json.Number)
-	if !ok1 || !ok2 || direct.String() == gateway.String() {
-		return false
-	}
-	n, err := direct.Int64()
-	if err != nil {
-		return false
-	}
-	const safe = int64(1) << 53
-	if n <= safe && n >= -safe {
-		return false
-	}
-	got, err := gateway.Float64()
-	if err != nil {
-		return false
-	}
-	return got == float64(n)
 }
 
 func claimsG05(d difference, c caseContext) bool {

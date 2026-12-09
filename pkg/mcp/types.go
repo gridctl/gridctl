@@ -607,6 +607,11 @@ type ToolCallParams struct {
 	// downstream leg (see mrtr.go).
 	InputResponses json.RawMessage `json:"inputResponses,omitempty"`
 	RequestState   string          `json:"requestState,omitempty"`
+
+	// meta is the client's request _meta, carried to the one downstream
+	// tools/call. Unexported, so it never marshals and only this
+	// package sets it.
+	meta json.RawMessage
 }
 
 // ToolCallResult is the response to tools/call.

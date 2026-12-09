@@ -480,8 +480,22 @@ func (g *Gateway) scheduleDownstreamToolRefresh(name string) {
 		if g.dropDownstreamTimer(name, fired) {
 			return
 		}
-		g.refreshServerToolsFromNotification(g.lifeCtx, name)
+		g.trackedToolRefresh(g.lifeCtx, name)
 	})
+}
+
+// trackedToolRefresh runs refreshServerToolsFromNotification unless Close
+// has begun, and counts it so Close waits for it to return.
+func (g *Gateway) trackedToolRefresh(ctx context.Context, name string) {
+	g.downstreamMu.Lock()
+	if g.downstreamClosed {
+		g.downstreamMu.Unlock()
+		return
+	}
+	g.downstreamRefreshes.Add(1)
+	g.downstreamMu.Unlock()
+	defer g.downstreamRefreshes.Done()
+	g.refreshServerToolsFromNotification(ctx, name)
 }
 
 // armTimer starts fn with the timer that fired. The send synchronizes
