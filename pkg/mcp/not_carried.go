@@ -92,7 +92,7 @@ var notCarriedTable = []notCarriedRule{
 		applies: func(in NotCarriedInput) bool { return in.Generation == string(EraHandshake) },
 	},
 	{
-		id: "progress", label: "progress notifications", basis: notCarriedBasisProtocol,
+		id: "progress", label: "progress notifications (token carried, notifications not relayed)", basis: notCarriedBasisProtocol,
 		applies: func(in NotCarriedInput) bool {
 			return in.Generation == string(EraHandshake) || in.Generation == string(EraStateless)
 		},

@@ -576,6 +576,13 @@ func listedTools(tools []Tool, whitelist []string) []Tool {
 	return filtered
 }
 
+// toolCallWire is the downstream tools/call params with the carried
+// request _meta beside them.
+type toolCallWire struct {
+	ToolCallParams
+	Meta json.RawMessage `json:"_meta,omitempty"`
+}
+
 // CallTool invokes a tool on the downstream agent.
 func (r *RPCClient) CallTool(ctx context.Context, name string, arguments map[string]any) (*ToolCallResult, error) {
 	// Normalize a nil map to an empty one so the request always carries an
@@ -586,9 +593,14 @@ func (r *RPCClient) CallTool(ctx context.Context, name string, arguments map[str
 		arguments = map[string]any{}
 	}
 
-	params := ToolCallParams{
-		Name:      name,
-		Arguments: arguments,
+	params := toolCallWire{
+		ToolCallParams: ToolCallParams{
+			Name:      name,
+			Arguments: arguments,
+		},
+		// The client's request _meta, when dispatch carried one. The
+		// transport removes the gateway-owned keys from it.
+		Meta: carriedMetaFromContext(ctx),
 	}
 
 	// An MRTR retry carries the origin server's exact requestState and

@@ -3377,7 +3377,7 @@ func (g *Gateway) dispatchToolsCall(ctx context.Context, params ToolCallParams, 
 	start := time.Now()
 
 	replica.IncInFlight()
-	result, err := client.CallTool(ctx, toolName, params.Arguments)
+	result, err := client.CallTool(withCarriedMeta(ctx, params.meta), toolName, params.Arguments)
 	replica.DecInFlight()
 	duration := time.Since(start)
 	downstreamDur = duration

@@ -384,7 +384,7 @@ func (g *Gateway) handleCallTool(ctx context.Context, params ToolCallParams) (*T
 		}
 		callArgs = object
 	}
-	result, err := g.HandleToolsCall(ctx, ToolCallParams{Name: name, Arguments: callArgs})
+	result, err := g.HandleToolsCall(ctx, ToolCallParams{Name: name, Arguments: callArgs, meta: params.meta})
 	if result != nil {
 		result.unknownTool = false
 	}
@@ -434,11 +434,14 @@ func integerArg(raw any) (int, bool) {
 	case int64:
 		return int(n), true
 	case json.Number:
-		v, err := n.Int64()
+		if v, err := n.Int64(); err == nil {
+			return int(v), true
+		}
+		f, err := n.Float64()
 		if err != nil {
 			return 0, false
 		}
-		return int(v), true
+		return integerArg(f)
 	default:
 		return 0, false
 	}

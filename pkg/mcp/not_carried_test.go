@@ -487,3 +487,16 @@ func assertNoInstructionText(t *testing.T, items []NotCarriedItem) {
 func bytesContains(raw []byte, needle string) bool {
 	return strings.Contains(string(raw), needle)
 }
+
+func TestNotCarriedEntries_ProgressLabel(t *testing.T) {
+	for _, generation := range []ProtocolEra{EraHandshake, EraStateless} {
+		got := notCarriedEntries(NotCarriedInput{Generation: string(generation), SpeaksMCP: true})
+		item := itemFor(t, got, "progress")
+		if item.ID != "progress" || item.Basis != notCarriedBasisProtocol {
+			t.Fatalf("%v: progress row = %+v", generation, item)
+		}
+		if item.Label != "progress notifications (token carried, notifications not relayed)" {
+			t.Fatalf("%v: progress label = %q", generation, item.Label)
+		}
+	}
+}
