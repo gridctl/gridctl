@@ -496,6 +496,20 @@ scenarios:
     budgets:
       max_payload_bytes: 65536
       max_duration: 120s
+  - id: quick-start-readme
+    owner_package: tests/integration
+    owner_issue: "1793"
+    package: github.com/gridctl/gridctl/tests/integration
+    test: TestQuickStart_ReadmeCommands
+    lanes: [integration]
+    prerequisites: [subprocess, node]
+    expected_boundary: the README Quick Start commands exit 0 against the built binary and print the output the README shows
+    nonclaims:
+      - not proof of behavior on a host with no container engine
+      - not proof of npm registry availability
+    budgets:
+      max_payload_bytes: 1048576
+      max_duration: 6m
   - id: conformance-stackless-2025-11-25
     owner_package: tests/integration
     owner_issue: "1385"

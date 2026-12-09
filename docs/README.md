@@ -8,7 +8,7 @@ New to gridctl? Read in this order:
 
 1. **[Installation](installation.md)** - get the binary on your machine
 2. **[Concepts](concepts.md)** - stack, pack, skill, agent, hook, rule, registry, projection, and link
-3. **[Quick Start](../README.md#-quick-start)** - apply a pinned server and call a live tool
+3. **[Quick Start](../README.md#-quick-start)** - apply a pinned server and call a live tool, with no container engine
 4. **[Configuration Reference](config-schema.md)** - the shape of `stack.yaml`
 5. **[Skills](skills.md)** - serve skills to upstream MCP clients and project skills and agents onto disk
 6. **[Packs](packs.md)** - import skills, agents (including from declared external repositories), hooks, rules, wiring, and an optional stack as one unit from a git repo, and pin source commits with `gridctl pack lock`
@@ -21,7 +21,7 @@ New to gridctl? Read in this order:
 |----------|-------------|
 | [Installation](installation.md) | One-liner install, package managers, container runtime detection, Podman setup, updating, user service, uninstalling |
 | [Release Verification](release-verification.md) | Authenticate archives before installation, inspect scoped inventories, and understand release coverage and maintainer recovery |
-| [Quick Start](../README.md#-quick-start) | Apply a pinned server and call a live tool |
+| [Quick Start](../README.md#-quick-start) | Apply a pinned server and call a live tool, with no container engine |
 
 ## References
 

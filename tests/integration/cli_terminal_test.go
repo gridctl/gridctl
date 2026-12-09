@@ -5,6 +5,7 @@ package integration
 import (
 	"bytes"
 	"encoding/json"
+	"errors"
 	"fmt"
 	"net"
 	"net/http"
@@ -132,9 +133,9 @@ func TestLogsAfterServe(t *testing.T) {
 }
 
 // TestInitScaffoldPassesValidate runs the real binary end to end:
-// `gridctl init` writes a stack.yaml that `gridctl validate` accepts, a
-// re-run without --force refuses, and `gridctl link` on a closed stdin
-// fails fast instead of hanging (Article IV: no mocks here).
+// `gridctl init` writes a stack.yaml that `gridctl validate` reports valid
+// with exactly one warning (gateway.auth, exit 2), and a re-run without
+// --force refuses (Article IV: no mocks here).
 func TestInitScaffoldPassesValidate(t *testing.T) {
 	if testing.Short() {
 		t.Skip("skipping integration test in short mode")
@@ -156,8 +157,18 @@ func TestInitScaffoldPassesValidate(t *testing.T) {
 	validate := exec.Command(binPath, "validate", stackPath)
 	validate.Stdout = &valOut
 	validate.Stderr = &valOut
-	if err := validate.Run(); err != nil {
-		t.Fatalf("scaffold failed gridctl validate: %v\n%s", err, valOut.String())
+	// The scaffold declares a gateway block without auth, so validate
+	// reports it valid with a single gateway.auth warning and exits 2.
+	err := validate.Run()
+	var exitErr *exec.ExitError
+	if !errors.As(err, &exitErr) || exitErr.ExitCode() != 2 {
+		t.Fatalf("scaffold validate: want exit 2 (warnings only), got %v\n%s", err, valOut.String())
+	}
+	if !strings.Contains(valOut.String(), "valid with 1 warning(s)") {
+		t.Errorf("scaffold validate should report exactly one warning:\n%s", valOut.String())
+	}
+	if !strings.Contains(valOut.String(), "gateway.auth") {
+		t.Errorf("scaffold validate warning should name gateway.auth:\n%s", valOut.String())
 	}
 
 	rerun := exec.Command(binPath, "init", dir)

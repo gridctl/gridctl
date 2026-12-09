@@ -131,6 +131,13 @@ jobs:
           go-version-file: go.mod
           cache: true
 
+      # The quick-start scenario runs an npx server. The pinned server
+      # requires Node 24+; a skip of that designated test fails the lane.
+      - name: Set up Node
+        uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
+        with:
+          node-version: "24"
+
       - name: Install Go dependencies
         run: go mod download
 
