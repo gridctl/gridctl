@@ -107,9 +107,11 @@ The root tool-call span is kind SERVER and is named `tools/call` before routing 
 
 ### Trace context
 
-Upstream extraction prefers `params._meta`. A valid `traceparent` there is the parent of the root span. When `_meta` has none, the HTTP `traceparent` header is the parent. When both are present, `_meta` is the parent and the header context is a span link on that request's root only. A code-mode inner call does not inherit the link. Handshake sessions and the stateless path both extract.
+Upstream extraction runs on `tools/call` and prefers `params._meta`. A valid `traceparent` there is the parent of the root span. When `_meta` has none, the HTTP `traceparent` header is the parent. When both are present, `_meta` is the parent and the header context is a span link on that request's root only. A code-mode inner call does not inherit the link. Handshake sessions and the stateless path both extract.
 
 Every downstream transport injects `traceparent`, `tracestate`, and `baggage`. Stdio and process inject them in `params._meta`. Streamable HTTP and SSE inject them in both the request headers and `params._meta`, composed with the stateless-era keys when that era is in use. OpenAPI injects headers only, because the far end is not MCP.
+
+The client's own `traceparent`, `tracestate`, and `baggage` in relayed `params._meta` are removed (matched case-insensitively) before the gateway injects, so downstream trace keys are always the gateway's, or absent when no sampled span is present. On `tools/call`, the client's `tracestate` and baggage still reach the server through the gateway's span when the client sent a valid `traceparent`. On `prompts/get`, `resources/read`, and the task methods, whose span is not parented from the client, they do not. See [What the gateway changes on purpose](troubleshooting.md#what-the-gateway-changes-on-purpose).
 
 Baggage is forwarded verbatim and capped at 8192 bytes. A larger value is dropped whole, and the drop is counted in a debug log that records the byte count, not the value. Baggage is never written to span attributes, logs, run records, or the trace buffer, and it does not affect routing.
 
