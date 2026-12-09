@@ -2,6 +2,7 @@ package main
 
 import (
 	"bytes"
+	"context"
 	"os"
 	"path/filepath"
 	"strings"
@@ -29,11 +30,21 @@ func TestInitScaffoldValidates(t *testing.T) {
 	if stack.Name != "demo" {
 		t.Errorf("stack name = %q, want demo", stack.Name)
 	}
+	// The scaffold declares no network block; LoadStack still fills the default name.
 	if stack.Network.Name != "demo-net" {
 		t.Errorf("network name = %q, want demo-net", stack.Network.Name)
 	}
 	if len(stack.MCPServers) != 1 || stack.MCPServers[0].Name != "everything" {
-		t.Errorf("scaffold should declare exactly the example server, got %+v", stack.MCPServers)
+		t.Fatalf("scaffold should declare exactly the example server, got %+v", stack.MCPServers)
+	}
+	server := stack.MCPServers[0]
+	if server.Image != "" {
+		t.Errorf("scaffold server image = %q, want none", server.Image)
+	}
+	example := loadQuickStartExample(t)
+	want := example.MCPServers[0].Command[len(example.MCPServers[0].Command)-1]
+	if len(server.Command) == 0 || server.Command[len(server.Command)-1] != want {
+		t.Errorf("scaffold command = %q, want last element %q", server.Command, want)
 	}
 
 	out := buf.String()
@@ -41,6 +52,57 @@ func TestInitScaffoldValidates(t *testing.T) {
 		if !strings.Contains(out, want) {
 			t.Errorf("init output missing %q:\n%s", want, out)
 		}
+	}
+}
+
+// TestInitScaffoldPinnedLocalProcess checks both variants: block pin
+// action, no container runtime, no mutable or unassessed reference, and
+// exactly one validate warning (gateway.auth).
+func TestInitScaffoldPinnedLocalProcess(t *testing.T) {
+	for _, example := range []string{"minimal", "skills"} {
+		t.Run(example, func(t *testing.T) {
+			dir := t.TempDir()
+			var buf bytes.Buffer
+			if err := runInit(&buf, dir, "demo", example, false); err != nil {
+				t.Fatalf("runInit: %v", err)
+			}
+			stackPath := filepath.Join(dir, "stack.yaml")
+			stack, err := config.LoadStack(stackPath)
+			if err != nil {
+				t.Fatalf("scaffold does not load: %v", err)
+			}
+			if stack.Gateway == nil || stack.Gateway.Security == nil || stack.Gateway.Security.SchemaPinning == nil ||
+				stack.Gateway.Security.SchemaPinning.Action != "block" {
+				t.Errorf("scaffold pin action is not block: %+v", stack.Gateway)
+			}
+			if stack.NeedsContainerRuntime() {
+				t.Error("scaffold needs a container runtime")
+			}
+
+			indexed, err := config.ParseStackIndex(context.Background(), stackPath)
+			if err != nil {
+				t.Fatalf("ParseStackIndex: %v", err)
+			}
+			for _, issue := range config.DiagnoseMutableRefs(indexed) {
+				if config.MaintenanceRefFinding(issue) {
+					t.Errorf("scaffold has an unpinned or unassessed selector at %s: %s", issue.Field, issue.Message)
+				}
+			}
+
+			result := config.ValidateWithIssues(stack)
+			if result.ErrorCount != 0 {
+				t.Errorf("scaffold validate errors = %d: %+v", result.ErrorCount, result.Issues)
+			}
+			var warnings []config.ValidationIssue
+			for _, issue := range result.Issues {
+				if issue.Severity == config.SeverityWarning {
+					warnings = append(warnings, issue)
+				}
+			}
+			if len(warnings) != 1 || warnings[0].Field != "gateway.auth" {
+				t.Errorf("scaffold warnings = %+v, want exactly one on gateway.auth", warnings)
+			}
+		})
 	}
 }
 

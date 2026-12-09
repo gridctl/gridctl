@@ -26,7 +26,10 @@ var initCmd = &cobra.Command{
 entirely from the terminal (the web wizard needs a running gateway; init
 is how you get one).
 
-The generated file passes 'gridctl validate' as-is. No runtime is started.`,
+The generated file declares one pinned npx server (Node.js required, no
+container engine) and sets schema pinning to block. 'gridctl validate'
+reports no errors and one warning about gateway.auth (exit 2), which is
+expected on the default loopback bind. No runtime is started.`,
 	Example: `  gridctl init                       Scaffold stack.yaml in the current directory
   gridctl init ./my-stack --name demo  Scaffold into ./my-stack as stack "demo"
   gridctl init --example skills        Include an example SKILL.md alongside the stack`,
@@ -58,19 +61,26 @@ const stackTemplate = `# stack.yaml (gridctl stack definition)
 version: "1"
 name: %[1]s
 
-network:
-  name: %[1]s-net
+gateway:
+  security:
+    schema_pinning:
+      # A server whose tool definitions drift from their pin is withheld
+      # from clients until ` + "`gridctl pins approve <server>`" + `. Delete this
+      # line for the default (warn), which records drift and keeps serving.
+      action: block
 
 mcp-servers:
-  # A containerized MCP server. gridctl pulls the image, starts the
-  # container, and routes tool calls to it through the gateway.
+  # The MCP project's reference server, run as a local process at an
+  # exact version.
   - name: everything
-    image: mcp/everything:latest
-    port: 8080
-    description: "Reference server with example tools"
+    command: ["npx", "-y", "@modelcontextprotocol/server-everything@2.4.0"]
+    # Expose two of its tools. It is a protocol test server; its other
+    # tools include one that returns the gateway's environment variables.
+    tools: ["echo", "get-sum"]
 
-  # An external server that already runs elsewhere (no container managed
-  # by gridctl). Uncomment and point at your server:
+  # A container server uses image: and needs Docker or Podman (docs/config-schema.md).
+  # A server that already runs elsewhere is reached by URL. Uncomment and
+  # point at your server:
   # - name: remote-tools
   #   url: http://localhost:9001/mcp
   #   transport: sse

@@ -1,0 +1,21 @@
+# Quick start: one MCP server behind the gateway, no container engine.
+# Needs Node.js 24 or later (for npx). Docker and Podman are not used.
+version: "1"
+name: quick-start
+
+gateway:
+  security:
+    schema_pinning:
+      # A server whose tool definitions drift from their pin is withheld
+      # from clients until `gridctl pins approve <server>`. Delete this
+      # line for the default (warn), which records drift and keeps serving.
+      action: block
+
+mcp-servers:
+  # The MCP project's reference server, run as a local process at an
+  # exact version.
+  - name: everything
+    command: ["npx", "-y", "@modelcontextprotocol/server-everything@2.4.0"]
+    # Expose two of its tools. It is a protocol test server; its other
+    # tools include one that returns the gateway's environment variables.
+    tools: ["echo", "get-sum"]
