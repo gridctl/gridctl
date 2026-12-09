@@ -10,8 +10,57 @@ import (
 	"testing"
 	"time"
 
+	"go.opentelemetry.io/otel"
+	"go.opentelemetry.io/otel/propagation"
+	"go.opentelemetry.io/otel/trace/noop"
+
 	"github.com/gridctl/gridctl/pkg/mcp"
 )
+
+// withoutTracePropagation installs a no-op tracer provider and an empty
+// propagator until the test ends. An earlier test in the binary can leave
+// the W3C propagator installed, and with it the gateway extracts a valid
+// client traceparent on tools/call and injects the client's tracestate and
+// baggage back downstream through its own span (documented behavior). The
+// owned-key strip is checked here without that path.
+func withoutTracePropagation(t *testing.T) {
+	t.Helper()
+	previousProvider := otel.GetTracerProvider()
+	previousPropagator := otel.GetTextMapPropagator()
+	otel.SetTracerProvider(noop.NewTracerProvider())
+	otel.SetTextMapPropagator(propagation.NewCompositeTextMapPropagator())
+	t.Cleanup(func() {
+		otel.SetTracerProvider(previousProvider)
+		otel.SetTextMapPropagator(previousPropagator)
+	})
+}
+
+// assertTraceKeysStripped checks recorded request params from both legs:
+// every trace key is present in the direct leg's _meta and absent, in any
+// case, from the gateway leg's.
+func assertTraceKeysStripped(t *testing.T, name string, direct, gateway []byte) {
+	t.Helper()
+	metaOf := func(raw []byte) map[string]json.RawMessage {
+		var params struct {
+			Meta map[string]json.RawMessage `json:"_meta"`
+		}
+		if err := json.Unmarshal(raw, &params); err != nil {
+			t.Fatalf("%s: recorded params %s: %v", name, raw, err)
+		}
+		return params.Meta
+	}
+	directMeta, gatewayMeta := metaOf(direct), metaOf(gateway)
+	for _, owned := range []string{"traceparent", "tracestate", "baggage"} {
+		if _, ok := directMeta[owned]; !ok {
+			t.Errorf("%s: direct leg did not carry %s: %s", name, owned, direct)
+		}
+		for key := range gatewayMeta {
+			if strings.EqualFold(key, owned) {
+				t.Errorf("%s: gateway leg carried %s: %s", name, key, gateway)
+			}
+		}
+	}
+}
 
 // TestRequestMeta_LocalProcess registers the stdio fixture with
 // -echo-params as a local process and reads the tools/call params the
@@ -24,6 +73,7 @@ func TestRequestMeta_LocalProcess(t *testing.T) {
 	}
 	ctx, cancel := context.WithTimeout(context.Background(), 60*time.Second)
 	defer cancel()
+	withoutTracePropagation(t)
 
 	owned := []string{
 		"io.modelcontextprotocol/protocolVersion",
