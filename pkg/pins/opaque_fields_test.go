@@ -7,7 +7,9 @@ import (
 	"github.com/gridctl/gridctl/pkg/mcp"
 )
 
-func TestHashTool_OpaqueFieldsIgnored(t *testing.T) {
+// The older schemes ignore every field h3 added; changing that would make h2
+// and legacy pins drift on upgrade.
+func TestHashToolOlderSchemes_OpaqueFieldsIgnored(t *testing.T) {
 	base := mcp.Tool{Name: "t", Description: "d", InputSchema: json.RawMessage(`{}`)}
 	readOnly := true
 	with := base
@@ -21,27 +23,46 @@ func TestHashTool_OpaqueFieldsIgnored(t *testing.T) {
 		Extra:        map[string]json.RawMessage{"x-custom": json.RawMessage(`"keep"`)},
 	}
 
-	current, err := hashTool(base)
-	if err != nil {
-		t.Fatal(err)
+	for name, fn := range map[string]func(mcp.Tool) (string, error){
+		"h2":     hashToolV2,
+		"legacy": hashToolLegacy,
+	} {
+		a, err := fn(base)
+		if err != nil {
+			t.Fatal(err)
+		}
+		b, err := fn(with)
+		if err != nil {
+			t.Fatal(err)
+		}
+		if a != b {
+			t.Errorf("%s hash changed for fields it does not cover: %s vs %s", name, a, b)
+		}
 	}
-	currentWith, err := hashTool(with)
-	if err != nil {
-		t.Fatal(err)
-	}
-	if current != currentWith {
-		t.Fatalf("hashTool changed for opaque fields: %s vs %s", current, currentWith)
-	}
+}
 
-	legacy, err := hashToolLegacy(base)
+// h3 ignores icons, unpinned _meta keys, and Tool.Extra.
+func TestHashTool_UnpinnedFieldsIgnored(t *testing.T) {
+	base := mcp.Tool{
+		Name:        "t",
+		Description: "d",
+		InputSchema: json.RawMessage(`{}`),
+		Meta:        json.RawMessage(`{"ui":{"resourceUri":"ui://app"}}`),
+	}
+	with := base
+	with.Icons = json.RawMessage(`[{"src":"icon.png"}]`)
+	with.Meta = json.RawMessage(`{"ui":{"resourceUri":"ui://app","prefersBorder":true},"openai/outputTemplate":"ui://other","x":1}`)
+	with.Extra = map[string]json.RawMessage{"future": json.RawMessage(`1`)}
+
+	a, err := hashTool(base)
 	if err != nil {
 		t.Fatal(err)
 	}
-	legacyWith, err := hashToolLegacy(with)
+	b, err := hashTool(with)
 	if err != nil {
 		t.Fatal(err)
 	}
-	if legacy != legacyWith {
-		t.Fatalf("hashToolLegacy changed for opaque fields: %s vs %s", legacy, legacyWith)
+	if a != b {
+		t.Fatalf("h3 changed for unpinned fields: %s vs %s", a, b)
 	}
 }

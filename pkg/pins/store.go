@@ -24,17 +24,28 @@ const (
 	lockTimeout = 5 * time.Second
 	// FileVersion is the pin file version this binary writes and the highest
 	// version it accepts. Advertised by `gridctl info --json`.
-	FileVersion = "2"
+	FileVersion = "3"
 	fileVersion = FileVersion
 	filePerm    = os.FileMode(0600)
 )
 
-// schemeV2Prefix marks digests computed under the current hash scheme, which
-// covers name, description, inputSchema, and outputSchema. Unprefixed digests
-// are the legacy scheme (no outputSchema). Verification recomputes under the
-// scheme recorded on each pin so a scheme change never presents as drift;
-// VerifyOrPin rewrites clean legacy pins to the current scheme.
-const schemeV2Prefix = "h2:"
+// Hash scheme prefixes. schemeV3Prefix marks the current scheme, which covers
+// name, title, description, both schemas, annotations, execution, and the
+// pinned _meta keys. schemeV2Prefix covers name, description, inputSchema, and
+// outputSchema. Unprefixed digests are the legacy scheme (no outputSchema).
+// Verification recomputes under the scheme recorded on each pin so a scheme
+// change never presents as drift; VerifyOrPin rewrites clean older pins to the
+// current scheme.
+const (
+	schemeV3Prefix = "h3:"
+	schemeV2Prefix = "h2:"
+)
+
+// IsCurrentScheme reports whether a pin hash was computed under the current
+// scheme. Every other non-empty hash is an older scheme.
+func IsCurrentScheme(hash string) bool {
+	return strings.HasPrefix(hash, schemeV3Prefix)
+}
 
 // Sentinel errors reported by Load. A caller that prefers availability over
 // strictness (the daemon) may match ErrCorrupt and continue with the empty
@@ -131,6 +142,30 @@ func (ps *PinStore) scanFindings(t mcp.Tool) []Finding {
 	return FilterFindings(ScanTool(t), ps.scanIgnore)
 }
 
+// upgradeFindings rescans a tool whose pin is gaining scheme three fields
+// without discarding stored evidence: with the scanner off the stored rows
+// stay as they are, and stored rows for ignored codes are kept beside the
+// fresh scan. Caller must hold ps.mu.
+func (ps *PinStore) upgradeFindings(stored []Finding, t mcp.Tool) []Finding {
+	if !ps.scanEnabled {
+		return stored
+	}
+	out := ps.scanFindings(t)
+	if len(ps.scanIgnore) == 0 {
+		return out
+	}
+	ignored := make(map[string]bool, len(ps.scanIgnore))
+	for _, code := range ps.scanIgnore {
+		ignored[strings.ToUpper(strings.TrimSpace(code))] = true
+	}
+	for _, f := range stored {
+		if ignored[f.Code] {
+			out = append(out, f)
+		}
+	}
+	return out
+}
+
 // ScanEnabled reports whether the poisoning scanner is on for this store.
 // Callers that compute supplementary findings outside the store (the API
 // layer's cross-server shadowing check) use this to honor the same config.
@@ -190,7 +225,7 @@ func (ps *PinStore) loadPinFileLocked() error {
 		return fmt.Errorf("pins: %w at %s: %v", ErrCorrupt, ps.path, err)
 	}
 	switch pf.Version {
-	case "", "1", fileVersion:
+	case "", "1", "2", fileVersion:
 	default:
 		ps.data = ps.emptyPinFile()
 		return fmt.Errorf("pins: %w: %s has version %q; upgrade gridctl to use it", ErrNewerVersion, ps.path, pf.Version)
@@ -450,28 +485,15 @@ func (ps *PinStore) pinServer(serverName string, tools []mcp.Tool) (*VerifyResul
 
 	flagged := 0
 	for _, t := range sortedTools(tools) {
-		h, err := hashTool(t)
-		if err != nil {
-			return nil, fmt.Errorf("pins: hashing tool %q: %w", t.Name, err)
-		}
-		input, output, err := canonicalSchemas(t)
+		rec, err := ps.newPinRecord(t, now)
 		if err != nil {
 			return nil, err
 		}
-		findings := ps.scanFindings(t)
-		if sev := MaxSeverity(findings); sev == SeverityWarn || sev == SeverityCritical {
+		if sev := MaxSeverity(rec.Findings); sev == SeverityWarn || sev == SeverityCritical {
 			flagged++
 		}
-		toolRecords[t.Name] = &PinRecord{
-			Hash:         h,
-			Name:         t.Name,
-			Description:  t.Description,
-			PinnedAt:     now,
-			Findings:     findings,
-			InputSchema:  input,
-			OutputSchema: output,
-		}
-		hashes = append(hashes, h)
+		toolRecords[t.Name] = rec
+		hashes = append(hashes, rec.Hash)
 	}
 	if flagged > 0 {
 		slog.Warn("pins: poisoning heuristics flagged tools at pin time",
@@ -540,23 +562,11 @@ func (ps *PinStore) verifyAndUpdate(serverName string, sp *ServerPins, tools []m
 			if sp.Tools[t.Name] != nil {
 				continue
 			}
-			h, err := hashTool(t)
-			if err != nil {
-				return nil, fmt.Errorf("pins: hashing new tool %q: %w", t.Name, err)
-			}
-			input, output, err := canonicalSchemas(t)
+			rec, err := ps.newPinRecord(t, now)
 			if err != nil {
 				return nil, err
 			}
-			sp.Tools[t.Name] = &PinRecord{
-				Hash:         h,
-				Name:         t.Name,
-				Description:  t.Description,
-				PinnedAt:     now,
-				Findings:     ps.scanFindings(t),
-				InputSchema:  input,
-				OutputSchema: output,
-			}
+			sp.Tools[t.Name] = rec
 		}
 		sp.ToolCount = len(sp.Tools)
 	}
@@ -567,9 +577,9 @@ func (ps *PinStore) verifyAndUpdate(serverName string, sp *ServerPins, tools []m
 			"removed", result.RemovedTools)
 	}
 
-	// Rewrite clean legacy pins under the current digest scheme. Drifted
-	// pins keep their recorded scheme so the diff stays meaningful; they
-	// adopt the current scheme when approved.
+	// Rewrite clean older pins under the current digest scheme. Drifted
+	// pins keep their recorded scheme, fields, and findings so the diff
+	// stays meaningful; they adopt the current scheme when approved.
 	modified := make(map[string]bool, len(result.ModifiedTools))
 	for _, d := range result.ModifiedTools {
 		modified[d.Name] = true
@@ -580,7 +590,7 @@ func (ps *PinStore) verifyAndUpdate(serverName string, sp *ServerPins, tools []m
 		if pin == nil || modified[t.Name] {
 			continue
 		}
-		if !strings.HasPrefix(pin.Hash, schemeV2Prefix) {
+		if !IsCurrentScheme(pin.Hash) {
 			h, err := hashTool(t)
 			if err != nil {
 				return nil, fmt.Errorf("pins: rehashing tool %q: %w", t.Name, err)
@@ -588,18 +598,34 @@ func (ps *PinStore) verifyAndUpdate(serverName string, sp *ServerPins, tools []m
 			pin.Hash = h
 			upgraded++
 		}
+		schemasUncaptured := pin.InputSchema == "" && pin.OutputSchema == ""
+		metadataUncaptured := pin.metadataUncaptured()
+		if !schemasUncaptured && !metadataUncaptured {
+			continue
+		}
+		parts, err := canonicalParts(t)
+		if err != nil {
+			return nil, err
+		}
 		// Backfill canonical schemas onto clean pins recorded before schema
-		// capture. Safe under h2 (including the upgrade above, which re-hashed
-		// from these live tools): a clean verify proves the live schemas match
-		// the pinned definition. Canonical form is never empty ("{}" minimum),
-		// so empty means unrecorded.
-		if pin.InputSchema == "" && pin.OutputSchema == "" {
-			input, output, err := canonicalSchemas(t)
-			if err != nil {
-				return nil, err
-			}
-			pin.InputSchema = input
-			pin.OutputSchema = output
+		// capture. A clean verify proves the live schemas match the pinned
+		// definition. Canonical form is never empty ("{}" minimum), so empty
+		// means unrecorded.
+		if schemasUncaptured {
+			pin.InputSchema = parts.Input
+			pin.OutputSchema = parts.Output
+		}
+		// Fill title, annotations, execution, and _meta onto clean pins
+		// recorded before h3. Older schemes do not cover these fields, so
+		// this trusts the live values on first contact; rescanning keeps the
+		// newly pinned text from escaping the poisoning heuristics, without
+		// discarding stored findings the current scan settings would hide.
+		if metadataUncaptured {
+			pin.Title = t.Title
+			pin.Annotations = parts.Annotations
+			pin.Execution = parts.Execution
+			pin.Meta = parts.Meta
+			pin.Findings = ps.upgradeFindings(pin.Findings, t)
 		}
 	}
 	if upgraded > 0 {
@@ -638,7 +664,7 @@ func (ps *PinStore) buildVerifyResult(serverName string, sp *ServerPins, tools [
 			return nil, fmt.Errorf("pins: hashing tool %q during verify: %w", name, err)
 		}
 		if h != pin.Hash {
-			input, output, err := canonicalSchemas(t)
+			parts, err := canonicalParts(t)
 			if err != nil {
 				return nil, err
 			}
@@ -649,10 +675,18 @@ func (ps *PinStore) buildVerifyResult(serverName string, sp *ServerPins, tools [
 				OldDescription:  pin.Description,
 				NewDescription:  t.Description,
 				OldInputSchema:  pin.InputSchema,
-				NewInputSchema:  input,
+				NewInputSchema:  parts.Input,
 				OldOutputSchema: pin.OutputSchema,
-				NewOutputSchema: output,
-				ChangeKinds:     changeKinds(pin, t.Description, input, output),
+				NewOutputSchema: parts.Output,
+				OldTitle:        pin.Title,
+				NewTitle:        t.Title,
+				OldAnnotations:  pin.Annotations,
+				NewAnnotations:  parts.Annotations,
+				OldExecution:    pin.Execution,
+				NewExecution:    parts.Execution,
+				OldMeta:         pin.Meta,
+				NewMeta:         parts.Meta,
+				ChangeKinds:     changeKinds(pin, t, parts),
 				Findings:        ps.scanFindings(t),
 			})
 		}
@@ -689,16 +723,20 @@ func (ps *PinStore) buildVerifyResult(serverName string, sp *ServerPins, tools [
 		if err != nil {
 			return nil, fmt.Errorf("pins: hashing new tool %q: %w", name, err)
 		}
-		input, output, err := canonicalSchemas(t)
+		parts, err := canonicalParts(t)
 		if err != nil {
 			return nil, err
 		}
 		result.AddedTools = append(result.AddedTools, AddedTool{
 			Name:         name,
 			Hash:         h,
+			Title:        t.Title,
 			Description:  t.Description,
-			InputSchema:  input,
-			OutputSchema: output,
+			InputSchema:  parts.Input,
+			OutputSchema: parts.Output,
+			Annotations:  parts.Annotations,
+			Execution:    parts.Execution,
+			Meta:         parts.Meta,
 			Findings:     ps.scanFindings(t),
 		})
 	}
@@ -757,12 +795,63 @@ func (ps *PinStore) emptyPinFile() *PinFile {
 
 // --- hash functions ---
 
-// hashTool computes a deterministic SHA256 digest of a tool's definition under
-// the current scheme: name, description, inputSchema, and outputSchema. Both
-// schemas are canonically serialized (recursively sorted object keys) before
-// hashing so identical schemas produce identical hashes regardless of key
-// order, and absent/null/empty schemas all normalize to "{}".
+// newPinRecord builds a pin record for a live tool under the current scheme,
+// with every hashed field recorded and the tool scanned. Caller must hold
+// ps.mu.
+func (ps *PinStore) newPinRecord(t mcp.Tool, now time.Time) (*PinRecord, error) {
+	h, err := hashTool(t)
+	if err != nil {
+		return nil, fmt.Errorf("pins: hashing tool %q: %w", t.Name, err)
+	}
+	parts, err := canonicalParts(t)
+	if err != nil {
+		return nil, err
+	}
+	return &PinRecord{
+		Hash:         h,
+		Name:         t.Name,
+		Title:        t.Title,
+		Description:  t.Description,
+		PinnedAt:     now,
+		Findings:     ps.scanFindings(t),
+		InputSchema:  parts.Input,
+		OutputSchema: parts.Output,
+		Annotations:  parts.Annotations,
+		Execution:    parts.Execution,
+		Meta:         parts.Meta,
+	}, nil
+}
+
+// hashTool computes a tool's digest under the current (h3) scheme: sha256 of
+// the json.Marshal encoding of an eight-string array (name, title,
+// description, then the canonical input schema, output schema, annotations,
+// execution, and pinned _meta subset). The array form and default
+// json.Marshal escaping are part of the scheme; golden vectors freeze them.
 func hashTool(t mcp.Tool) (string, error) {
+	parts, err := canonicalParts(t)
+	if err != nil {
+		return "", err
+	}
+	b, err := json.Marshal([]string{
+		t.Name,
+		t.Title,
+		t.Description,
+		parts.Input,
+		parts.Output,
+		parts.Annotations,
+		parts.Execution,
+		parts.Meta,
+	})
+	if err != nil {
+		return "", fmt.Errorf("pins: encoding hash input for %q: %w", t.Name, err)
+	}
+	sum := sha256.Sum256(b)
+	return schemeV3Prefix + hex.EncodeToString(sum[:]), nil
+}
+
+// hashToolV2 computes the h2 digest: name, description, inputSchema, and
+// outputSchema. Kept bit-identical so h2 pins keep verifying.
+func hashToolV2(t mcp.Tool) (string, error) {
 	input, err := canonicalSchema(t.InputSchema)
 	if err != nil {
 		return "", fmt.Errorf("pins: canonicalizing inputSchema for %q: %w", t.Name, err)
@@ -789,24 +878,194 @@ func hashToolLegacy(t mcp.Tool) (string, error) {
 // hashToolForPin recomputes a tool's digest under the scheme recorded in
 // pinnedHash, so a scheme change never presents as drift.
 func hashToolForPin(pinnedHash string, t mcp.Tool) (string, error) {
-	if strings.HasPrefix(pinnedHash, schemeV2Prefix) {
+	switch {
+	case strings.HasPrefix(pinnedHash, schemeV3Prefix):
 		return hashTool(t)
+	case strings.HasPrefix(pinnedHash, schemeV2Prefix):
+		return hashToolV2(t)
+	default:
+		return hashToolLegacy(t)
 	}
-	return hashToolLegacy(t)
 }
 
-// canonicalSchemas returns the canonical serialization of a tool's input and
-// output schemas, the same values hashTool digests.
-func canonicalSchemas(t mcp.Tool) (input, output string, err error) {
-	input, err = canonicalSchema(t.InputSchema)
-	if err != nil {
-		return "", "", fmt.Errorf("pins: canonicalizing inputSchema for %q: %w", t.Name, err)
+// toolParts holds the canonical serializations of every structured part of a
+// tool that the h3 scheme hashes. Hashing, pin records, diffs, and added-tool
+// entries all read these values, so they cannot disagree.
+type toolParts struct {
+	Input       string
+	Output      string
+	Annotations string
+	Execution   string
+	Meta        string
+}
+
+// canonicalParts canonicalizes a tool's schemas, annotations, execution, and
+// pinned _meta subset. None of the results is ever empty.
+func canonicalParts(t mcp.Tool) (toolParts, error) {
+	var p toolParts
+	var err error
+	if p.Input, err = canonicalSchema(t.InputSchema); err != nil {
+		return toolParts{}, fmt.Errorf("pins: canonicalizing inputSchema for %q: %w", t.Name, err)
 	}
-	output, err = canonicalSchema(t.OutputSchema)
-	if err != nil {
-		return "", "", fmt.Errorf("pins: canonicalizing outputSchema for %q: %w", t.Name, err)
+	if p.Output, err = canonicalSchema(t.OutputSchema); err != nil {
+		return toolParts{}, fmt.Errorf("pins: canonicalizing outputSchema for %q: %w", t.Name, err)
 	}
-	return input, output, nil
+	if p.Annotations, err = canonicalAnnotations(t.Annotations); err != nil {
+		return toolParts{}, fmt.Errorf("pins: canonicalizing annotations for %q: %w", t.Name, err)
+	}
+	if p.Execution, err = canonicalSchema(t.Execution); err != nil {
+		return toolParts{}, fmt.Errorf("pins: canonicalizing execution for %q: %w", t.Name, err)
+	}
+	if p.Meta, err = canonicalMeta(t.Meta); err != nil {
+		return toolParts{}, fmt.Errorf("pins: canonicalizing _meta for %q: %w", t.Name, err)
+	}
+	return p, nil
+}
+
+// canonicalAnnotations serializes the downstream annotations object: unknown
+// keys (top-level null values dropped), title when non-empty, and each hint
+// that is declared. An absent hint and a declared one differ, whatever the
+// declared value. Nil and empty annotations both yield "{}".
+func canonicalAnnotations(a *mcp.ToolAnnotations) (string, error) {
+	if a == nil {
+		return "{}", nil
+	}
+	m := make(map[string]any, len(a.Extra)+5)
+	for k, raw := range a.Extra {
+		var v any
+		if err := json.Unmarshal(raw, &v); err != nil {
+			return "", fmt.Errorf("parsing annotation %q: %w", k, err)
+		}
+		if v == nil {
+			continue
+		}
+		m[k] = v
+	}
+	if a.Title != "" {
+		m["title"] = a.Title
+	}
+	for _, h := range []struct {
+		key string
+		val *bool
+	}{
+		{"readOnlyHint", a.ReadOnlyHint},
+		{"destructiveHint", a.DestructiveHint},
+		{"idempotentHint", a.IdempotentHint},
+		{"openWorldHint", a.OpenWorldHint},
+	} {
+		if h.val != nil {
+			m[h.key] = *h.val
+		}
+	}
+	return marshalCanonical(m)
+}
+
+// pinnedMetaKeys is the _meta subset the h3 scheme hashes: the MCP Apps keys
+// a host acts on (the UI resource to render and whether the model sees the
+// tool), plus the flat legacy form of the resource URI. It is part of the h3
+// scheme; changing it requires a new scheme. Every other _meta key, including
+// vendor keys, is not pinned.
+var pinnedMetaKeys = [][]string{
+	{"ui", "resourceUri"},
+	{"ui", "visibility"},
+	{"ui/resourceUri"},
+}
+
+// canonicalMeta extracts the pinnedMetaKeys subset of _meta. Absent, null,
+// and non-object _meta yield "{}", as does a non-object ui. Values are kept as
+// declared; an all-string ui.visibility array is sorted and deduplicated.
+func canonicalMeta(raw json.RawMessage) (string, error) {
+	if len(raw) == 0 {
+		return "{}", nil
+	}
+	var v any
+	if err := json.Unmarshal(raw, &v); err != nil {
+		return "", fmt.Errorf("parsing _meta: %w", err)
+	}
+	meta, ok := v.(map[string]any)
+	if !ok {
+		return "{}", nil
+	}
+	out := make(map[string]any)
+	for _, path := range pinnedMetaKeys {
+		parent := meta
+		for _, k := range path[:len(path)-1] {
+			child, ok := parent[k].(map[string]any)
+			if !ok {
+				parent = nil
+				break
+			}
+			parent = child
+		}
+		if parent == nil {
+			continue
+		}
+		leaf := path[len(path)-1]
+		val, ok := parent[leaf]
+		if !ok || val == nil {
+			continue
+		}
+		if len(path) == 2 && path[0] == "ui" && leaf == "visibility" {
+			val = normalizeVisibility(val)
+		}
+		dst := out
+		for _, k := range path[:len(path)-1] {
+			child, ok := dst[k].(map[string]any)
+			if !ok {
+				child = make(map[string]any)
+				dst[k] = child
+			}
+			dst = child
+		}
+		dst[leaf] = val
+	}
+	return marshalCanonical(out)
+}
+
+// normalizeVisibility sorts and deduplicates (exact match) an array whose
+// elements are all strings. Any other value is returned unchanged.
+func normalizeVisibility(v any) any {
+	arr, ok := v.([]any)
+	if !ok {
+		return v
+	}
+	strs := make([]string, 0, len(arr))
+	for _, e := range arr {
+		s, ok := e.(string)
+		if !ok {
+			return v
+		}
+		strs = append(strs, s)
+	}
+	sort.Strings(strs)
+	out := make([]any, 0, len(strs))
+	for i, s := range strs {
+		if i > 0 && s == strs[i-1] {
+			continue
+		}
+		out = append(out, s)
+	}
+	return out
+}
+
+// marshalCanonical serializes a canonical object; an empty object is "{}".
+func marshalCanonical(m map[string]any) (string, error) {
+	if len(m) == 0 {
+		return "{}", nil
+	}
+	out, err := json.Marshal(sortKeys(m))
+	if err != nil {
+		return "", fmt.Errorf("marshaling canonical form: %w", err)
+	}
+	return string(out), nil
+}
+
+// metadataUncaptured reports whether the record predates capture of
+// annotations, execution, and _meta. Their canonical forms are never empty,
+// so all three empty means unrecorded. Title can legitimately be empty and is
+// not part of the test.
+func (r *PinRecord) metadataUncaptured() bool {
+	return r.Annotations == "" && r.Execution == "" && r.Meta == ""
 }
 
 // changeKinds names the parts of a tool definition that moved between the pin
@@ -814,20 +1073,38 @@ func canonicalSchemas(t mcp.Tool) (input, output string, err error) {
 // schemas are unrecoverable, so any hash move may include a schema change we
 // cannot show: schema_uncaptured is always reported for such pins, alongside
 // description when the prose also moved, so the reviewer is never told "only
-// the description changed" on evidence that cannot support it.
-func changeKinds(pin *PinRecord, newDescription, newInput, newOutput string) []string {
+// the description changed" on evidence that cannot support it. The same rule
+// applies to title, annotations, execution, and _meta through
+// metadata_uncaptured.
+func changeKinds(pin *PinRecord, t mcp.Tool, parts toolParts) []string {
 	var kinds []string
-	if pin.Description != newDescription {
+	if pin.Description != t.Description {
 		kinds = append(kinds, ChangeKindDescription)
 	}
 	if pin.InputSchema == "" && pin.OutputSchema == "" {
-		return append(kinds, ChangeKindSchemaUncaptured)
+		kinds = append(kinds, ChangeKindSchemaUncaptured)
+	} else {
+		if pin.InputSchema != parts.Input {
+			kinds = append(kinds, ChangeKindInputSchema)
+		}
+		if pin.OutputSchema != parts.Output {
+			kinds = append(kinds, ChangeKindOutputSchema)
+		}
 	}
-	if pin.InputSchema != newInput {
-		kinds = append(kinds, ChangeKindInputSchema)
+	if pin.metadataUncaptured() {
+		return append(kinds, ChangeKindMetadataUncaptured)
 	}
-	if pin.OutputSchema != newOutput {
-		kinds = append(kinds, ChangeKindOutputSchema)
+	if pin.Title != t.Title {
+		kinds = append(kinds, ChangeKindTitle)
+	}
+	if pin.Annotations != parts.Annotations {
+		kinds = append(kinds, ChangeKindAnnotations)
+	}
+	if pin.Execution != parts.Execution {
+		kinds = append(kinds, ChangeKindExecution)
+	}
+	if pin.Meta != parts.Meta {
+		kinds = append(kinds, ChangeKindMeta)
 	}
 	return kinds
 }
@@ -843,7 +1120,7 @@ func canonicalSchema(raw json.RawMessage) (string, error) {
 	}
 	var v any
 	if err := json.Unmarshal(raw, &v); err != nil {
-		return "", fmt.Errorf("pins: parsing inputSchema: %w", err)
+		return "", fmt.Errorf("pins: parsing JSON: %w", err)
 	}
 	// Normalize null and empty object to "{}" for consistency.
 	if v == nil {

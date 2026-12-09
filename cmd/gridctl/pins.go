@@ -35,7 +35,12 @@ const (
 // documents. Evolution within a version is append-only.
 // Version 2 adds findings arrays (poisoning-scan results) to diff tools;
 // later appends within version 2: groups_rewriting, then old/new canonical
-// schema fields and change_kinds on diff tools.
+// schema fields and change_kinds on diff tools, then old/new title,
+// annotations, execution, and meta plus groups_overriding_hints on diff
+// tools, title, annotations, execution, and meta on added tools, the
+// change_kinds values title, annotations, execution, meta, and
+// metadata_uncaptured, and title, annotations, execution, and meta on each
+// tool record in the list document.
 const pinsJSONSchemaVersion = 2
 
 var (
@@ -378,7 +383,8 @@ func resolveRunningStack() (*state.DaemonState, error) {
 }
 
 // pinsListDoc is the machine-readable document emitted by `pins list --format json`.
-// Server records carry the same shape as GET /api/pins.
+// Server records are read from the pin file and, unlike GET /api/pins, keep
+// each tool's recorded schemas, title, annotations, execution, and meta.
 type pinsListDoc struct {
 	SchemaVersion int                         `json:"schema_version"`
 	Stack         string                      `json:"stack"`
@@ -547,26 +553,45 @@ type pinsToolDiff struct {
 	Findings       []pins.Finding `json:"findings"`
 	// Canonical schema serializations; Old* are empty for pins recorded
 	// before schema capture. ChangeKinds names the changed parts
-	// (description, input_schema, output_schema, schema_uncaptured).
-	OldInputSchema  string   `json:"old_input_schema,omitempty"`
-	NewInputSchema  string   `json:"new_input_schema,omitempty"`
-	OldOutputSchema string   `json:"old_output_schema,omitempty"`
-	NewOutputSchema string   `json:"new_output_schema,omitempty"`
-	ChangeKinds     []string `json:"change_kinds,omitempty"`
+	// (description, input_schema, output_schema, schema_uncaptured, title,
+	// annotations, execution, meta, metadata_uncaptured).
+	OldInputSchema  string `json:"old_input_schema,omitempty"`
+	NewInputSchema  string `json:"new_input_schema,omitempty"`
+	OldOutputSchema string `json:"old_output_schema,omitempty"`
+	NewOutputSchema string `json:"new_output_schema,omitempty"`
+	// Title and the canonical annotations, execution, and pinned _meta
+	// subset; Old* are empty for pins recorded before their capture.
+	OldTitle       string   `json:"old_title,omitempty"`
+	NewTitle       string   `json:"new_title,omitempty"`
+	OldAnnotations string   `json:"old_annotations,omitempty"`
+	NewAnnotations string   `json:"new_annotations,omitempty"`
+	OldExecution   string   `json:"old_execution,omitempty"`
+	NewExecution   string   `json:"new_execution,omitempty"`
+	OldMeta        string   `json:"old_meta,omitempty"`
+	NewMeta        string   `json:"new_meta,omitempty"`
+	ChangeKinds    []string `json:"change_kinds,omitempty"`
 	// GroupsRewriting names the tool groups whose overrides rewrite this
 	// tool's description; those rewrites should be reviewed against the
 	// new upstream definition.
 	GroupsRewriting []string `json:"groups_rewriting,omitempty"`
+	// GroupsOverridingHints names the tool groups whose overrides set an
+	// annotation hint on this tool; their clients see the override.
+	GroupsOverridingHints []string `json:"groups_overriding_hints,omitempty"`
 }
 
 // pinsAddedTool is one unpinned live tool in a pins diff. An older daemon
 // omits the field; AddedToolsKnown distinguishes that from an empty list.
+// Title, Annotations, Execution, and Meta are empty from an older daemon.
 type pinsAddedTool struct {
 	Name         string         `json:"name"`
 	Hash         string         `json:"hash"`
+	Title        string         `json:"title,omitempty"`
 	Description  string         `json:"description"`
 	InputSchema  string         `json:"input_schema"`
 	OutputSchema string         `json:"output_schema"`
+	Annotations  string         `json:"annotations,omitempty"`
+	Execution    string         `json:"execution,omitempty"`
+	Meta         string         `json:"meta,omitempty"`
 	Findings     []pins.Finding `json:"findings"`
 }
 
@@ -785,6 +810,7 @@ func renderPinsDiffText(w io.Writer, doc pinsDiffDoc) {
 			fmt.Fprintf(w, "      old %s  %s\n", shortPinHash(d.OldHash), escapeNonPrintable(d.OldDescription))
 			fmt.Fprintf(w, "      new %s  %s\n", shortPinHash(d.NewHash), escapeNonPrintable(d.NewDescription))
 			renderPinsSchemaDelta(w, d)
+			renderPinsMetadataDelta(w, d)
 			for _, f := range d.Findings {
 				fmt.Fprintf(w, "      %s %s %s (%s, %s confidence): %s\n",
 					findingGlyph(f.Severity), f.Severity, f.Code, f.Field, f.Confidence,
@@ -800,6 +826,10 @@ func renderPinsDiffText(w io.Writer, doc pinsDiffDoc) {
 				fmt.Fprintf(w, "      group %q rewrites this tool's description; review the rewrite against the new upstream definition\n",
 					escapeNonPrintable(group))
 			}
+			for _, group := range d.GroupsOverridingHints {
+				fmt.Fprintf(w, "      group %q overrides this tool's annotation hints; clients of that group see the override, not the downstream value\n",
+					escapeNonPrintable(group))
+			}
 		}
 		if !sv.addedToolsKnown {
 			for _, name := range sv.NewTools {
@@ -811,6 +841,18 @@ func renderPinsDiffText(w io.Writer, doc pinsDiffDoc) {
 				fmt.Fprintf(w, "      %s\n", escapeNonPrintable(tool.Description))
 				fmt.Fprintf(w, "      input_schema: %s\n", escapeNonPrintable(tool.InputSchema))
 				fmt.Fprintf(w, "      output_schema: %s\n", escapeNonPrintable(tool.OutputSchema))
+				if tool.Title != "" {
+					fmt.Fprintf(w, "      title: %s\n", escapeNonPrintable(tool.Title))
+				}
+				for _, field := range []struct{ label, value string }{
+					{"annotations", tool.Annotations},
+					{"execution", tool.Execution},
+					{"meta", tool.Meta},
+				} {
+					if field.value != "" && field.value != "{}" {
+						fmt.Fprintf(w, "      %s: %s\n", field.label, escapeNonPrintable(field.value))
+					}
+				}
 				for _, f := range tool.Findings {
 					fmt.Fprintf(w, "      %s %s %s (%s, %s confidence): %s\n",
 						findingGlyph(f.Severity), f.Severity, f.Code, f.Field, f.Confidence,
@@ -852,6 +894,90 @@ func renderPinsSchemaDelta(w io.Writer, d pinsToolDiff) {
 	}
 }
 
+// renderPinsMetadataDelta prints the title, annotations, execution, and
+// _meta half of a modified-tool entry: old and new values per changed kind,
+// one line per annotation key whose value moved, or the pinned-before-capture
+// note followed by the new values. Every value is attacker-controlled and
+// escaped.
+func renderPinsMetadataDelta(w io.Writer, d pinsToolDiff) {
+	for _, kind := range d.ChangeKinds {
+		switch kind {
+		case pins.ChangeKindTitle:
+			fmt.Fprintf(w, "      title old: %s\n", escapeNonPrintable(d.OldTitle))
+			fmt.Fprintf(w, "      title new: %s\n", escapeNonPrintable(d.NewTitle))
+		case pins.ChangeKindAnnotations:
+			fmt.Fprintf(w, "      annotations old: %s\n", escapeNonPrintable(d.OldAnnotations))
+			fmt.Fprintf(w, "      annotations new: %s\n", escapeNonPrintable(d.NewAnnotations))
+			for _, line := range annotationKeyChanges(d.OldAnnotations, d.NewAnnotations) {
+				fmt.Fprintf(w, "      %s\n", escapeNonPrintable(line))
+			}
+		case pins.ChangeKindExecution:
+			fmt.Fprintf(w, "      execution old: %s\n", escapeNonPrintable(d.OldExecution))
+			fmt.Fprintf(w, "      execution new: %s\n", escapeNonPrintable(d.NewExecution))
+		case pins.ChangeKindMeta:
+			fmt.Fprintf(w, "      meta old: %s\n", escapeNonPrintable(d.OldMeta))
+			fmt.Fprintf(w, "      meta new: %s\n", escapeNonPrintable(d.NewMeta))
+		case pins.ChangeKindMetadataUncaptured:
+			fmt.Fprintln(w, "      pinned before title, annotations, execution, and _meta capture; old values unavailable, review the new values")
+			fmt.Fprintf(w, "      title new: %s\n", escapeNonPrintable(d.NewTitle))
+			fmt.Fprintf(w, "      annotations new: %s\n", escapeNonPrintable(d.NewAnnotations))
+			fmt.Fprintf(w, "      execution new: %s\n", escapeNonPrintable(d.NewExecution))
+			fmt.Fprintf(w, "      meta new: %s\n", escapeNonPrintable(d.NewMeta))
+		}
+	}
+}
+
+// annotationKeyChanges compares two canonical annotation objects and returns
+// "<key>: <old> -> <new>" for each top-level key whose value differs, sorted
+// by key, with "(not declared)" for an absent side. Values are rendered as
+// compact JSON. An unparsable side yields no per-key lines.
+func annotationKeyChanges(oldJSON, newJSON string) []string {
+	decode := func(raw string) (map[string]json.RawMessage, bool) {
+		m := map[string]json.RawMessage{}
+		if raw == "" {
+			return m, true
+		}
+		if err := json.Unmarshal([]byte(raw), &m); err != nil {
+			return nil, false
+		}
+		return m, true
+	}
+	oldMap, ok := decode(oldJSON)
+	if !ok {
+		return nil
+	}
+	newMap, ok := decode(newJSON)
+	if !ok {
+		return nil
+	}
+	keys := make([]string, 0, len(oldMap)+len(newMap))
+	for k := range oldMap {
+		keys = append(keys, k)
+	}
+	for k := range newMap {
+		if _, dup := oldMap[k]; !dup {
+			keys = append(keys, k)
+		}
+	}
+	sort.Strings(keys)
+	show := func(v json.RawMessage, present bool) string {
+		if !present {
+			return "(not declared)"
+		}
+		return string(v)
+	}
+	var lines []string
+	for _, k := range keys {
+		o, inOld := oldMap[k]
+		n, inNew := newMap[k]
+		if inOld && inNew && string(o) == string(n) {
+			continue
+		}
+		lines = append(lines, fmt.Sprintf("%s: %s -> %s", k, show(o, inOld), show(n, inNew)))
+	}
+	return lines
+}
+
 // findingGlyph marks a finding line by severity: !! critical, ! warn, - info.
 func findingGlyph(severity string) string {
 	switch severity {
@@ -865,7 +991,7 @@ func findingGlyph(severity string) string {
 }
 
 // shortPinHash abbreviates a pin hash for display, keeping any scheme prefix
-// (e.g. "h2:") and the first 12 hex characters.
+// (e.g. "h3:") and the first 12 hex characters.
 func shortPinHash(h string) string {
 	prefix := ""
 	if idx := strings.IndexByte(h, ':'); idx >= 0 {

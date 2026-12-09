@@ -52,6 +52,12 @@ func TestSchemaPinningBlockHold(t *testing.T) {
 	t.Run("warn add", func(t *testing.T) {
 		runSchemaPinWarnAdd(t)
 	})
+	t.Run("annotation hint flip", func(t *testing.T) {
+		runSchemaPinAnnotationHold(t)
+	})
+	t.Run("upgrade from version 2", func(t *testing.T) {
+		runSchemaPinBlockUpgradeFromV2(t)
+	})
 }
 
 func runSchemaPinBlockHold(t *testing.T, protocol string) {
@@ -409,12 +415,12 @@ func runSchemaPinWarnAdd(t *testing.T) {
 	t.Fatal("warn mode did not list the added tool")
 }
 
-func startPinHoldFixture(t *testing.T, action string) (context.Context, *mcp.Gateway, *httptest.Server, *httptest.Server) {
+func startPinHoldFixture(t *testing.T, action string, env ...string) (context.Context, *mcp.Gateway, *httptest.Server, *httptest.Server) {
 	t.Helper()
 	ctx, cancel := context.WithTimeout(context.Background(), 60*time.Second)
 	t.Cleanup(cancel)
 	port := freePort(t)
-	startMockCmd(t, "-port", fmt.Sprintf("%d", port), "-protocol", "2026-07-28", "-list-changed")
+	startMockCmdEnv(t, env, "-port", fmt.Sprintf("%d", port), "-protocol", "2026-07-28", "-list-changed")
 	waitForPort(t, ctx, port)
 	gw := mcp.NewGateway()
 	t.Cleanup(gw.Close)

@@ -1282,3 +1282,128 @@ describe('stale Pins deep links', () => {
     await waitFor(() => expect(currentLocation()).toContain('fragment=tone'));
   });
 });
+
+describe('pin scheme three fields in server drift', () => {
+  it('renders a non-empty diff panel for an annotation-only drift', async () => {
+    vi.spyOn(api, 'fetchPinsDiff').mockResolvedValue({
+      ...zapierDiff,
+      modified_tools: [
+        {
+          name: 'delete_repo',
+          old_hash: 'h3:1a2b3c4d5e6f',
+          new_hash: 'h3:9f8e7d6c5b4a',
+          old_description: 'Delete a repository',
+          new_description: 'Delete a repository',
+          old_annotations: '{"destructiveHint":false}',
+          new_annotations: '{"destructiveHint":true}',
+          old_execution: '{}',
+          new_execution: '{}',
+          old_meta: '{}',
+          new_meta: '{}',
+          change_kinds: ['annotations'],
+          groups_overriding_hints: ['release'],
+        },
+      ],
+      new_tools: [],
+      removed_tools: [],
+    });
+    renderWorkspace();
+
+    expect(await screen.findByText('annotations')).toBeInTheDocument();
+    expect(screen.getByText('Annotations changed')).toBeInTheDocument();
+    expect(screen.getByText(/description unchanged/)).toBeInTheDocument();
+    expect(screen.getByText(/"destructiveHint": false/)).toBeInTheDocument();
+    expect(screen.getByText(/"destructiveHint": true/)).toBeInTheDocument();
+    expect(screen.queryByText('Execution changed')).not.toBeInTheDocument();
+    expect(screen.getByText(/overrides this tool's annotation hints; clients of that group see the override/)).toBeInTheDocument();
+    expect(screen.getByText('release')).toBeInTheDocument();
+  });
+
+  it('renders title rows and the uncaptured metadata note, escaping values', async () => {
+    vi.spyOn(api, 'fetchPinsDiff').mockResolvedValue({
+      ...zapierDiff,
+      modified_tools: [
+        {
+          name: 'retitled',
+          old_hash: 'h3:aa',
+          new_hash: 'h3:bb',
+          old_description: 'd',
+          new_description: 'd',
+          old_title: 'Old title',
+          new_title: 'New\u202etitle',
+          change_kinds: ['title'],
+        },
+        {
+          name: 'legacy',
+          old_hash: 'h2:cc',
+          new_hash: 'h2:dd',
+          old_description: 'old',
+          new_description: 'new',
+          new_title: 'Legacy',
+          new_annotations: '{"readOnlyHint":true}',
+          new_execution: '{}',
+          new_meta: '{}',
+          change_kinds: ['description', 'metadata_uncaptured'],
+        },
+      ],
+      new_tools: [],
+      removed_tools: [],
+    });
+    renderWorkspace();
+
+    expect(await screen.findByText('Old title')).toBeInTheDocument();
+    expect(screen.getByText('New\\u202etitle')).toBeInTheDocument();
+    expect(screen.getByText('title, annotations, execution, _meta (old uncaptured)')).toBeInTheDocument();
+    expect(screen.getByText(/Pinned before title, annotations, execution, and _meta capture/)).toBeInTheDocument();
+    expect(screen.getByText('New annotations')).toBeInTheDocument();
+    expect(screen.getByText(/"readOnlyHint": true/)).toBeInTheDocument();
+  });
+
+  it('renders an older diff without the new kinds or fields as before', async () => {
+    renderWorkspace();
+    expect(await screen.findByText('poisoned_tool')).toBeInTheDocument();
+    expect(screen.queryByText(/annotation hints/)).not.toBeInTheDocument();
+    expect(screen.queryByText(/Annotations changed/)).not.toBeInTheDocument();
+    expect(screen.queryByText(/title/)).not.toBeInTheDocument();
+  });
+
+  it('shows the title and annotations of an added tool, and omits empty values', async () => {
+    vi.spyOn(api, 'fetchPinsDiff').mockResolvedValue({
+      ...zapierDiff,
+      added_tools: [
+        {
+          name: 'brand_new_tool',
+          hash: 'h3:added',
+          title: 'Brand new',
+          description: 'Wipes things',
+          input_schema: '{}',
+          output_schema: '{}',
+          annotations: '{"destructiveHint":true}',
+          execution: '{}',
+          meta: '{}',
+        },
+      ],
+    });
+    renderWorkspace();
+
+    expect(await screen.findByText('Brand new')).toBeInTheDocument();
+    expect(screen.getByRole('button', { name: 'New annotations' })).toBeInTheDocument();
+    expect(screen.getByText(/"destructiveHint": true/)).toBeInTheDocument();
+    expect(screen.queryByRole('button', { name: 'New execution' })).not.toBeInTheDocument();
+    expect(screen.queryByRole('button', { name: 'New _meta (pinned keys)' })).not.toBeInTheDocument();
+  });
+
+  it('renders an added-tool entry without the new fields as before', async () => {
+    vi.spyOn(api, 'fetchPinsDiff').mockResolvedValue({
+      ...zapierDiff,
+      added_tools: [
+        { name: 'brand_new_tool', hash: 'h2:added', description: 'Sends mail', input_schema: '{}', output_schema: '{}' },
+      ],
+    });
+    renderWorkspace();
+
+    expect(await screen.findByText('Sends mail')).toBeInTheDocument();
+    expect(screen.queryByRole('button', { name: 'New annotations' })).not.toBeInTheDocument();
+    expect(screen.queryByText(/^title /)).not.toBeInTheDocument();
+  });
+});

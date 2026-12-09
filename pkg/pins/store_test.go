@@ -5,6 +5,7 @@ import (
 	"errors"
 	"os"
 	"path/filepath"
+	"slices"
 	"strings"
 	"testing"
 	"time"
@@ -500,15 +501,23 @@ func TestHashTool_CurrentSchemePrefixed(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	if !strings.HasPrefix(h, schemeV2Prefix) {
-		t.Errorf("current-scheme hash should carry %q prefix, got %s", schemeV2Prefix, h)
+	if !strings.HasPrefix(h, schemeV3Prefix) || !IsCurrentScheme(h) {
+		t.Errorf("current-scheme hash should carry %q prefix, got %s", schemeV3Prefix, h)
+	}
+
+	v2, err := hashToolV2(mcp.Tool{Name: "t", Description: "d", InputSchema: json.RawMessage(`{}`)})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if !strings.HasPrefix(v2, schemeV2Prefix) || IsCurrentScheme(v2) {
+		t.Errorf("h2 hash should carry %q and read as an older scheme, got %s", schemeV2Prefix, v2)
 	}
 
 	legacy, err := hashToolLegacy(mcp.Tool{Name: "t", Description: "d", InputSchema: json.RawMessage(`{}`)})
 	if err != nil {
 		t.Fatal(err)
 	}
-	if strings.HasPrefix(legacy, schemeV2Prefix) {
+	if strings.HasPrefix(legacy, schemeV2Prefix) || IsCurrentScheme(legacy) {
 		t.Errorf("legacy hash must stay unprefixed, got %s", legacy)
 	}
 }
@@ -582,7 +591,7 @@ func TestVerifyOrPin_LegacyPinsUpgradeWithoutDrift(t *testing.T) {
 	// Clean legacy pins are rewritten under the current scheme.
 	sp, _ := ps.GetServer("srv")
 	for name, pin := range sp.Tools {
-		if !strings.HasPrefix(pin.Hash, schemeV2Prefix) {
+		if !IsCurrentScheme(pin.Hash) {
 			t.Errorf("pin %q not upgraded to current scheme: %s", name, pin.Hash)
 		}
 	}
@@ -630,7 +639,7 @@ func TestVerifyOrPin_LegacyPinRealDriftStillDetected(t *testing.T) {
 
 	// Drifted pins keep their recorded scheme until approved.
 	sp, _ := ps.GetServer("srv")
-	if strings.HasPrefix(sp.Tools["tool_a"].Hash, schemeV2Prefix) {
+	if IsCurrentScheme(sp.Tools["tool_a"].Hash) {
 		t.Error("drifted pin must not be silently rewritten to the current scheme")
 	}
 }
@@ -654,7 +663,7 @@ func TestVerify_ReadOnlyDoesNotMigrate(t *testing.T) {
 	}
 
 	sp, _ := ps.GetServer("srv")
-	if strings.HasPrefix(sp.Tools["tool_a"].Hash, schemeV2Prefix) {
+	if IsCurrentScheme(sp.Tools["tool_a"].Hash) {
 		t.Error("read-only Verify must not rewrite pin schemes")
 	}
 }
@@ -849,8 +858,9 @@ func TestVerify_LegacyRecordWithoutSchemasReportsUncaptured(t *testing.T) {
 		t.Fatalf("expected one modified tool, got %+v", result.ModifiedTools)
 	}
 	d := result.ModifiedTools[0]
-	if len(d.ChangeKinds) != 1 || d.ChangeKinds[0] != ChangeKindSchemaUncaptured {
-		t.Errorf("ChangeKinds = %v, want [%s]", d.ChangeKinds, ChangeKindSchemaUncaptured)
+	// The legacy record captured neither schemas nor h3 metadata.
+	if len(d.ChangeKinds) != 2 || d.ChangeKinds[0] != ChangeKindSchemaUncaptured || d.ChangeKinds[1] != ChangeKindMetadataUncaptured {
+		t.Errorf("ChangeKinds = %v, want [%s %s]", d.ChangeKinds, ChangeKindSchemaUncaptured, ChangeKindMetadataUncaptured)
 	}
 	if d.OldInputSchema != "" {
 		t.Errorf("old schema must be empty for an uncaptured pin, got %q", d.OldInputSchema)
@@ -868,12 +878,12 @@ func TestVerifyOrPin_CleanVerifyBackfillsSchemas(t *testing.T) {
 		t.Fatal(err)
 	}
 
-	// Simulate an h2: pin recorded before schema capture.
+	// Simulate a current-scheme pin recorded before schema capture.
 	ps.mu.Lock()
 	rec := ps.data.Servers["srv"].Tools["tool_a"]
-	if !strings.HasPrefix(rec.Hash, schemeV2Prefix) {
+	if !IsCurrentScheme(rec.Hash) {
 		ps.mu.Unlock()
-		t.Fatalf("fixture expects an h2: pin, got %s", rec.Hash)
+		t.Fatalf("fixture expects a current-scheme pin, got %s", rec.Hash)
 	}
 	rec.InputSchema = ""
 	rec.OutputSchema = ""
@@ -909,7 +919,7 @@ func TestVerifyOrPin_LegacyUpgradeCapturesSchemas(t *testing.T) {
 
 	sp, _ := ps.GetServer("srv")
 	rec := sp.Tools["tool_a"]
-	if !strings.HasPrefix(rec.Hash, schemeV2Prefix) {
+	if !IsCurrentScheme(rec.Hash) {
 		t.Fatalf("expected scheme upgrade, got %s", rec.Hash)
 	}
 	if rec.InputSchema != `{"a":1}` || rec.OutputSchema != "{}" {
@@ -939,8 +949,8 @@ func TestVerify_LegacyDescriptionAndSchemaDriftKeepsUncaptured(t *testing.T) {
 		t.Fatalf("expected one modified tool, got %+v", result.ModifiedTools)
 	}
 	got := result.ModifiedTools[0].ChangeKinds
-	want := []string{ChangeKindDescription, ChangeKindSchemaUncaptured}
-	if len(got) != len(want) || got[0] != want[0] || got[1] != want[1] {
+	want := []string{ChangeKindDescription, ChangeKindSchemaUncaptured, ChangeKindMetadataUncaptured}
+	if !slices.Equal(got, want) {
 		t.Errorf("ChangeKinds = %v, want %v", got, want)
 	}
 }

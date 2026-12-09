@@ -44,6 +44,14 @@ func (a *GatewayAdapter) VerifyOrPin(serverName string, tools []mcp.Tool, holdAd
 				NewInputSchema:  d.NewInputSchema,
 				OldOutputSchema: d.OldOutputSchema,
 				NewOutputSchema: d.NewOutputSchema,
+				OldTitle:        d.OldTitle,
+				NewTitle:        d.NewTitle,
+				OldAnnotations:  d.OldAnnotations,
+				NewAnnotations:  d.NewAnnotations,
+				OldExecution:    d.OldExecution,
+				NewExecution:    d.NewExecution,
+				OldMeta:         d.OldMeta,
+				NewMeta:         d.NewMeta,
 				ChangeKinds:     append([]string(nil), d.ChangeKinds...),
 				Findings:        toMCPFindings(d.Findings),
 			}
@@ -55,9 +63,13 @@ func (a *GatewayAdapter) VerifyOrPin(serverName string, tools []mcp.Tool, holdAd
 		for i, t := range result.AddedTools {
 			added[i] = mcp.SchemaAddition{
 				Name:         t.Name,
+				Title:        t.Title,
 				Description:  t.Description,
 				InputSchema:  t.InputSchema,
 				OutputSchema: t.OutputSchema,
+				Annotations:  t.Annotations,
+				Execution:    t.Execution,
+				Meta:         t.Meta,
 				Findings:     toMCPFindings(t.Findings),
 			}
 		}

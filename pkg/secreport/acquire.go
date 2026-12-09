@@ -440,7 +440,7 @@ func serverPinView(rec *pins.ServerPins, scan *ScanDeclView) ServerPinView {
 		if tool == nil {
 			continue
 		}
-		if strings.HasPrefix(tool.Hash, "h2:") {
+		if pins.IsCurrentScheme(tool.Hash) {
 			view.CurrentSchemeCount++
 		} else if tool.Hash != "" {
 			view.LegacySchemeCount++

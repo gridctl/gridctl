@@ -694,7 +694,17 @@ func statelessIntegrationPost(t *testing.T, url, method string, params map[strin
 
 func startMockCmd(t *testing.T, args ...string) *exec.Cmd {
 	t.Helper()
+	return startMockCmdEnv(t, nil, args...)
+}
+
+// startMockCmdEnv starts the mock HTTP server with extra environment entries
+// appended to the test process environment.
+func startMockCmdEnv(t *testing.T, env []string, args ...string) *exec.Cmd {
+	t.Helper()
 	cmd := exec.Command(mockHTTPServerBin, args...)
+	if len(env) > 0 {
+		cmd.Env = append(os.Environ(), env...)
+	}
 	cmd.Stderr = os.Stderr
 	if err := cmd.Start(); err != nil {
 		t.Fatal(err)

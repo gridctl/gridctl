@@ -51,7 +51,7 @@ Exit codes:
   0  success (including no groups configured)
   2  infrastructure error (gateway unreachable)`,
 	Example: `  gridctl groups              List groups with member counts
-  gridctl groups --verbose    Include each group's exposed tool names
+  gridctl groups --verbose    Include each group's exposed tool names, marking overridden hints
   gridctl groups --json       Machine-readable report`,
 	RunE: func(cmd *cobra.Command, args []string) error {
 		var err error
@@ -90,7 +90,7 @@ Exit codes:
 func init() {
 	groupsCmd.Flags().StringVarP(&groupsStack, "stack", "s", "", "Stack to query (auto-detected when only one stack is running)")
 	groupsCmd.Flags().StringVar(&groupsFormat, "format", "", "Output format: 'json' for machine-readable output (default: table)")
-	groupsCmd.Flags().BoolVarP(&groupsVerbose, "verbose", "v", false, "Include each group's exposed tool names")
+	groupsCmd.Flags().BoolVarP(&groupsVerbose, "verbose", "v", false, "Include each group's exposed tool names, marking members whose override replaces a downstream annotation hint")
 	groupsJSON = addJSONAlias(groupsCmd)
 	groupsPlain = addPlainFlag(groupsCmd)
 }
@@ -151,11 +151,36 @@ func renderGroupsTable(w io.Writer, report mcp.GroupsReport, plain, verbose bool
 	if verbose {
 		for _, g := range report.Groups {
 			fmt.Fprintf(w, "\n## %s\n", g.Name)
-			for _, tool := range g.Tools {
-				fmt.Fprintf(w, "  %s\n", tool)
+			if len(g.Members) == 0 {
+				// An older daemon without members still reports names.
+				for _, tool := range g.Tools {
+					fmt.Fprintf(w, "  %s\n", tool)
+				}
+				continue
+			}
+			for _, m := range g.Members {
+				if marker := hintOverrideMarker(m.HintsOverridden); marker != "" {
+					fmt.Fprintf(w, "  %s  %s\n", m.Name, marker)
+					continue
+				}
+				fmt.Fprintf(w, "  %s\n", m.Name)
 			}
 		}
 	}
+}
+
+// hintOverrideMarker renders the downstream hints a group override replaces,
+// for example "(overrides destructiveHint: downstream true, exposed false)".
+// Empty when nothing is replaced.
+func hintOverrideMarker(hints []mcp.HintOverride) string {
+	if len(hints) == 0 {
+		return ""
+	}
+	parts := make([]string, 0, len(hints))
+	for _, h := range hints {
+		parts = append(parts, fmt.Sprintf("%s: downstream %t, exposed %t", h.Hint, h.Downstream, h.Exposed))
+	}
+	return "(overrides " + strings.Join(parts, "; ") + ")"
 }
 
 // warnUnknownGroup checks a group's existence against the running daemon

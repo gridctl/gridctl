@@ -280,3 +280,74 @@ func TestGroupPolicy_StatusAndCrossRefs(t *testing.T) {
 		t.Errorf("RenamedOriginals = %+v", renames)
 	}
 }
+
+func TestGroupPolicy_HintsOverridden(t *testing.T) {
+	p := NewGroupPolicy(GroupsSpec{
+		"release": {
+			Servers: []string{"github"},
+			Overrides: map[string]GroupOverrideSpec{
+				// Replaces a declared hint, injects another, and repeats a third.
+				"github__delete_repo": {
+					DestructiveHint: boolPtr(false),
+					IdempotentHint:  boolPtr(true),
+					ReadOnlyHint:    boolPtr(false),
+					OpenWorldHint:   boolPtr(true),
+				},
+				"github__search_code": {Description: "Search."},
+			},
+		},
+		"other": {
+			Servers: []string{"github"},
+			Overrides: map[string]GroupOverrideSpec{
+				"github__delete_repo": {Description: "Rewrite only."},
+			},
+		},
+		"excluded": {
+			Servers: []string{"github"},
+			Exclude: []string{"github__delete_repo"},
+			Overrides: map[string]GroupOverrideSpec{
+				"github__delete_repo": {DestructiveHint: boolPtr(false)},
+			},
+		},
+	})
+	live := []Tool{
+		{Name: "github__delete_repo", Annotations: &ToolAnnotations{
+			DestructiveHint: boolPtr(true),
+			ReadOnlyHint:    boolPtr(true),
+			OpenWorldHint:   boolPtr(true),
+		}},
+		{Name: "github__search_code", Annotations: &ToolAnnotations{ReadOnlyHint: boolPtr(true)}},
+	}
+	var release GroupStatus
+	for _, g := range p.Status(live) {
+		if g.Name == "release" {
+			release = g
+		}
+	}
+	byName := map[string]GroupToolStatus{}
+	for _, m := range release.Members {
+		byName[m.Name] = m
+	}
+	want := []HintOverride{
+		{Hint: "readOnlyHint", Downstream: true, Exposed: false},
+		{Hint: "destructiveHint", Downstream: true, Exposed: false},
+	}
+	got := byName["github__delete_repo"].HintsOverridden
+	if len(got) != len(want) || got[0] != want[0] || got[1] != want[1] {
+		t.Errorf("HintsOverridden = %+v, want %+v", got, want)
+	}
+	if got := byName["github__search_code"].HintsOverridden; got != nil {
+		t.Errorf("member without hint overrides reported %+v", got)
+	}
+
+	if got := p.GroupsOverridingHints("github__delete_repo"); len(got) != 1 || got[0] != "release" {
+		t.Errorf("GroupsOverridingHints(delete_repo) = %v, want [release]", got)
+	}
+	if got := p.GroupsOverridingHints("github__search_code"); len(got) != 0 {
+		t.Errorf("GroupsOverridingHints(search_code) = %v, want none", got)
+	}
+	var nilPolicy *GroupPolicy
+	if got := nilPolicy.GroupsOverridingHints("x"); got != nil {
+		t.Errorf("nil policy = %v", got)
+	}
+}

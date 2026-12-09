@@ -231,10 +231,12 @@ type FormatSavingsRecorder interface {
 }
 
 // SchemaDrift describes a single tool whose definition changed since it was pinned.
-// Schema fields carry canonical serializations; Old* are empty for pins
-// recorded before schema capture. ChangeKinds names the changed parts
-// (description, input_schema, output_schema, or schema_uncaptured when the
-// old schema was never recorded).
+// Schema, annotations, execution, and meta fields carry canonical
+// serializations; New* are the live values and Old* are empty for pins
+// recorded before capture. ChangeKinds names the changed parts (description,
+// input_schema, output_schema, title, annotations, execution, meta, or
+// schema_uncaptured and metadata_uncaptured when the old values were never
+// recorded).
 type SchemaDrift struct {
 	Name            string
 	OldHash         string
@@ -245,6 +247,14 @@ type SchemaDrift struct {
 	NewInputSchema  string
 	OldOutputSchema string
 	NewOutputSchema string
+	OldTitle        string
+	NewTitle        string
+	OldAnnotations  string
+	NewAnnotations  string
+	OldExecution    string
+	NewExecution    string
+	OldMeta         string
+	NewMeta         string
 	ChangeKinds     []string
 	Findings        []ToolFinding
 }
@@ -265,11 +275,17 @@ type ToolFinding struct {
 // SchemaAddition is a live tool the store left unpinned. Added is non-empty
 // only for additions the store did not pin; a warn-mode verification that
 // pins on sight leaves it empty.
+//
+// Annotations, Execution, and Meta are canonical serializations.
 type SchemaAddition struct {
 	Name         string
+	Title        string
 	Description  string
 	InputSchema  string
 	OutputSchema string
+	Annotations  string
+	Execution    string
+	Meta         string
 	Findings     []ToolFinding
 }
 
@@ -478,6 +494,10 @@ type InitializeResult struct {
 // read _meta.ui.resourceUri; a typed-only struct would drop it). Custom
 // JSON methods merge Extra back and keep known keys out of it. InputSchema
 // stays non-omitempty so an absent schema still encodes as null.
+//
+// The pins fingerprint (h3) covers name, title, description, both schemas,
+// annotations, execution, and the _meta keys ui.resourceUri, ui.visibility,
+// and ui/resourceUri. Icons, other _meta keys, and Extra are not pinned.
 type Tool struct {
 	Name        string          `json:"name"`
 	Title       string          `json:"title,omitempty"`
@@ -494,7 +514,8 @@ type Tool struct {
 	// Passed through from downstream servers so clients that consume them
 	// (confirmation gating, parallel dispatch of read-only tools) see the
 	// server's declared behavior; group overrides may inject or replace
-	// individual hints. Not part of the pins fingerprint.
+	// individual hints. The downstream object (never an override result) is
+	// part of the pins fingerprint.
 	Annotations *ToolAnnotations `json:"annotations,omitempty"`
 
 	Icons     json.RawMessage `json:"icons,omitempty"`
@@ -512,7 +533,8 @@ type Tool struct {
 // open-world). Hints are advisory, never guarantees.
 //
 // Extra retains unknown annotation keys (for example x-custom). Those keys
-// are not hints and are not part of the pins fingerprint.
+// are not hints, but they are part of the pins fingerprint (a top-level null
+// value counts as absent).
 type ToolAnnotations struct {
 	Title           string `json:"title,omitempty"`
 	ReadOnlyHint    *bool  `json:"readOnlyHint,omitempty"`

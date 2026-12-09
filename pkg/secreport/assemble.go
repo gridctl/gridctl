@@ -236,9 +236,9 @@ func continuityCheck(name string, rec ServerPinView) Check {
 func schemeCheck(name string, rec ServerPinView) Check {
 	switch {
 	case rec.LegacySchemeCount > 0 && rec.CurrentSchemeCount > 0:
-		return check("pin.schema.scheme."+name, PredPinScheme, serverSubject(name), OutcomeWarn, "scheme_mixed", "Pin records for "+name+" mix current and legacy hash schemes.", declaredEvidence(), []string{"Legacy hashes do not cover outputSchema."})
+		return check("pin.schema.scheme."+name, PredPinScheme, serverSubject(name), OutcomeWarn, "scheme_mixed", "Pin records for "+name+" mix current and legacy hash schemes.", declaredEvidence(), []string{"Older hash schemes do not cover title, annotations, execution, or the pinned _meta keys; unprefixed hashes also do not cover outputSchema."})
 	case rec.LegacySchemeCount > 0:
-		return check("pin.schema.scheme."+name, PredPinScheme, serverSubject(name), OutcomeWarn, "scheme_legacy", "Pin records for "+name+" use the legacy hash scheme.", declaredEvidence(), []string{"Legacy hashes do not cover outputSchema."})
+		return check("pin.schema.scheme."+name, PredPinScheme, serverSubject(name), OutcomeWarn, "scheme_legacy", "Pin records for "+name+" use the legacy hash scheme.", declaredEvidence(), []string{"Older hash schemes do not cover title, annotations, execution, or the pinned _meta keys; unprefixed hashes also do not cover outputSchema."})
 	case rec.CurrentSchemeCount > 0:
 		return check("pin.schema.scheme."+name, PredPinScheme, serverSubject(name), OutcomePass, "scheme_current", "Pin records for "+name+" use the current hash scheme.", declaredEvidence(), nil)
 	default:
