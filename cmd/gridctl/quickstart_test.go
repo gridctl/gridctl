@@ -134,14 +134,45 @@ func TestQuickStartExampleContract(t *testing.T) {
 	}
 }
 
+// gatewayThroughTools returns the raw text from the gateway: line through
+// the first tools: line, so comment edits in the example must reach the
+// init template.
+func gatewayThroughTools(t *testing.T, name, text string) string {
+	t.Helper()
+	start := strings.Index(text, "\ngateway:\n")
+	if start < 0 {
+		t.Fatalf("%s: no gateway: line", name)
+	}
+	rest := text[start+1:]
+	end := strings.Index(rest, "\n    tools: ")
+	if end < 0 {
+		t.Fatalf("%s: no tools: line after gateway:", name)
+	}
+	line, _, _ := strings.Cut(rest[end+1:], "\n")
+	return rest[:end+1] + line + "\n"
+}
+
 func TestInitScaffoldMatchesQuickStart(t *testing.T) {
 	example := loadQuickStartExample(t)
+	examplePath := quickStartExamplePath(t, readReadme(t))
+	exampleRaw, err := os.ReadFile(filepath.Join("..", "..", filepath.FromSlash(examplePath)))
+	if err != nil {
+		t.Fatal(err)
+	}
+	exampleSpan := gatewayThroughTools(t, examplePath, string(exampleRaw))
 	for _, variant := range []string{"minimal", "skills"} {
 		t.Run(variant, func(t *testing.T) {
 			dir := t.TempDir()
 			var buf bytes.Buffer
 			if err := runInit(&buf, dir, "demo", variant, false); err != nil {
 				t.Fatalf("runInit: %v", err)
+			}
+			scaffoldRaw, err := os.ReadFile(filepath.Join(dir, "stack.yaml"))
+			if err != nil {
+				t.Fatal(err)
+			}
+			if got := gatewayThroughTools(t, "scaffold", string(scaffoldRaw)); got != exampleSpan {
+				t.Errorf("init scaffold text from gateway: through tools: differs from %s:\nscaffold:\n%s\nexample:\n%s", examplePath, got, exampleSpan)
 			}
 			scaffold, err := config.LoadStack(filepath.Join(dir, "stack.yaml"))
 			if err != nil {
