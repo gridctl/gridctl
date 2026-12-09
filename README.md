@@ -56,14 +56,9 @@ secrets:
   sets:
     - dev
 
-network:
-  name: daily-net
-  driver: bridge
-
 # Global gateway configuration
 gateway:
   name: dev
-  code_mode: on
 
 # LLM clients auto-linked to this gateway on apply
 link:
@@ -117,45 +112,94 @@ The installer checks SHA256, not release origin. For covered releases, follow [R
 
 ## 🚦 Quick Start
 
-Needs Docker or Podman, and network access to PyPI on the first build. `gridctl tools search` and `gridctl call` are included in v1.0.0-rc.2. `gridctl init` scaffolds your own starter `stack.yaml`, but that scaffold is not a verified tool server.
+Needs Node.js 24 or later for `npx`, and network access to the npm registry on the first run. No container engine is needed: the server runs as a local process. `gridctl tools search` and `gridctl call` are included in v1.0.0-rc.2. Without a checkout, `gridctl init` writes a `stack.yaml` with the same server and pin setting.
+
+<!-- quick-start:stack examples/getting-started/quick-start.yaml -->
+```yaml
+# Quick start: one MCP server behind the gateway, no container engine.
+# Needs Node.js 24 or later (for npx). Docker and Podman are not used.
+version: "1"
+name: quick-start
+
+gateway:
+  security:
+    schema_pinning:
+      # A server whose tool definitions drift from their pin is withheld
+      # from clients until `gridctl pins approve <server>`. Delete this
+      # line for the default (warn), which records drift and keeps serving.
+      action: block
+
+mcp-servers:
+  # The MCP project's reference server, run as a local process at an
+  # exact version.
+  - name: everything
+    command: ["npx", "-y", "@modelcontextprotocol/server-everything@2.4.0"]
+    # Expose two of its tools. It is a protocol test server; its other
+    # tools include one that returns the gateway's environment variables.
+    tools: ["echo", "get-sum"]
+```
+
+<!-- quick-start:commands -->
+```bash
+gridctl apply examples/getting-started/quick-start.yaml
+gridctl status
+gridctl tools search echo
+gridctl call everything__echo '{"message":"hello from gridctl"}'
+gridctl pins list
+gridctl destroy examples/getting-started/quick-start.yaml
+```
+
+On a host with Docker or Podman installed, `apply` prints `Runtime detected runtime=docker` (or `podman`) when it finds the engine; this stack does not use it.
+
+Connect an installed client separately with `gridctl link`, which detects clients and lets you choose. An explicit command such as `gridctl link claude-code` exits 1 when that client is not installed. Linking is not needed for `gridctl tools search` or `gridctl call`.
+
+If Node.js is missing or older than 24, the server fails to start or npm logs an engine warning; `gridctl doctor` reports whether `npx` is found. A busy 8180 is covered in [Port Conflicts](docs/troubleshooting.md#port-conflicts).
+
+Running the commands above shows gateway `quick-start` running and this server row in `gridctl status`:
+
+<!-- quick-start:status-output -->
+```text
+MCP SERVERS
+NAME        TYPE           REPLICAS  PROMPTS  RESOURCES  STATE
+everything  local-process  —               4          8  healthy
+```
+
+`gridctl tools search echo` printed:
+
+<!-- quick-start:search-output -->
+```text
+1 matched, 1 shown (substring match)
+  everything__echo  MCP server: everything. Call using the exact tool name "everything__echo". Ec...
+```
+
+`gridctl call everything__echo '{"message":"hello from gridctl"}'` printed:
+
+<!-- quick-start:call-output -->
+```text
+Echo: hello from gridctl
+```
+
+`gridctl pins list` showed the two allowed tools pinned on first contact (a LAST VERIFIED timestamp follows on each row):
+
+<!-- quick-start:pins-output -->
+```text
+SERVER      TOOLS  STATUS
+everything      2  ✓ pinned
+```
+
+`gridctl destroy` keeps the pin. If a later change to the server's version or to its `tools:` list leaves the server `held`, `gridctl pins approve everything` releases it; see [what a hold looks like](docs/config-schema.md#what-a-hold-looks-like).
+
+The `PROMPTS` and `RESOURCES` columns are from downstream prompt and resource aggregation, included in v1.0.0-rc.2. A release before that may omit them. The web UI at `http://localhost:8180` shows the server and its `echo` and `get-sum` tools. It is not required for the call, and it is not the invocation path. A default apply listens on 8180. The PID, start time, and port in `gridctl status` vary by host.
+
+To run a container server next, build a pinned Python MCP server from PyPI into a non-root image. Needs Docker or Podman, and network access to PyPI on the first build. A missing runtime is covered in [Container Runtime](docs/troubleshooting.md#container-runtime).
 
 ```bash
-gridctl apply examples/python-sources/pypi.yaml   # builds mcp-server-fetch 2026.8.18 into a non-root container
-gridctl status
-gridctl tools search fetch
+gridctl apply examples/python-sources/pypi.yaml
 gridctl call fetch__fetch '{"url":"https://example.com"}'
 gridctl destroy examples/python-sources/pypi.yaml
 ```
 
-Connect an installed client separately with `gridctl link`, which detects clients and lets you choose. An explicit command such as `gridctl link claude-code` exits 1 when that client is not installed. Linking is not needed for `gridctl tools search` or `gridctl call`.
-
-A missing runtime is covered in [Container Runtime](docs/troubleshooting.md#container-runtime). A busy 8180 is covered in [Port Conflicts](docs/troubleshooting.md#port-conflicts).
-
-Running the commands above shows gateway `python-pypi` running, container `fetch` from `gridctl-python-pypi-fetch:2026.8.18-cae029c1bc69` in state `running` with pin status pinned, and this server row:
-
-```text
-MCP SERVERS
-NAME   TYPE   REPLICAS  PROMPTS  RESOURCES  STATE
-fetch  stdio  —               1          0  healthy
-```
-
-`gridctl tools search fetch` printed:
-
-```text
-1 matched, 1 shown (substring match)
-  fetch__fetch  MCP server: fetch. Call using the exact tool name "fetch__fetch". Fetches a U...
-```
-
-`gridctl call fetch__fetch '{"url":"https://example.com"}'` printed:
-
-```text
-Contents of https://example.com/:
-Example Domain
-
-This domain is for use in documentation examples without needing permission. This is not a service; avoid relying on it for testing and monitoring purposes.
-```
-
-The `PROMPTS` and `RESOURCES` columns are from downstream prompt and resource aggregation, included in v1.0.0-rc.2. A release before that may omit them. The web UI at `http://localhost:8180` shows the server and the advertised `fetch` tool. It is not required for the call, and it is not the invocation path. A default apply listens on 8180. PID, container ID, and uptime in `gridctl status` vary by host.
+`gridctl status` then shows container `fetch` running with pin status pinned, and the call returns the text of the page.
 
 ## 🖥️ Connect LLM Application
 
@@ -473,7 +517,8 @@ Learn more → [Packs guide](docs/packs.md)
 
 | Example | What It Shows |
 |:--------|:--------------|
-| [`pypi.yaml`](examples/python-sources/pypi.yaml) | First example that serves a live tool: pinned `mcp-server-fetch` 2026.8.18 |
+| [`quick-start.yaml`](examples/getting-started/quick-start.yaml) | First run with no container engine: the pinned reference server as a local process |
+| [`pypi.yaml`](examples/python-sources/pypi.yaml) | First container example: pinned `mcp-server-fetch` 2026.8.18 built into a non-root image |
 | [`mcp-basic.yaml`](examples/getting-started/mcp-basic.yaml) | Stack structure and tool filtering with placeholders; no live tool |
 | [`local-mcp.yaml`](examples/transports/local-mcp.yaml) | Run MCP servers as local host processes over stdio |
 | [`ssh-mcp.yaml`](examples/transports/ssh-mcp.yaml) | Connect to MCP servers on remote machines via SSH |

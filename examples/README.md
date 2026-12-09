@@ -5,14 +5,16 @@ Example stacks demonstrating Gridctl patterns and capabilities.
 ## 🚀 Quick Start
 
 ```bash
-gridctl apply examples/python-sources/pypi.yaml
+gridctl apply examples/getting-started/quick-start.yaml
 ```
+
+The quick start needs Node.js 24 or later for `npx` and no container engine. The first container example is `python-sources/pypi.yaml` (Docker or Podman).
 
 ## 📁 Categories
 
 | Folder | Description |
 |--------|-------------|
-| [🎯 getting-started/](getting-started/) | Placeholder stacks that exercise structure only; the first example that serves a tool is [python-sources/pypi.yaml](python-sources/pypi.yaml) |
+| [🎯 getting-started/](getting-started/) | [quick-start.yaml](getting-started/quick-start.yaml) serves a live tool with no container engine; the other stacks are placeholders that exercise structure only. The first container example that serves a tool is [python-sources/pypi.yaml](python-sources/pypi.yaml) |
 | [🔌 transports/](transports/) | MCP transport types: local process, SSH, HTTP, SSE, and external-server auth |
 | [📦 platforms/](platforms/) | Third-party MCP servers: remote OAuth endpoints, containers, and host processes |
 | [Python sources](python-sources/) | Generate Python containers from exact PyPI releases or packaged source projects |
@@ -38,22 +40,24 @@ gridctl apply examples/python-sources/pypi.yaml
 
 ## 🎬 Recommended Path
 
-1. **Start here**: `python-sources/pypi.yaml` - the first example that serves a tool (`fetch` from pinned `mcp-server-fetch` 2026.8.18); then `daily.yaml` for PyPI and Git together
-2. **Stack structure**: `getting-started/mcp-basic.yaml` - networking and tool filtering with digest-pinned alpine placeholders (no live tool)
-3. **Real MCP servers**: `transports/local-mcp.yaml` - actual MCP server logic via stdio transport
-4. **Platforms**: `platforms/github-mcp.yaml` - third-party MCP servers
-5. **OpenAPI**: `openapi/openapi-basic.yaml` - turn any REST API into MCP tools
-6. **Registry**: `registry/registry-basic.yaml` - Skills as MCP prompts, resources, and Skills over MCP manifests (imports also discover agents)
-7. **Packs**: `portable-pack/` - one manifest importing skills, agents, a Claude Code hook, rules, and a local-process stack as a unit, with a commented external source example
-8. **Scaling**: `autoscale/autoscale-basic.yaml` - reactive autoscaling of MCP replicas
+1. **Start here**: `getting-started/quick-start.yaml` - a live tool with no container engine (the pinned MCP reference server as a local process, schema pinning set to `block`)
+2. **First container**: `python-sources/pypi.yaml` - the first container example that serves a tool (`fetch` from pinned `mcp-server-fetch` 2026.8.18); then `daily.yaml` for PyPI and Git together
+3. **Stack structure**: `getting-started/mcp-basic.yaml` - networking and tool filtering with digest-pinned alpine placeholders (no live tool)
+4. **Real MCP servers**: `transports/local-mcp.yaml` - actual MCP server logic via stdio transport
+5. **Platforms**: `platforms/github-mcp.yaml` - third-party MCP servers
+6. **OpenAPI**: `openapi/openapi-basic.yaml` - turn any REST API into MCP tools
+7. **Registry**: `registry/registry-basic.yaml` - Skills as MCP prompts, resources, and Skills over MCP manifests (imports also discover agents)
+8. **Packs**: `portable-pack/` - one manifest importing skills, agents, a Claude Code hook, rules, and a local-process stack as a unit, with a commented external source example
+9. **Scaling**: `autoscale/autoscale-basic.yaml` - reactive autoscaling of MCP replicas
 
-> **Note:** Getting-started examples use digest-pinned `alpine:3.22` placeholders (`sleep`) to focus on infrastructure concepts, not MCP server logic. The first example that serves a tool is `python-sources/pypi.yaml`.
+> **Note:** Getting-started structure examples use digest-pinned `alpine:3.22` placeholders (`sleep`) to focus on infrastructure concepts, not MCP server logic. `getting-started/quick-start.yaml` serves a live tool as a local process; the first container example that serves a tool is `python-sources/pypi.yaml`.
 > Transport and platform examples include real MCP server implementations.
 
 ## 📊 Feature Matrix
 
 | Example | Transport | Demonstrates |
 |---------|-----------|--------------|
+| quick-start | stdio (host process) | Pinned reference server via npx, tool allowlist, schema pinning `block`, no container engine |
 | mcp-basic | http (containers) | Multiple servers, tool filtering |
 | skills-basic | http (container) | Skills registry alongside a stack |
 | local-mcp | stdio | Local host processes |
