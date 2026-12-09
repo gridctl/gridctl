@@ -79,6 +79,12 @@ request through the gateway, with no container runtime:
 The fixture is a stand-in. A third-party stateless server and a real host through
 the gateway remain manual acceptance.
 
+README Quick Start, `examples/getting-started/quick-start.yaml`, or `gridctl init` template changes
+also require `go test ./cmd/gridctl -run 'QuickStart|InitScaffold|ReadmeHeadline'` and
+`go test -race -tags=integration -run '^TestQuickStart_' -count=1 -timeout 8m ./tests/integration`
+(Node 22 or later and npm registry access; no container runtime). The six commands on a host with
+no Docker and no Podman remain manual acceptance.
+
 Lint:
 
 ```bash
