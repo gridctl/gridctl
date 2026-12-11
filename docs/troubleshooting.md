@@ -459,6 +459,34 @@ The file must be a regular file, mode `0600` or stricter, owned by you, and at m
 
 `gridctl apply -f` and `gridctl serve -f` honor `GRIDCTL_VAULT_PASSPHRASE_FILE` the same way. Apply refuses a bad file. Serve logs it and starts with the store locked. With a locked store and neither variable set, `apply`, `plan`, and `reload` fail with `variable store is locked; could not resolve: <KEYS>` for any stored reference. See [Vault is locked](#vault-is-locked).
 
+### macOS permission is lost after an upgrade
+
+**Symptoms:** a local-process server run by a `gridctl service` on macOS loses access to a protected resource (Reminders, Calendar, Contacts, or files under Desktop, Documents, or Downloads, for example) after gridctl is upgraded. A tool call can stall, waiting on a macOS prompt that nobody has answered, instead of returning an error. System Settings may show an entry for an older path such as `/opt/homebrew/Caskroom/gridctl/<old version>/gridctl`. A new prompt naming "gridctl" appears for a permission that was already allowed. In some setups no prompt appears and access is denied.
+
+**Causes:** under a launch agent, macOS attributes a server's privacy requests to the gridctl binary that started it and records the grant against that binary's resolved path and code signature. The unit names the stable `gridctl` symlink, but macOS records the file it points to. A Homebrew upgrade moves the binary to a new versioned path, and each release is a different build, so the earlier grant no longer applies. A standalone install keeps its path, but `gridctl upgrade` replaces the build, and the grant is lost the same way. macOS keeps one record per path, so System Settings accumulates a `gridctl` row for each version that was granted, and rolling back to an earlier version uses that version's own grant. A gateway started from a terminal is attributed to the terminal application instead, which is why the same server can work there.
+
+**Resolution:** after an upgrade, restart the service, call a tool that uses the protected resource, and allow the prompt that names "gridctl". Such prompts were seen for Files and Folders, Automation, and Reminders on macOS 27.2.1. Expect one prompt per permission, repeated after every upgrade. The call waits until the prompt is answered. Rerunning the original install command restarts a running service through launchd:
+
+```bash
+gridctl service install --stack stack.yaml
+# or, for a pack-carried service
+gridctl service install --pack <name>
+```
+
+For a permission that System Settings lets you add by hand (Full Disk Access is one), add the binary's current resolved path, the one in effect after the upgrade, and restart the service. The path printed when the service was first installed is the old one, and the old entry in System Settings no longer applies to the upgraded binary. To print the current path, rerun the original install command with `--dry-run`. It writes nothing and prints the note again with the new path:
+
+```bash
+gridctl service install --stack stack.yaml --dry-run
+# or, for a pack-carried service
+gridctl service install --pack <name> --dry-run
+```
+
+If no prompt appears and access is denied, run the gateway from a terminal with `gridctl apply` instead. macOS then attributes requests to the terminal application, whose grant is tied to the application and survives gridctl upgrades. The trade-off is that the gateway does not start at login. Old `gridctl` rows in System Settings can be removed by hand.
+
+To diagnose, `codesign -dvvv <resolved binary>` shows the binary's signature, and `log stream --predicate 'process == "tccd"'` shows which program macOS attributes a request to.
+
+Gridctl releases are not yet signed with a stable identity, so this recurs on each upgrade.
+
 ---
 
 ## Container Startup
