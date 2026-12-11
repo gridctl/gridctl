@@ -12,6 +12,7 @@ import (
 	"testing"
 	"time"
 
+	"github.com/gridctl/gridctl/pkg/config"
 	"github.com/gridctl/gridctl/pkg/project"
 	"github.com/gridctl/gridctl/pkg/service"
 	"github.com/gridctl/gridctl/pkg/state"
@@ -475,6 +476,75 @@ func TestServiceLogs_RejectsBadFormat(t *testing.T) {
 		t.Fatalf("stderr = %s", stderr.String())
 	}
 	_ = home
+}
+
+func TestHasEnabledLocalProcess(t *testing.T) {
+	cases := []struct {
+		name    string
+		servers string
+		want    bool
+	}{
+		{
+			name:    "enabled command server",
+			servers: "  - name: reminders\n    command: [\"/bin/echo\"]\n",
+			want:    true,
+		},
+		{
+			name:    "disabled command server",
+			servers: "  - name: reminders\n    enabled: false\n    command: [\"/bin/echo\"]\n",
+			want:    false,
+		},
+		{
+			name:    "container only",
+			servers: "  - name: web\n    image: ghcr.io/example/mcp:1.0.0\n    port: 3000\n",
+			want:    false,
+		},
+		{
+			name:    "url only",
+			servers: "  - name: remote\n    url: https://mcp.example.com/mcp\n",
+			want:    false,
+		},
+		{
+			name:    "container and enabled command server",
+			servers: "  - name: web\n    image: ghcr.io/example/mcp:1.0.0\n    port: 3000\n  - name: reminders\n    command: [\"/bin/echo\"]\n",
+			want:    true,
+		},
+	}
+	for _, tc := range cases {
+		t.Run(tc.name, func(t *testing.T) {
+			path := filepath.Join(t.TempDir(), "stack.yaml")
+			body := "version: \"1\"\nname: scan\nmcp-servers:\n" + tc.servers
+			if err := os.WriteFile(path, []byte(body), 0o644); err != nil {
+				t.Fatal(err)
+			}
+			stack, err := config.LoadStack(path)
+			if err != nil {
+				t.Fatalf("LoadStack: %v", err)
+			}
+			if got := hasEnabledLocalProcess(stack); got != tc.want {
+				t.Fatalf("hasEnabledLocalProcess = %v, want %v", got, tc.want)
+			}
+		})
+	}
+	if hasEnabledLocalProcess(nil) {
+		t.Fatal("nil stack reported a local-process server")
+	}
+}
+
+func TestServiceInstall_NoPrivacyNoteOnSystemd(t *testing.T) {
+	skipServiceUnlessLinux(t)
+	home := serviceTestHome(t)
+	resetServiceFlags(t)
+	serviceStack = writePlainStack(t, home, "plain")
+	serviceDryRun = true
+	serviceJSON = true
+	var stdout, stderr bytes.Buffer
+	if code := runServiceInstall(t.Context(), &stdout, &stderr); code != 0 {
+		t.Fatalf("code = %d\n%s", code, stderr.String())
+	}
+	if strings.Contains(stdout.String(), "privacy permissions") {
+		t.Fatalf("systemd install noted macOS privacy permissions: %s", stdout.String())
+	}
 }
 
 func TestServiceInstall_LockedNoteOnlyWhenEncrypted(t *testing.T) {

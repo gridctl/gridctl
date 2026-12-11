@@ -73,6 +73,10 @@ type BuildInput struct {
 	// --binary). Empty resolves the gridctl binary.
 	Binary string
 	Pack   string
+	// LocalProcessServers reports that the stack declares at least one
+	// enabled local-process server. On launchd it adds a note about macOS
+	// privacy permissions; it never changes the rendered unit.
+	LocalProcessServers bool
 }
 
 // defaultGatewayPort and defaultBasePort match apply and serve.
@@ -208,7 +212,21 @@ func BuildSpec(ctx context.Context, in BuildInput) (Spec, []string, error) {
 		BasePort:  base,
 	}
 	spec.PodmanSocketDependency = podmanSocketDependency(ctx, in.RuntimeFlag)
+	if platform == PlatformLaunchd && in.LocalProcessServers {
+		notes = append(notes, privacyPermissionNote(spec.Binary))
+	}
 	return spec, notes, nil
+}
+
+// privacyPermissionNote names the binary macOS records privacy grants
+// against. The resolved path changes on upgrade, so it is worded as a
+// snapshot. A resolution failure falls back to the unit's binary path.
+func privacyPermissionNote(binary string) string {
+	path := binary
+	if resolved, err := evalSymlinks(binary); err == nil && resolved != "" {
+		path = resolved
+	}
+	return fmt.Sprintf("macOS records privacy permissions for this service's servers against the gridctl binary (currently %s), so they must be granted again after gridctl is upgraded; see \"macOS permission is lost after an upgrade\" in docs/troubleshooting.md", path)
 }
 
 // passphraseFileEnv is the unit variable install writes. It is not copied

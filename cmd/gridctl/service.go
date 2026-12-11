@@ -271,18 +271,19 @@ func runServiceInstall(ctx context.Context, stdout, stderr io.Writer) int {
 		binary = resolved
 	}
 	spec, buildNotes, err := service.BuildSpec(ctx, service.BuildInput{
-		StackName:      stackName,
-		StackFile:      stackPath,
-		Port:           servicePort,
-		BasePort:       serviceBasePort,
-		Watch:          serviceWatch,
-		RuntimeFlag:    runtimeFlag,
-		Home:           home,
-		HomeOverridden: state.HomeOverridden(),
-		Environ:        os.Environ(),
-		PassphraseFile: passFile,
-		Binary:         binary,
-		Pack:           packName,
+		StackName:           stackName,
+		StackFile:           stackPath,
+		Port:                servicePort,
+		BasePort:            serviceBasePort,
+		Watch:               serviceWatch,
+		RuntimeFlag:         runtimeFlag,
+		Home:                home,
+		HomeOverridden:      state.HomeOverridden(),
+		Environ:             os.Environ(),
+		PassphraseFile:      passFile,
+		Binary:              binary,
+		Pack:                packName,
+		LocalProcessServers: hasEnabledLocalProcess(stack),
 	})
 	if err != nil {
 		fmt.Fprintln(stderr, err)
@@ -341,6 +342,21 @@ func runServiceInstall(ctx context.Context, stdout, stderr io.Writer) int {
 		fmt.Fprintf(stdout, "Note: %s\n", note)
 	}
 	return serviceExitOK
+}
+
+// hasEnabledLocalProcess reports whether the stack declares an enabled
+// local-process server, which macOS attributes to gridctl under launchd.
+func hasEnabledLocalProcess(stack *config.Stack) bool {
+	if stack == nil {
+		return false
+	}
+	for i := range stack.MCPServers {
+		srv := &stack.MCPServers[i]
+		if srv.IsEnabled() && srv.IsLocalProcess() {
+			return true
+		}
+	}
+	return false
 }
 
 func runServiceStatus(ctx context.Context, stdout, stderr io.Writer, name string) int {

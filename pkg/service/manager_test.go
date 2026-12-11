@@ -1,6 +1,7 @@
 package service
 
 import (
+	"bytes"
 	"context"
 	"os"
 	"os/exec"
@@ -126,6 +127,50 @@ func TestInstall_DryRunWritesNothing(t *testing.T) {
 	}
 	if !after.ModTime().Equal(mtime) {
 		t.Fatalf("lockfile mtime changed: %s -> %s", mtime, after.ModTime())
+	}
+}
+
+// The troubleshooting docs send a user to a dry run of the original install
+// to read the current binary path, so it must pass over an installed unit.
+func TestInstall_DryRunOverInstalledUnitKeepsNotes(t *testing.T) {
+	home := testHome(t)
+	fake := &fakeSupervisor{}
+	mgr := NewManager(home, fake)
+	spec := testSpec(home)
+	if _, err := mgr.Install(t.Context(), InstallOptions{Spec: spec}); err != nil {
+		t.Fatal(err)
+	}
+	lockBefore, err := os.ReadFile(mgr.store.Path())
+	if err != nil {
+		t.Fatal(err)
+	}
+	unitBefore, err := os.ReadFile(spec.UnitPath)
+	if err != nil {
+		t.Fatal(err)
+	}
+	res, err := mgr.Install(t.Context(), InstallOptions{Spec: spec, DryRun: true, Notes: []string{"current path note"}})
+	if err != nil {
+		t.Fatalf("dry run over installed unit: %v", err)
+	}
+	if len(res.Notes) != 1 || res.Notes[0] != "current path note" {
+		t.Fatalf("notes = %v", res.Notes)
+	}
+	lockAfter, err := os.ReadFile(mgr.store.Path())
+	if err != nil {
+		t.Fatal(err)
+	}
+	if !bytes.Equal(lockBefore, lockAfter) {
+		t.Fatal("dry run changed the lockfile")
+	}
+	unitAfter, err := os.ReadFile(spec.UnitPath)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if !bytes.Equal(unitBefore, unitAfter) {
+		t.Fatal("dry run changed the unit file")
+	}
+	if len(fake.enabled) != 1 || len(fake.stopped) != 0 || len(fake.restarted) != 0 {
+		t.Fatalf("dry run touched the supervisor: enabled=%v stopped=%v restarted=%v", fake.enabled, fake.stopped, fake.restarted)
 	}
 }
 
