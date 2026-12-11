@@ -129,6 +129,39 @@ func TestInstall_DryRunWritesNothing(t *testing.T) {
 	}
 }
 
+// The troubleshooting docs send a user to a dry run of the original install
+// to read the current binary path, so it must pass over an installed unit.
+func TestInstall_DryRunOverInstalledUnitKeepsNotes(t *testing.T) {
+	home := testHome(t)
+	fake := &fakeSupervisor{}
+	mgr := NewManager(home, fake)
+	spec := testSpec(home)
+	if _, err := mgr.Install(t.Context(), InstallOptions{Spec: spec}); err != nil {
+		t.Fatal(err)
+	}
+	before, err := os.Stat(mgr.store.Path())
+	if err != nil {
+		t.Fatal(err)
+	}
+	res, err := mgr.Install(t.Context(), InstallOptions{Spec: spec, DryRun: true, Notes: []string{"current path note"}})
+	if err != nil {
+		t.Fatalf("dry run over installed unit: %v", err)
+	}
+	if len(res.Notes) != 1 || res.Notes[0] != "current path note" {
+		t.Fatalf("notes = %v", res.Notes)
+	}
+	after, err := os.Stat(mgr.store.Path())
+	if err != nil {
+		t.Fatal(err)
+	}
+	if !after.ModTime().Equal(before.ModTime()) {
+		t.Fatal("dry run changed the lockfile")
+	}
+	if len(fake.enabled) != 1 || len(fake.stopped) != 0 || len(fake.restarted) != 0 {
+		t.Fatalf("dry run touched the supervisor: enabled=%v stopped=%v restarted=%v", fake.enabled, fake.stopped, fake.restarted)
+	}
+}
+
 func TestInstall_DryRunConflictDoesNotWrite(t *testing.T) {
 	home := testHome(t)
 	mgr := NewManager(home, &fakeSupervisor{})
