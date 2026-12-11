@@ -46,12 +46,20 @@ set -euo pipefail
 # GO-2026-5617 # CVE-2026-42306 | Moby `docker cp` race condition allows bind
 #              mount redirection to a host path. Not reachable: gridctl uses no
 #              container copy/archive APIs.
+#
+# GO-2026-7067 # CVE-2026-92542 | Moby lets unprivileged local users inject
+#              frames into encrypted Swarm overlay networks. Daemon-side
+#              networking; gridctl creates no Swarm or overlay networks. The
+#              advisory is unreviewed and lists no symbols, so every package
+#              in the module matches. Fixed in Moby engine 29.8.2 (never in
+#              this module path).
 SUPPRESSED=(
   "GO-2026-4887"
   "GO-2026-4883"
   "GO-2026-5746"
   "GO-2026-5668"
   "GO-2026-5617"
+  "GO-2026-7067"
 )
 
 # ---------------------------------------------------------------------------

@@ -4,6 +4,10 @@ All notable changes to gridctl will be documented in this file.
 
 ## [Unreleased]
 
+### Security
+
+- Build with Go 1.26.12 and `golang.org/x/net` v0.64.0 (which raises `golang.org/x/crypto` to v0.60.0), so govulncheck no longer reports GO-2026-7037, GO-2026-7039, GO-2026-7049, GO-2026-7051, or GO-2026-7052 in `net/http`, `mime/multipart`, and `golang.org/x/net`. The language version stays 1.26.0. GO-2026-7067 (encrypted Swarm overlay frame injection, CVE-2026-92542) is suppressed beside the other Docker daemon findings: it is fixed only in the Moby engine, gridctl creates no Swarm or overlay networks, and the frozen `github.com/docker/docker` module has no fixed release.
+
 ### Features
 
 - `tools/call` results keep the downstream server's keys. Top-level keys the gateway does not model, and the number and string literals inside them, reach MCP clients on both generations and through deferred `call_tool`. Truncation, output conversion, the MRTR `requestState` envelope, and the synthesized `resultType` replace only the top-level keys they change. A result with a duplicate top-level key, a top-level key that differs from a modeled key only by case, or a duplicate key inside a content block is re-encoded from the decoded view as before. A result without `content` is no longer rewritten to `"content":null`. On the handshake generation, a result whose `resultType` is neither absent nor `complete` becomes an `isError` result. The REST and CLI envelope is unchanged. See [What the gateway changes on purpose](docs/troubleshooting.md#what-the-gateway-changes-on-purpose).
