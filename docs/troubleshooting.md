@@ -473,6 +473,8 @@ gridctl service install --stack stack.yaml
 gridctl service install --pack <name>
 ```
 
+Repeat every flag the service was installed with (`--port`, `--watch`, `--passphrase-file`, and so on). Install rewrites the unit from the flags it is given, so a flag left off is dropped from the service. The same applies to the `--dry-run` command below.
+
 For a permission that System Settings lets you add by hand (Full Disk Access is one), add the binary's current resolved path, the one in effect after the upgrade, and restart the service. The path printed when the service was first installed is the old one, and the old entry in System Settings no longer applies to the upgraded binary. To print the current path, rerun the original install command with `--dry-run`. It writes nothing and prints the note again with the new path:
 
 ```bash
