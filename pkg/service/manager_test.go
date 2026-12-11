@@ -1,6 +1,7 @@
 package service
 
 import (
+	"bytes"
 	"context"
 	"os"
 	"os/exec"
@@ -139,7 +140,11 @@ func TestInstall_DryRunOverInstalledUnitKeepsNotes(t *testing.T) {
 	if _, err := mgr.Install(t.Context(), InstallOptions{Spec: spec}); err != nil {
 		t.Fatal(err)
 	}
-	before, err := os.Stat(mgr.store.Path())
+	lockBefore, err := os.ReadFile(mgr.store.Path())
+	if err != nil {
+		t.Fatal(err)
+	}
+	unitBefore, err := os.ReadFile(spec.UnitPath)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -150,12 +155,19 @@ func TestInstall_DryRunOverInstalledUnitKeepsNotes(t *testing.T) {
 	if len(res.Notes) != 1 || res.Notes[0] != "current path note" {
 		t.Fatalf("notes = %v", res.Notes)
 	}
-	after, err := os.Stat(mgr.store.Path())
+	lockAfter, err := os.ReadFile(mgr.store.Path())
 	if err != nil {
 		t.Fatal(err)
 	}
-	if !after.ModTime().Equal(before.ModTime()) {
+	if !bytes.Equal(lockBefore, lockAfter) {
 		t.Fatal("dry run changed the lockfile")
+	}
+	unitAfter, err := os.ReadFile(spec.UnitPath)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if !bytes.Equal(unitBefore, unitAfter) {
+		t.Fatal("dry run changed the unit file")
 	}
 	if len(fake.enabled) != 1 || len(fake.stopped) != 0 || len(fake.restarted) != 0 {
 		t.Fatalf("dry run touched the supervisor: enabled=%v stopped=%v restarted=%v", fake.enabled, fake.stopped, fake.restarted)
