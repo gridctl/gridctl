@@ -7,7 +7,7 @@ All notable changes to gridctl will be documented in this file.
 ### Security
 
 - The HTTP client now stops reading oversized downstream messages. Previously, an HTTP or SSE server could force unbounded allocation even during registration or probing.
-- **Breaking:** For every downstream MCP method over HTTP or SSE, the gateway refuses a JSON response or individual SSE event over 16 MiB plus 64 KiB after decompression, including framing. Non-200 error excerpts are limited to 64 KiB (4 KiB for `subscriptions/listen`). Page large responses or split them into smaller calls before upgrading.
+- **Breaking:** For every downstream MCP method over HTTP or SSE, the gateway refuses a JSON response or individual SSE event over 16 MiB plus 64 KiB after decompression, including framing. Non-200 error excerpts are now limited to 64 KiB. The `subscriptions/listen` excerpt stays at 4 KiB. Page large responses or split them into smaller calls before upgrading.
 - Build with Go 1.26.12 and `golang.org/x/net` v0.64.0 (which raises `golang.org/x/crypto` to v0.60.0), so govulncheck no longer reports GO-2026-7037, GO-2026-7039, GO-2026-7049, GO-2026-7051, or GO-2026-7052 in `net/http`, `mime/multipart`, and `golang.org/x/net`. The language version stays 1.26.0. GO-2026-7067 (encrypted Swarm overlay frame injection, CVE-2026-92542) is suppressed beside the other Docker daemon findings: it is fixed only in the Moby engine, gridctl creates no Swarm or overlay networks, and the frozen `github.com/docker/docker` module has no fixed release.
 
 ### Features
