@@ -495,7 +495,7 @@ func TestNotCarriedEntries_ProgressLabel(t *testing.T) {
 		if item.ID != "progress" || item.Basis != notCarriedBasisProtocol {
 			t.Fatalf("%v: progress row = %+v", generation, item)
 		}
-		if item.Label != "progress notifications (token carried, notifications not relayed)" {
+		if item.Label != "progress notifications (token withheld, notifications not relayed)" {
 			t.Fatalf("%v: progress label = %q", generation, item.Label)
 		}
 	}

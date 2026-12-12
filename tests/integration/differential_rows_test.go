@@ -137,7 +137,7 @@ var differentialRows = []diffRow{
 	{
 		ID: "R14", Name: "gateway request meta",
 		Where:     "pkg/mcp/request_meta.go stripOwnedMeta and prepareDownstreamParams; pkg/mcp/era_probe.go stampStatelessMeta; pkg/mcp/meta_inject.go injectMetaTraceparent",
-		Condition: "every downstream request with client params; the strip removes the client's protocolVersion, clientInfo, clientCapabilities, traceparent, tracestate, and baggage, then a stateless server receives the gateway's protocol version, clientInfo gridctl-gateway, and client capabilities. Trace keys need a sampled span and are not required to fire",
+		Condition: "every downstream request with client params; the gateway withholds progressToken and removes the client's protocolVersion, clientInfo, clientCapabilities, traceparent, tracestate, and baggage, then a stateless server receives the gateway's protocol version, clientInfo gridctl-gateway, and client capabilities. Trace keys need a sampled span and are not required to fire",
 		Kind:      declaredRewrite, Pairs: allPairs, Claims: claimsR14,
 	},
 	{
@@ -595,7 +595,7 @@ var (
 )
 
 // claimsOwnedMetaStrip claims a client _meta key the gateway removed
-// before relaying: a trace key on any server, or a protocol key on a
+// before relaying: progressToken or a trace key on any server, or a protocol key on a
 // handshake server (a stateless server receives the gateway's values
 // instead). The whole _meta is claimed only when every key the client
 // sent is one of those.
@@ -619,6 +619,9 @@ func claimsOwnedMetaStrip(d difference, c caseContext) bool {
 }
 
 func strippedMetaKey(key string, c caseContext) bool {
+	if strings.EqualFold(key, "progressToken") {
+		return true
+	}
 	for _, owned := range ownedTraceMetaKeys {
 		if strings.EqualFold(key, owned) {
 			return true

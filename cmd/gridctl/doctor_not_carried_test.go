@@ -24,7 +24,7 @@ func TestCheckNotCarried_RowsAndJSON(t *testing.T) {
 			Name: "legacy",
 			NotCarried: []mcpNotCarriedAPI{
 				{ID: "server_requests", Label: "server-initiated requests (elicitation, sampling, roots)", Basis: "generation"},
-				{ID: "progress", Label: "progress notifications (token carried, notifications not relayed)", Basis: "protocol"},
+				{ID: "progress", Label: "progress notifications (token withheld, notifications not relayed)", Basis: "protocol"},
 			},
 		},
 		{
@@ -32,7 +32,7 @@ func TestCheckNotCarried_RowsAndJSON(t *testing.T) {
 			NotCarried: []mcpNotCarriedAPI{
 				{ID: "skills", Label: "skills (declared, not relayed)", Basis: "declared"},
 				{ID: "extension", Label: "extension com.example/uploads (declared, not relayed)", Basis: "declared", Extension: "com.example/uploads"},
-				{ID: "progress", Label: "progress notifications (token carried, notifications not relayed)", Basis: "protocol"},
+				{ID: "progress", Label: "progress notifications (token withheld, notifications not relayed)", Basis: "protocol"},
 			},
 		},
 		{Name: "openapi"},
@@ -47,10 +47,10 @@ func TestCheckNotCarried_RowsAndJSON(t *testing.T) {
 	if checks[0].ID != "mcp.not_carried" || checks[0].Status != doctorStatusInfo {
 		t.Fatalf("first check = %+v", checks[0])
 	}
-	if checks[0].Message != "daily/legacy: server-initiated requests (elicitation, sampling, roots), progress notifications (token carried, notifications not relayed)" {
+	if checks[0].Message != "daily/legacy: server-initiated requests (elicitation, sampling, roots), progress notifications (token withheld, notifications not relayed)" {
 		t.Fatalf("message = %q", checks[0].Message)
 	}
-	if checks[1].Message != "daily/github: skills (declared, not relayed), extension com.example/uploads (declared, not relayed), progress notifications (token carried, notifications not relayed)" {
+	if checks[1].Message != "daily/github: skills (declared, not relayed), extension com.example/uploads (declared, not relayed), progress notifications (token withheld, notifications not relayed)" {
 		t.Fatalf("message = %q", checks[1].Message)
 	}
 	if rows[1].Stack != "daily" || rows[1].Server != "github" || rows[1].Items[1].Extension != "com.example/uploads" {
@@ -114,7 +114,7 @@ func TestCheckNotCarried_SilentCases(t *testing.T) {
 
 	stopped := serveNotCarried(t, []mcpServerAPI{{
 		Name:       "github",
-		NotCarried: []mcpNotCarriedAPI{{ID: "progress", Label: "progress notifications (token carried, notifications not relayed)", Basis: "protocol"}},
+		NotCarried: []mcpNotCarriedAPI{{ID: "progress", Label: "progress notifications (token withheld, notifications not relayed)", Basis: "protocol"}},
 	}})
 	saveStoppedStack(t, "stopped", stopped)
 	checks = nil
@@ -161,13 +161,13 @@ func TestNotCarriedDoesNotChangeSummary(t *testing.T) {
 	withChecks := append(append([]doctorCheck{}, baseChecks...), doctorCheck{
 		ID:      "mcp.not_carried",
 		Status:  doctorStatusInfo,
-		Message: "daily/github: progress notifications (token carried, notifications not relayed)",
+		Message: "daily/github: progress notifications (token withheld, notifications not relayed)",
 	})
 	with := summarizeDoctor(withChecks)
 	with.NotCarried = []doctorNotCarried{{
 		Stack:  "daily",
 		Server: "github",
-		Items:  []mcpNotCarriedAPI{{ID: "progress", Label: "progress notifications (token carried, notifications not relayed)", Basis: "protocol"}},
+		Items:  []mcpNotCarriedAPI{{ID: "progress", Label: "progress notifications (token withheld, notifications not relayed)", Basis: "protocol"}},
 	}}
 	if with.OK != base.OK || with.ErrorCount != base.ErrorCount || with.WarningCount != base.WarningCount {
 		t.Fatalf("counters changed: base=%+v with=%+v", base, with)
@@ -198,7 +198,7 @@ func TestRunDoctorChecks_IncludesNotCarried(t *testing.T) {
 	t.Setenv(gatewayTokenEnv, "")
 	daily := serveNotCarried(t, []mcpServerAPI{{
 		Name:       "github",
-		NotCarried: []mcpNotCarriedAPI{{ID: "progress", Label: "progress notifications (token carried, notifications not relayed)", Basis: "protocol"}},
+		NotCarried: []mcpNotCarriedAPI{{ID: "progress", Label: "progress notifications (token withheld, notifications not relayed)", Basis: "protocol"}},
 	}})
 	saveRunningStack(t, "daily", daily)
 
@@ -207,7 +207,7 @@ func TestRunDoctorChecks_IncludesNotCarried(t *testing.T) {
 	for _, check := range report.Checks {
 		if check.ID == "mcp.not_carried" {
 			found = true
-			if check.Status != doctorStatusInfo || check.Message != "daily/github: progress notifications (token carried, notifications not relayed)" {
+			if check.Status != doctorStatusInfo || check.Message != "daily/github: progress notifications (token withheld, notifications not relayed)" {
 				t.Fatalf("check = %+v", check)
 			}
 		}

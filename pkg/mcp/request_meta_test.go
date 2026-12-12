@@ -76,7 +76,12 @@ func TestStripOwnedMeta(t *testing.T) {
 		{"array meta", `{"name":"n","_meta":[{"traceparent":"t"}]}`, `{"name":"n"}`},
 		{"emptied meta", `{"name":"n","_meta":{"baggage":"b","tracestate":"s"}}`, `{"name":"n"}`},
 		{"empty meta", `{"name":"n","_meta":{}}`, `{"name":"n"}`},
-		{"other keys pass", `{"_meta":{"progressToken":7,"com.example/vendor":{"a":[1,2]},"io.modelcontextprotocol/other":"x"}}`, `{"_meta":{"progressToken":7,"com.example/vendor":{"a":[1,2]},"io.modelcontextprotocol/other":"x"}}`},
+		{"other keys pass", `{"_meta":{"progressToken":7,"com.example/vendor":{"a":[1,2]},"io.modelcontextprotocol/other":"x"}}`, `{"_meta":{"com.example/vendor":{"a":[1,2]},"io.modelcontextprotocol/other":"x"}}`},
+		{"progress beside vendor", `{"_meta":{"progressToken":"t","com.example/v":1}}`, `{"_meta":{"com.example/v":1}}`},
+		{"progress alone", `{"name":"n","_meta":{"progressToken":7}}`, `{"name":"n"}`},
+		{"invalid progress values", `{"_meta":{"progressToken":null,"ProgressToken":{"id":1},"v":1.0}}`, `{"_meta":{"v":1.0}}`},
+		{"progress folds", `{"_meta":{"PROGRESSTOKEN":1,"progres\u017fToken":2,"progressTo\u212aen":3,"progressTokens":4}}`, `{"_meta":{"progressTokens":4}}`},
+		{"nested progress", `{"_meta":{"progressToken":1,"vendor":{"progressToken":"t"}},"arguments":{"progressToken":"t"}}`, `{"_meta":{"vendor":{"progressToken":"t"}},"arguments":{"progressToken":"t"}}`},
 		{"nested owned name is not top level", `{"_meta":{"vendor":{"traceparent":"t"}}}`, `{"_meta":{"vendor":{"traceparent":"t"}}}`},
 		{"sibling big integer", `{"arguments":{"n":12345678901234567890,"f":1.0},"_meta":{"traceparent":"t"}}`, `{"arguments":{"n":12345678901234567890,"f":1.0}}`},
 		{"no meta with an escape", `{"arguments":{"s":"\u003cb\u003e"}}`, `{"arguments":{"s":"<b>"}}`},
@@ -214,8 +219,8 @@ func assertClientKeysSurvive(t *testing.T, meta map[string]any) {
 	if !reflect.DeepEqual(meta["com.example/vendor"], map[string]any{"id": "v-1"}) {
 		t.Errorf("vendor key = %v", meta["com.example/vendor"])
 	}
-	if meta["progressToken"] != "tok-1" {
-		t.Errorf("progressToken = %v", meta["progressToken"])
+	if _, ok := meta["progressToken"]; ok {
+		t.Error("progressToken reached the server")
 	}
 }
 
@@ -535,7 +540,7 @@ func TestTransports_StripClientOwnedMeta(t *testing.T) {
 				mt.client.SetProtocolVersion("2025-11-25")
 			}
 			for i, p := range append([]json.RawMessage{params}, variants...) {
-				for _, method := range []string{"tools/call", "prompts/get", "resources/read"} {
+				for _, method := range []string{"tools/call", "prompts/get", "resources/read", "tasks/get", "tasks/update", "tasks/cancel"} {
 					var result json.RawMessage
 					if err := mt.client.call(context.Background(), method, p, &result); err != nil {
 						t.Fatalf("%s %v %s: %v", mt.name, era, method, err)

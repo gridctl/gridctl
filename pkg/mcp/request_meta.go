@@ -22,6 +22,10 @@ var ownedMetaKeys = []string{
 	"baggage",
 }
 
+// withheldMetaKeys are removed without replacement. The gateway does not
+// relay progress, and client tokens can collide on a shared connection.
+var withheldMetaKeys = []string{"progressToken"}
+
 const metaMember = "_meta"
 
 var errMetaNotObject = errors.New("_meta is not a JSON object")
@@ -38,8 +42,20 @@ func isOwnedMetaKey(key string) bool {
 	return false
 }
 
-// stripOwnedMeta returns downstream request params with the owned keys
-// removed from _meta. Params that are not a JSON object are returned
+func isRemovedMetaKey(key string) bool {
+	if isOwnedMetaKey(key) {
+		return true
+	}
+	for _, withheld := range withheldMetaKeys {
+		if strings.EqualFold(key, withheld) {
+			return true
+		}
+	}
+	return false
+}
+
+// stripOwnedMeta returns downstream request params with gateway-owned keys
+// and progressToken removed from _meta. Non-object params are returned
 // unchanged. It fails closed: when a _meta member may be present and
 // the params cannot be decoded or re-encoded, it returns an error and
 // never the unstripped bytes.
@@ -77,7 +93,7 @@ func stripOwnedMeta(params json.RawMessage) (json.RawMessage, error) {
 			delete(obj, metaMember)
 		} else {
 			for key := range meta {
-				if isOwnedMetaKey(key) {
+				if isRemovedMetaKey(key) {
 					delete(meta, key)
 				}
 			}
@@ -166,8 +182,8 @@ func decodeMetaObject(raw json.RawMessage) (map[string]json.RawMessage, error) {
 }
 
 // prepareDownstreamParams is the one writer for downstream request
-// params on every transport: the client's owned _meta keys are removed
-// first, then the gateway writes its trace keys and, on a stateless
+// params on every transport: it strips gateway-owned keys and progressToken
+// from client _meta, then writes trace keys and, on a stateless
 // server, its protocol keys. A strip failure fails the request.
 func prepareDownstreamParams(ctx context.Context, params json.RawMessage, era ProtocolEra, server, version string, extensions func() []string, onStrip func([]string)) (json.RawMessage, error) {
 	stripped, err := stripOwnedMeta(params)

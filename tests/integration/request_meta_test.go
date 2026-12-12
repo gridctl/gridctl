@@ -139,8 +139,8 @@ func TestRequestMeta_LocalProcess(t *testing.T) {
 			}
 			gotMeta, _ := got["_meta"].(map[string]any)
 			vendor, _ := gotMeta["com.example/vendor"].(map[string]any)
-			if vendor["id"] != "v-1" || gotMeta["progressToken"] != "tok-1" {
-				t.Errorf("%s: client keys missing: %s", name, received)
+			if _, present := gotMeta["progressToken"]; present || vendor["id"] != "v-1" {
+				t.Errorf("%s: unexpected client metadata: %s", name, received)
 			}
 			for key, value := range gotMeta {
 				ownedKey := ""

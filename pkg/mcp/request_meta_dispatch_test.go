@@ -184,6 +184,33 @@ func TestToolsCallMeta_CarriedOnBothEdges(t *testing.T) {
 	}
 }
 
+func TestPromptsGetMeta(t *testing.T) {
+	checkRelayedMeta(t, "prompts/get", `"name":"srv__greet"`)
+}
+
+func TestResourcesReadMeta(t *testing.T) {
+	checkRelayedMeta(t, "resources/read", `"uri":"file:///note"`)
+}
+
+func checkRelayedMeta(t *testing.T, method, params string) {
+	t.Helper()
+	for _, era := range []ProtocolEra{EraHandshake, EraStateless} {
+		t.Run(string(era), func(t *testing.T) {
+			g := NewGateway()
+			d := addMetaHTTPServer(t, g, "srv", era)
+			d.client.SetDownstreamCapabilities(Capabilities{Prompts: &PromptsCapability{}, Resources: &ResourcesCapability{}})
+			g.Router().SetResourceIndex("srv", []string{"file:///note"}, nil)
+			srv := NewStreamableHTTPServer(g, nil)
+			statelessMetaCall(t, srv, statelessMetaBody(method, params, clientMetaKeys, ""))
+			calls := d.params(method)
+			if len(calls) != 1 {
+				t.Fatalf("server received %d %s calls", len(calls), method)
+			}
+			assertClientKeysSurvive(t, downstreamMeta(t, calls[0]))
+		})
+	}
+}
+
 func TestToolsCallMeta_NonObjectDropped(t *testing.T) {
 	for _, meta := range []string{`"x"`, `[1,2]`, `null`, `7`} {
 		g := NewGateway()
@@ -227,7 +254,7 @@ func TestToolsCallMeta_MRTRRetryCarriesRetryMeta(t *testing.T) {
 		t.Fatalf("server saw %d tools/call", len(calls))
 	}
 	meta := downstreamMeta(t, calls[1])
-	if meta["com.example/vendor"] != "second" || meta["progressToken"] != "retry-tok" {
+	if _, present := meta["progressToken"]; present || meta["com.example/vendor"] != "second" {
 		t.Fatalf("retry _meta = %v", meta)
 	}
 	var sent struct {
@@ -240,8 +267,17 @@ func TestToolsCallMeta_MRTRRetryCarriesRetryMeta(t *testing.T) {
 }
 
 func TestToolsCallMeta_DeferredCallToolCarries(t *testing.T) {
+	for _, era := range []ProtocolEra{EraHandshake, EraStateless} {
+		t.Run(string(era), func(t *testing.T) {
+			checkDeferredMeta(t, era)
+		})
+	}
+}
+
+func checkDeferredMeta(t *testing.T, era ProtocolEra) {
+	t.Helper()
 	g := NewGateway()
-	d := addMetaHTTPServer(t, g, "srv", EraHandshake)
+	d := addMetaHTTPServer(t, g, "srv", era)
 	g.SetToolDiscovery(DiscoveryDeferred, nil)
 	srv := NewStreamableHTTPServer(g, nil)
 	statelessMetaCall(t, srv, statelessMetaBody("tools/call", `"name":"search_tools","arguments":{"query":"echo"}`, clientMetaKeys, ""))
@@ -252,7 +288,11 @@ func TestToolsCallMeta_DeferredCallToolCarries(t *testing.T) {
 	got := d.lastToolsCall(t)
 	meta := downstreamMeta(t, got)
 	assertClientKeysSurvive(t, meta)
-	assertNoProtocolKeys(t, meta)
+	if era == EraHandshake {
+		assertNoProtocolKeys(t, meta)
+	} else {
+		assertGatewayProtocolKeys(t, meta)
+	}
 	assertBigArguments(t, got)
 }
 
@@ -418,8 +458,8 @@ func TestToolsCallMeta_MarkerReachesOnlyTheServer(t *testing.T) {
 		`"x-`+marker+`":"`+marker+`","progressToken":"`+marker+`"`, ""))
 	got := d.lastToolsCall(t)
 	meta := downstreamMeta(t, got)
-	if meta["x-"+marker] != marker || meta["progressToken"] != marker {
-		t.Fatalf("marker missing downstream: %s", got)
+	if _, present := meta["progressToken"]; present || meta["x-"+marker] != marker {
+		t.Fatalf("unexpected downstream marker keys: %s", got)
 	}
 	if capture.observer.calls() != 1 {
 		t.Fatalf("observer calls = %d", capture.observer.calls())

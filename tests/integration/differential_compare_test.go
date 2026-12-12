@@ -871,12 +871,28 @@ func TestDifferentialComparator_Negative(t *testing.T) {
 		}
 	})
 
-	t.Run("near miss R14 progress token", func(t *testing.T) {
+	t.Run("R14 claims withheld progress tokens", func(t *testing.T) {
+		ctx := base
+		ctx.Expected = []string{"R14"}
+		for _, pair := range allPairs {
+			ctx.Pair = pair
+			rep := compareRaw(t, ctx, []byte(`{"_meta":{"progressToken":"tok-1","v":1}}`), []byte(`{"_meta":{"v":1}}`))
+			if len(rep.lines) != 0 {
+				t.Fatalf("%v: progress strip was not claimed: %v", pair, rep.lines)
+			}
+			rep = compareRaw(t, ctx, []byte(`{"_meta":{"progres\u017fTo\u212aen":7,"baggage":"b"}}`), []byte(`{}`))
+			if len(rep.lines) != 0 {
+				t.Fatalf("%v: emptied _meta was not claimed: %v", pair, rep.lines)
+			}
+		}
+	})
+
+	t.Run("near miss R14 progress look-alike", func(t *testing.T) {
 		ctx := legacy
 		ctx.Expected = []string{"R14"}
-		rep := compareRaw(t, ctx, []byte(`{"_meta":{"progressToken":"tok-1","v":1}}`), []byte(`{"_meta":{"v":1}}`))
+		rep := compareRaw(t, ctx, []byte(`{"_meta":{"progressTokens":"tok-1","v":1}}`), []byte(`{"_meta":{"v":1}}`))
 		if !hasPrefix(rep.lines, "undeclared difference") || !linesContain(rep.lines, "row R14") {
-			t.Fatalf("dropped progressToken was claimed by R14: %v", rep.lines)
+			t.Fatalf("dropped progressTokens was claimed by R14: %v", rep.lines)
 		}
 	})
 
