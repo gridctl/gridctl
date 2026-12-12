@@ -613,8 +613,10 @@ describe('TracesWorkspace', () => {
     await waitFor(() => {
       expect(screen.getByText('mcp.client.call_tool')).toBeInTheDocument();
     });
-    expect(screen.getByTestId('trace-list').style.flexGrow).toBe('20');
-    expect(screen.getByTestId('trace-waterfall').style.flexGrow).toBe('80');
+    // The panel library can scale both flex weights without changing the split.
+    const list = Number(screen.getByTestId('trace-list').style.flexGrow);
+    const waterfall = Number(screen.getByTestId('trace-waterfall').style.flexGrow);
+    expect(list / (list + waterfall)).toBeCloseTo(0.2, 3);
   });
 
   it('shows no skeleton on a pending poll after a completed empty load', async () => {
