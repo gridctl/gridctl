@@ -744,6 +744,12 @@ G05 turns a downstream JSON-RPC error on `tools/call` into an `isError` result w
 
 The suite does not compare key order, whitespace, or the JSON-RPC `id` and `jsonrpc` members. It does not compare HTTP headers. It does not cover stdio, process, or SSE downstream transports, notifications and streams (including progress), `resources/templates/list`, `completion/complete`, `ping`, `logging/setLevel`, or REST and CLI calls. It does not compare a `tools/call` result above the 16 MiB relay limit: such a result becomes an `isError` result that names the limit. No part of the result is relayed. On HTTP and SSE, the refusal includes the result size only if the result and its framing fit within 16 MiB plus 64 KiB. It does not compare the refusal of a task result the gateway did not negotiate; unit tests cover that. The fixture is a stand-in. A third-party server and a real host through the gateway are manual checks.
 
+### Downstream response too large
+
+An MCP tool error beginning with `Error calling tool:` and naming the `16842752-byte limit` means the gateway stopped reading a JSON response or a single SSE event. The same limit applies during registration and probing. On `subscriptions/listen`, look for `listen event too large` in the gateway logs. The gateway reconnects, but the warning can recur if the server sends the same oversized event.
+
+Reduce the page size or request fewer fields where the server supports it. Keep the whole tool result within 16 MiB and allow room for framing under the [message limit](api-reference.md#downstream-response-limits). Compression and `gateway.maxToolResultBytes` cannot raise either limit. If `gridctl call` reports `downstream transport error`, check whether the tool already ran before repeating a call with side effects.
+
 ### Timeout waiting for MCP server
 
 **Symptoms:**

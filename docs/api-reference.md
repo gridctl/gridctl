@@ -413,6 +413,8 @@ curl -H "Authorization: Bearer $TOKEN" -H "Content-Type: application/json" \
 
 `trace_id` is an optional top-level string: the hex trace ID of the call's root `tools/call` span, usable with `GET /api/traces/{traceId}`. It is present only when tracing recorded that span (tracing enabled, the span sampled, and a trace buffer configured), including for gate denials and tool errors. It is omitted when tracing is disabled, when the span was not sampled, and on request validation errors. The field is additive; `schema_version` stays `1`. `gridctl call --format json` does not include it. Call responses set `Cache-Control: no-store`.
 
+If the gateway refuses an oversized downstream message or tool result, HTTP status is `200` and `result` is `null`. `outcome.disposition`, `outcome.reason`, and `error.code` are `transport_error`, `outcome.stage` is `downstream`, and `outcome.completion` is `unknown`. The message is `downstream transport error`. See [downstream response limits](#downstream-response-limits).
+
 #### `GET /api/tools/discover`
 
 Read-only live tool search and targeted help. Query parameters: optional `client`, optional exact `server`, optional exact canonical `name`, optional `query`, optional `limit` (default 20, range 1-200). `name` cannot be combined with `server` or `query`. Duplicate scalar parameters are rejected. Code mode does not change membership. Matching uses the same generated descriptions as code-mode search, including the `MCP server:` prefix. Results are sorted by name. Hidden tools, and tools of a server held for schema-pin approval, are omitted from results and counts. `GET /api/tools` and `GET /api/tools/catalog` are operator surfaces and still include a held server. Unknown or invisible exact server/name lookup is HTTP `404` with the typed endpoint-error envelope. An empty search is success with `tools: []`.
@@ -4417,6 +4419,14 @@ Tool events use the same visible-list fingerprint as the handshake path, includi
 At most 16 streams may be open per access identity, and 256 overall. A request over either limit is HTTP 200 with `-32603` and `listen stream limit exceeded: 16 per client` or `listen stream limit exceeded: 256 overall`. Closing a stream frees its slot. Client disconnect ends the stream with no final result. Gateway shutdown writes the final JSON-RPC result (`resultType: "complete"`, the same subscription id in `_meta`) and then closes. Listen streams are not sessions and do not appear in `/api/sessions`.
 
 The gateway opens one downstream `subscriptions/listen` stream per registered stateless HTTP server that declares `tools.listChanged`, `prompts.listChanged`, or `resources.listChanged`, requesting only those declared kinds. An SSE URL reaches that path only when `protocol_generation` is pinned to `stateless`; it is the same HTTP client. Handshake-era servers keep POST-response-stream handling. A server that declares none of the three capabilities gets no stream. A registration blocked by schema pins stays registered and opens no stream. Approve and reset open the stream when they release the hold. A clean verification on reconnect or replica recovery releases the hold and does not open the stream that registration skipped. Stream loss reconnects with backoff (1 second, doubling, 30 second cap, jitter). An acknowledged stream resets that delay to 1 second; only a connect that never reaches the acknowledgement counts as a failure. Every successful connect refreshes that server's tools. A later connect also reindexes resources when that kind was requested, so a missed resource event is not silent. The first connect does not send a second resource notification; registration already did. Untagged or foreign-tagged notifications on the downstream stream are ignored. `subscriptionStream` reports the state; see the [server status fields](#get-apistatus).
+
+#### Downstream response limits
+
+For every MCP method over HTTP or SSE, the gateway reads up to 16 MiB plus 64 KiB per JSON response or SSE event after decompression. This includes the JSON-RPC envelope and SSE framing. An oversized JSON `Content-Length` triggers refusal before decoding. The SSE limit resets at each blank line, so a stream can carry any number of smaller events. An oversized `subscriptions/listen` event ends the stream before or after acknowledgement. The gateway logs `listen event too large` with the server and byte limit and reconnects with the backoff described above.
+
+For non-200 errors, the gateway reads only the first 64 KiB of the body (4 KiB for `subscriptions/listen`). A longer error body is truncated rather than treated as an oversized message.
+
+#### `tools/call`
 
 `tools/call` responses use `Cache-Control: no-store` in both generations.
 
