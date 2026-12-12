@@ -98,8 +98,8 @@ function gitErrorExtra(data: unknown): { code?: string; httpsEquivalent?: string
 /**
  * Auth payload accepted by all /api/skills/sources/* endpoints. The raw
  * Token is transient (used once, never persisted); CredentialRef is the
- * "${vault:KEY}" reference that the server resolves against the live
- * vault on every request and that gets recorded in lock/origin for
+ * "${var:KEY}" reference. The server resolves it against the variable
+ * store on each request and records the reference in lock/origin for
  * subsequent updates.
  */
 export type SkillAuthMethod = 'token' | 'ssh-agent' | 'ssh-key' | '';

@@ -1,8 +1,8 @@
-# Vault Secrets Example (deprecated syntax — kept as regression test)
+# Vault Secrets Example
 #
-# The ${vault:KEY} syntax used here is deprecated; prefer var-basic.yaml
-# with the canonical ${var:KEY} form. Both resolve through the same store
-# through the beta cycle; ${vault:KEY} support is removed at v1.0.
+# This regression example uses the deprecated ${vault:KEY} alias, which
+# remains supported through 1.x. See var-basic.yaml for the canonical
+# ${var:KEY} form.
 #
 # Prerequisites:
 #   gridctl var set GITHUB_TOKEN
