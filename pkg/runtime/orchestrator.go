@@ -26,7 +26,7 @@ type Orchestrator struct {
 	credentialResolver CredentialResolver
 }
 
-// CredentialResolver expands a credential reference (e.g. "${vault:GIT_TOKEN}")
+// CredentialResolver expands a credential reference (e.g. "${var:GIT_TOKEN}")
 // to its raw token. Set via SetCredentialResolver. Without one, MCP source
 // blocks that carry a CredentialRef fail fast at build time so the user sees
 // "missing vault secret" rather than a confusing 401 from the git server.

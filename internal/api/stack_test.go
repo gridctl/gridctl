@@ -149,6 +149,10 @@ func TestHandleStackRecipes(t *testing.T) {
 	assert.Equal(t, http.StatusOK, w.Code)
 	assert.Contains(t, w.Body.String(), `"rag-pipeline"`)
 	assert.Contains(t, w.Body.String(), `"dev-toolbox"`)
+	assert.Contains(t, w.Body.String(), `${var:OPENAI_API_KEY}`)
+	assert.Contains(t, w.Body.String(), `${var:POSTGRES_PASSWORD}`)
+	assert.Contains(t, w.Body.String(), `${var:MYSQL_ROOT_PASSWORD}`)
+	assert.NotContains(t, w.Body.String(), `${vault:`)
 }
 
 func TestHandleStackSpec_WithStackFile(t *testing.T) {

@@ -2043,7 +2043,7 @@ String values in the configuration support variable expansion:
 | `${VAR:-default}` | Use default if variable is undefined or empty |
 | `${VAR:+replacement}` | Use replacement if variable is defined and non-empty |
 | `${var:KEY}` | Variable store reference (error if key not found). Canonical syntax. |
-| `${vault:KEY}` | Deprecated alias for `${var:KEY}`. Logs a one-shot warning per process. Removed at v1.0. |
+| `${vault:KEY}` | Deprecated alias for `${var:KEY}`. It resolves identically, remains supported through 1.x, and will not be removed before 2.0. Use `${var:KEY}` in new stacks. |
 | `${secret:<provider>/<path>}` | External provider reference. Stays literal until apply or reload. No `:-` or `:+` operand. See [Providers](#providers). |
 
 Variable expansion is applied to string values across all configuration sections including `env`, `token`, `url`, MCP-server and resource `volumes` entries, `configs` `content` and `file` paths, and values merged from an override file. A `${var:KEY}` whose every consumer is a server or resource with `enabled: false` does not block apply when a store is present. A key with any enabled consumer still refuses with `missing variable(s)`.

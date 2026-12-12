@@ -55,8 +55,7 @@ function highlightYAMLLine(line: string): HighlightedToken[] {
       else if (/^\s*-?\d+(\.\d+)?$/.test(value.trim())) {
         tokens.push({ text: value, className: 'text-primary' });
       }
-      // Variable store references (canonical ${var:KEY}; ${vault:KEY} still
-      // accepted while the deprecation alias is in effect).
+      // Match both the canonical ${var:KEY} and its supported alias ${vault:KEY}.
       else if (value.includes('${vault:') || value.includes('${var:')) {
         tokens.push({ text: value, className: 'text-status-pending' });
       }

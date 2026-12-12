@@ -16,7 +16,7 @@ Manage secrets and configuration with `gridctl var` instead of exporting environ
 | `providers.yaml` | External `exec` and `onepassword` providers with `${secret:}` references |
 
 > [!WARNING]
-> The `gridctl vault` command was removed in v1.0.0-rc.11 in favor of `gridctl var`, which takes the same subcommands and flags. The `${vault:KEY}` reference syntax is a deprecated alias for `${var:KEY}`; it resolves through the same store and is removed at v1.0. New stacks should use `var`.
+> The `gridctl vault` command was removed in v1.0.0-rc.11 in favor of `gridctl var`, which takes the same subcommands and flags. The `${vault:KEY}` reference syntax is a deprecated alias for `${var:KEY}`; it resolves through the same store and remains supported through 1.x. New stacks should use `var`.
 
 ## 💡 Concepts
 
