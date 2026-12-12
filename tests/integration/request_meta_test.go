@@ -64,9 +64,9 @@ func assertTraceKeysStripped(t *testing.T, name string, direct, gateway []byte) 
 
 // TestRequestMeta_LocalProcess registers the stdio fixture with
 // -echo-params as a local process and reads the tools/call params the
-// server received: client keys and argument numbers arrive unchanged,
-// the client's owned keys never do, and a stateless server receives the
-// gateway's protocol keys.
+// server received. Vendor metadata and argument numbers arrive unchanged.
+// The gateway strips the client's progressToken and values for gateway-owned
+// keys, then supplies its own protocol keys to a stateless server.
 func TestRequestMeta_LocalProcess(t *testing.T) {
 	if testing.Short() {
 		t.Skip("skipping integration test in short mode")
