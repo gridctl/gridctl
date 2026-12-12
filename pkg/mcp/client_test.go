@@ -1,6 +1,7 @@
 package mcp
 
 import (
+	"compress/gzip"
 	"context"
 	"encoding/json"
 	"errors"
@@ -11,12 +12,122 @@ import (
 	"net/http/httptest"
 	"strings"
 	"sync"
+	"sync/atomic"
 	"testing"
 	"time"
 
 	"github.com/gridctl/gridctl/pkg/jsonrpc"
 	"github.com/gridctl/gridctl/pkg/logging"
 )
+
+func TestClient_ResponseBoundHeadersOnly(t *testing.T) {
+	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		w.Header().Set("Content-Length", fmt.Sprint(maxDownstreamMessageBytes+1))
+		w.WriteHeader(http.StatusOK)
+		// Returning without a body makes any attempt to decode fail with unexpected EOF.
+	}))
+	defer srv.Close()
+	_, err := NewClient("down", srv.URL).CallTool(t.Context(), "echo", nil)
+	assertResponseBound(t, err)
+}
+
+func TestClient_ResponseBound(t *testing.T) {
+	const prefix = `{"jsonrpc":"2.0","id":1,"result":`
+	const result = `{"content":[],"padding":"`
+	const chunkSize = 1 << 20
+	chunk := strings.Repeat("X", chunkSize)
+	for _, shape := range []string{"json", "gzip", "sse-line", "sse-fields", "sse-events", "status", "rpc-error", "length", "exact", "list"} {
+		t.Run(shape, func(t *testing.T) {
+			var written atomic.Int64
+			srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+				w.Header().Set("Content-Type", "application/json")
+				var out io.Writer = w
+				start, block, end := prefix+result, chunk, `"}}`
+				switch shape {
+				case "gzip":
+					w.Header().Set("Content-Encoding", "gzip")
+					z := gzip.NewWriter(w)
+					defer z.Close()
+					out = z
+				case "sse-line", "sse-fields", "sse-events":
+					w.Header().Set("Content-Type", "text/event-stream")
+					start, end = "data: "+start, end+"\n\n"
+					if shape == "sse-fields" {
+						start = ""
+						block = strings.Repeat("data: "+chunk[:1017]+"\n", 1024)
+					}
+					if shape == "sse-events" {
+						event := `data: {"jsonrpc":"2.0","method":"notifications/message","params":{"data":"`
+						block = strings.Repeat(event+chunk[:16384-len(event)-5]+"\"}}\n\n", 64)
+						start, end = "", "data: "+prefix+`{"content":[]}}`+"\n\n"
+					}
+				case "status":
+					w.WriteHeader(http.StatusInternalServerError)
+					start, end = "", ""
+				case "rpc-error":
+					w.WriteHeader(http.StatusBadRequest)
+					_, _ = io.WriteString(w, `{"jsonrpc":"2.0","id":1,"error":{"code":-32601,"message":"missing"}}`)
+					return
+				case "length":
+					w.Header().Set("Content-Length", fmt.Sprint(64*chunkSize+len(start)+len(end)))
+				case "exact":
+					_, _ = io.WriteString(w, start)
+					_, _ = io.CopyN(w, endlessPayload{}, maxToolCallResultBytes-int64(len(result)+2))
+					_, _ = io.WriteString(w, end)
+					return
+				}
+				_, _ = io.WriteString(out, start)
+				for range 64 {
+					n, err := io.WriteString(out, block)
+					written.Add(int64(n))
+					if err != nil {
+						return
+					}
+				}
+				_, _ = io.WriteString(out, end)
+			}))
+			client := NewClient("down", srv.URL)
+			var err error
+			if shape == "list" {
+				err = client.RefreshTools(t.Context())
+			} else {
+				_, err = client.CallTool(t.Context(), "echo", nil)
+			}
+			srv.Close()
+			switch shape {
+			case "exact", "sse-events":
+				if err != nil {
+					t.Fatal(err)
+				}
+			case "status", "rpc-error":
+				var status *HTTPStatusError
+				if !errors.As(err, &status) {
+					t.Fatalf("expected HTTPStatusError, got %T", err)
+				}
+				if shape == "status" && (len(status.Body) != maxDownstreamErrorBodyBytes || strings.Count(err.Error(), "X") > maxDownstreamErrorBodyBytes) {
+					t.Fatalf("excerpt length %d", len(status.Body))
+				}
+				if shape == "rpc-error" && (status.RPCErr == nil || status.RPCErr.Code != -32601) {
+					t.Fatalf("missing RPC error: %v", err)
+				}
+			default:
+				assertResponseBound(t, err)
+			}
+			if shape != "sse-events" && shape != "gzip" && written.Load() >= 32*chunkSize {
+				t.Fatalf("wrote %d bytes before close", written.Load())
+			}
+		})
+	}
+}
+
+func assertResponseBound(t *testing.T, err error) {
+	t.Helper()
+	var large *downstreamResponseTooLargeError
+	if !errors.As(err, &large) || large.Server != "down" || large.Limit != maxDownstreamMessageBytes ||
+		!strings.Contains(err.Error(), `"down"`) || !strings.Contains(err.Error(), fmt.Sprint(maxDownstreamMessageBytes)) || strings.Contains(err.Error(), "XXXX") {
+		t.Fatalf("expected safe downstream refusal, got %.250v", err)
+	}
+}
 
 func TestClient_SendsNegotiatedProtocolVersionHeader(t *testing.T) {
 	var mu sync.Mutex

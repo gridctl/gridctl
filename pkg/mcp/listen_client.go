@@ -213,7 +213,8 @@ func (c *Client) readListenEvents(ctx context.Context, stream *listenStream, all
 	if stream == nil || stream.body == nil {
 		return errors.New("no listen stream")
 	}
-	reader := bufio.NewReaderSize(stream.body, 64*1024)
+	bounded := &downstreamReader{source: stream.body, server: c.Name(), limit: maxDownstreamMessageBytes}
+	reader := bufio.NewReaderSize(bounded, 64*1024)
 	var dataLines []string
 	sawAck := false
 	for {
@@ -224,9 +225,10 @@ func (c *Client) readListenEvents(ctx context.Context, stream *listenStream, all
 			return errStaleRegistration
 		}
 		line, err := reader.ReadBytes('\n')
-		if len(line) > 0 {
+		if len(line) > 0 && (err == nil || errors.Is(err, io.EOF)) {
 			line = bytes.TrimRight(line, "\r\n")
 			if len(line) == 0 {
+				bounded.nextEvent(reader.Buffered())
 				if len(dataLines) > 0 {
 					payload := strings.Join(dataLines, "\n")
 					dataLines = nil
@@ -241,6 +243,10 @@ func (c *Client) readListenEvents(ctx context.Context, stream *listenStream, all
 			}
 		}
 		if err != nil {
+			var large *downstreamResponseTooLargeError
+			if errors.As(err, &large) {
+				return err
+			}
 			if ctxErr := ctx.Err(); ctxErr != nil {
 				return ctxErr
 			}
@@ -554,6 +560,10 @@ func (l *listenLoop) run(ctx context.Context, g *Gateway, client *Client, kinds 
 			g.logger.Info("listen stream reconnecting", "server", l.name, "attempt", attempt)
 		}
 		acked, err := g.readDownstreamListen(ctx, l, client, kinds, attempt)
+		var large *downstreamResponseTooLargeError
+		if errors.As(err, &large) {
+			g.logger.Warn("listen event too large", "server", l.name, "limit", large.Limit)
+		}
 		if ctx.Err() != nil || !g.registrationGenIs(l.name, l.gen) {
 			return
 		}
@@ -571,7 +581,7 @@ func (l *listenLoop) run(ctx context.Context, g *Gateway, client *Client, kinds 
 			consecutive = 0
 		} else {
 			consecutive++
-			if consecutive > 1 {
+			if consecutive > 1 && large == nil {
 				g.logger.Warn("listen stream reconnect failed", "server", l.name, "attempt", attempt, "error", err)
 			}
 		}
