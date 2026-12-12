@@ -82,8 +82,11 @@ the gateway remain manual acceptance.
 README Quick Start, `examples/getting-started/quick-start.yaml`, or `gridctl init` template changes
 also require `go test ./cmd/gridctl -run 'QuickStart|InitScaffold|ReadmeHeadline'` and
 `go test -race -tags=integration -run '^TestQuickStart_' -count=1 -timeout 8m ./tests/integration`
-(Node 22 or later and npm registry access; no container runtime). The six commands on a host with
-no Docker and no Podman remain manual acceptance.
+(Node 22 or later and npm registry access; no container runtime). For #1816, the six commands
+were run by hand on Linux with no engine binary and no socket (`node:24-slim` and
+`node:22-alpine`). No automated test repeats that run. Two manual acceptance checks remain
+untested: the Quick Start on macOS with no engine and `gridctl init` followed by `gridctl apply`
+with only a release binary.
 
 Lint:
 
@@ -388,7 +391,7 @@ End-to-end for the web UI: component or React store action → shared gatewayReq
 - **VIII (Semantic versioning):** breaking means a previously valid stack file or documented invocation fails, or a machine-readable contract changes: stack schema, `--format json` and other structured output, exit codes, REST shapes, MCP wire behavior, and documented file formats such as exports and lockfiles. Human-readable text, log wording, and the UI are not versioned. A fix that matches existing documentation is a bug fix and says so in its changelog entry. During a release-candidate series, such changes ship in the next candidate.
 - **IX (Stack YAML back-compat):** new `stack.yaml` fields are optional with a default that preserves existing behavior. Renames and removals are breaking changes.
 - **X (Machine-readable CLI output):** structured commands need machine-readable output (`--format json` or equivalent) and meaningful exit codes: `0` for success, nonzero for failure. Check each command's contract; export uses `0`/`1`, while several command families distinguish `0`/`1`/`2`.
-- **XII (Secure defaults):** loopback bind by default. A listener reachable beyond loopback requires authentication and an explicit origin allowlist, and startup refuses without them unless the named insecure override is set. The allowlist governs credential-bearing requests; an enumerated public discovery document (OAuth protected resource metadata, an MCP server card) may be served to any origin when it carries no credential, session, or user data. Encrypted stores load locked.
+- **XII (Secure defaults):** loopback bind by default. A listener reachable beyond loopback requires authentication and an explicit origin allowlist, and startup refuses without them unless the named insecure override is set. The allowlist governs credential-bearing requests; an enumerated public discovery document (OAuth protected resource metadata, an MCP server card) may be served to any origin when it carries no credential, session, or user data. Encrypted stores load locked. The tool schema pin action is a written exception: an omitted action defaults to `warn`, which records drift and keeps serving the changed definitions. `block` is opt-in, and the exception must be revisited before version 2.0 is released.
 - **XIV (Structured logging):** use `log/slog` in library code; no `fmt.Println` / `log.Printf`.
 - **XV (Changelog discipline):** every user-visible change lands an entry under `[Unreleased]` in `CHANGELOG.md` in the same PR.
 - **XVI (Ownership before mutation):** client destinations (skill directories, context files, client configs) are claimed in the lockfile before any write, hand-edited drift is changed only by an explicit user command, and no credential material lands on a managed path. A file the user hands gridctl as input (a stack file, an override file, a lock file in their own checkout) is not a client destination: an explicit command may rewrite it in place, preserving what it does not understand; reconciliation may not.

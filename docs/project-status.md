@@ -88,7 +88,7 @@ Release baseline: **v1.0.0-rc.10** (see [CHANGELOG.md](../CHANGELOG.md) for rele
 | Agent IDE (`gridctl agent dev`) | Removed in v0.1.x | Use the Library workspace instead |
 | Multi-agent orchestrator (A2A) | Removed in v0.1.x | Use an external agent runtime (LangGraph, CrewAI, AutoGen, OpenAI Agents SDK) over gridctl as the MCP gateway |
 | Outbound MCP-to-A2A adapter (experimental) | Removed in v1.0.0-rc.11 | An a2a: server fails validation with a removal message; see the changelog |
-| Pack boosters (`stack.extends` in a pack manifest) | Removed in v1.0.0-rc.11 | Use a plain stack file |
+| Pack boosters (`stack.extends` in a pack manifest) | Removed in v1.0.0-rc.11 | [Copy the base stack into your own stack file or fork the base pack](packs.md#extending-another-packs-stack) |
 | Agent IDE JSONL run ledger + resume | Removed in v0.1.x | Distinct from metadata-only dispatch records included in v1.0.0-rc.2 |
 | LLM provider abstraction | Removed in v0.1.x | Was internal to the playground |
 
