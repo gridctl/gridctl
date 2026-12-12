@@ -215,20 +215,26 @@ function LocationProbe() {
 }
 
 describe('CustomNode pin drift link', () => {
-  it('navigates to the server drift view in the Pins workspace', () => {
+  it.each([
+    ['drift', 'Schema drift detected'],
+    ['blocked', 'Held: approve in Pins'],
+  ] as const)('navigates to the Pins review for %s', (pinStatus, name) => {
     // Full-card mode: the annotation renders only on expanded cards.
     useUIStore.setState({ compactCards: false });
     try {
       render(
         <MemoryRouter initialEntries={['/']}>
-          <CustomNode data={makeServerData({ name: 'zapier', pinStatus: 'drift' })} />
+          <CustomNode data={makeServerData({ name: 'zapier', pinStatus })} />
           <Routes>
             <Route path="*" element={<LocationProbe />} />
           </Routes>
         </MemoryRouter>,
       );
 
-      fireEvent.click(screen.getByRole('button', { name: /schema drift detected/i }));
+      const button = screen.getByRole('button', { name });
+      expect(button).toHaveClass('nodrag');
+      if (pinStatus === 'blocked') expect(button.title).toContain('gridctl pins approve zapier');
+      fireEvent.click(button);
 
       expect(screen.getByTestId('location')).toHaveTextContent('/pins?server=zapier&view=drift');
     } finally {
@@ -264,10 +270,10 @@ describe('CustomNode compact glyphs', () => {
     ['idle', makeServerData({ status: 'idle' }), 'Idle', true],
     ['stopped resource', stoppedResource, 'Stopped', true],
     ['disabled', makeServerData({ status: 'disabled', enabled: false }), 'Disabled', true],
-    ['blocked', makeServerData({ pinStatus: 'blocked' }), 'Blocked', false],
+    ['blocked', makeServerData({ pinStatus: 'blocked' }), 'Held, review in Pins', false],
   ])('names the %s glyph beside the node name', (_case, data, name, isState) => {
     const { container } = renderCompact(data);
-    const glyph = screen.getByRole('img', { name });
+    const glyph = screen.getByRole(isState ? 'img' : 'button', { name });
     expect(glyph.closest('[aria-hidden="true"]')).toBeNull();
     const dot = container.querySelector('[data-shape]');
     if (isState) {
@@ -305,6 +311,15 @@ describe('CustomNode compact glyphs', () => {
     expect(dot).toHaveAttribute('title', 'disabled');
     expect(dot).toHaveAttribute('data-shape', STATUS_SHAPES.disabled);
     expect(dot).not.toHaveAttribute('data-shape', STATUS_SHAPES.initializing);
+  });
+
+  it('links the held glyph to the server drift view in Pins', () => {
+    renderCompact(makeServerData({ name: 'zapier', pinStatus: 'blocked' }));
+    const button = screen.getByRole('button', { name: 'Held, review in Pins' });
+    expect(button).toHaveAttribute('data-glyph', 'blocked');
+    expect(button).toHaveClass('w-5', 'h-5', 'text-status-error', 'nodrag');
+    fireEvent.click(button);
+    expect(screen.getByTestId('location')).toHaveTextContent('/pins?server=zapier&view=drift');
   });
 
   it('links the drift glyph to the server drift view in Pins', () => {

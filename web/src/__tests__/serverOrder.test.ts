@@ -1,6 +1,7 @@
 import { describe, expect, it } from 'vitest';
 
 import { attentionBucket, orderServersByAttention } from '../lib/graph/serverOrder';
+import { withHeldServers } from '../lib/graph/nodes';
 import type { MCPServerStatus } from '../types';
 
 function makeServer(name: string, overrides: Partial<MCPServerStatus> = {}): MCPServerStatus {
@@ -22,6 +23,14 @@ function pin(status: 'pinned' | 'drift' | 'blocked' | 'approved_pending_redeploy
 const names = (servers: MCPServerStatus[]) => servers.map((s) => s.name);
 
 describe('attentionBucket', () => {
+  it('prioritizes only enabled holds', () => {
+    const enabled = makeServer('a', { pinHeld: true });
+    const disabled = makeServer('b', { pinHeld: true, enabled: false });
+    const pins = withHeldServers([enabled, disabled], null);
+    expect(attentionBucket(enabled, pins)).toBe(0);
+    expect(attentionBucket(disabled, pins)).toBe(3);
+  });
+
   it.each([
     { label: 'error', server: makeServer('a', { healthy: false }), pins: null, bucket: 0 },
     {

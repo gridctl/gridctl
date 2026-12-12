@@ -10,6 +10,7 @@ import {
   type Ref,
 } from 'react';
 import { cn } from '../../lib/cn';
+import { HeldPinCell } from '../graph/PinDriftLink';
 import { GATEWAY_NODE_ID } from '../../lib/graph/edges';
 import {
   ROW_KIND_LABELS,
@@ -359,7 +360,9 @@ export function StackTable({ filter, onClearFilter, ref }: StackTableProps) {
                       )}
                     </td>
                     <td className="px-3 py-1.5 text-text-secondary">
-                      {row.pin ? ROW_PIN_LABELS[row.pin] : EN_DASH}
+                      {row.pin === 'blocked' ? (
+                        <HeldPinCell serverName={row.name} active={row.id === effectiveActiveId} />
+                      ) : row.pin ? ROW_PIN_LABELS[row.pin] : EN_DASH}
                     </td>
                   </tr>
                 );

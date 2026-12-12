@@ -203,6 +203,7 @@ export interface MCPServerStatus {
   ssh?: boolean; // True for SSH servers
   sshHost?: string; // SSH hostname
   healthy?: boolean; // Health check result (undefined if not yet checked)
+  pinHeld?: boolean; // True while block mode withholds the server pending schema approval; omitted when false
   lastCheck?: string; // RFC3339 timestamp of last health check
   healthError?: string; // Error message if unhealthy
   // MCP protocol version the downstream server reported at initialize; absent

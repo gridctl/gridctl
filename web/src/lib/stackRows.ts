@@ -56,7 +56,7 @@ export const STACK_FACETS: ReadonlyArray<{ facet: StackFacet; label: string }> =
   { facet: 'disabled', label: 'Disabled' },
   { facet: 'linked', label: 'Linked' },
   { facet: 'drift', label: 'Pin drift' },
-  { facet: 'blocked', label: 'Pin blocked' },
+  { facet: 'blocked', label: 'Held' },
 ];
 
 export const ROW_STATE_LABELS: Record<RowState, string> = {
@@ -80,7 +80,7 @@ export const ROW_KIND_LABELS: Record<StackRowKind, string> = {
 export const ROW_PIN_LABELS: Record<StackRowPin, string> = {
   pinned: 'Pinned',
   drift: 'Drift',
-  blocked: 'Blocked',
+  blocked: 'Held',
   approved_pending_redeploy: 'Pending redeploy',
 };
 

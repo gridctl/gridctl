@@ -111,13 +111,21 @@ export function hasMixedGenerations(servers: MCPServerStatus[]): boolean {
   return generations.size > 1;
 }
 
-/** Pin state the canvas reads from a server's pin entry. */
+/** Stack pin state, including live holds reported separately from stored pins. */
 export type ServerPinState = Pick<ServerPins, 'tool_count'> & { status: ServerPins['status'] | 'blocked' };
 
-/**
- * Pin fields for a server node: present only when the server has a pin
- * entry, so a server without one carries no pinStatus key at all.
- */
+export function withHeldServers(
+  servers: readonly MCPServerStatus[],
+  pins: Record<string, ServerPinState> | null,
+): Record<string, ServerPinState> | null {
+  const held = servers.filter((server) => server.pinHeld === true);
+  if (!held.length) return pins;
+  const overrides = Object.fromEntries(held.map(({ name }) => [
+    name, { status: 'blocked' as const, tool_count: pins?.[name]?.tool_count ?? 0 },
+  ]));
+  return { ...pins, ...overrides };
+}
+
 function pinFields(
   name: string,
   pins: Record<string, ServerPinState> | null | undefined,

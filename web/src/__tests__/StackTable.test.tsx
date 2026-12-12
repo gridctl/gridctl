@@ -3,6 +3,7 @@ import '@testing-library/jest-dom';
 import { act, cleanup, fireEvent, render, screen, within } from '@testing-library/react';
 import type { Node } from '@xyflow/react';
 import { createRef } from 'react';
+import { MemoryRouter, useLocation } from 'react-router';
 import { StackTable, type StackTableHandle } from '../components/stack/StackTable';
 import { useStackStore } from '../stores/useStackStore';
 import { useUIStore } from '../stores/useUIStore';
@@ -59,6 +60,31 @@ beforeEach(() => {
 });
 
 describe('StackTable', () => {
+  it('opens the held server review without selecting the row, even without pins', () => {
+    function Location() {
+      const { pathname, search } = useLocation();
+      return <output>{pathname}{search}</output>;
+    }
+    useStackStore.getState().setGatewayStatus({
+      gateway: { name: 'gw', version: '1' },
+      'mcp-servers': ['alpha', 'beta'].map((name) => ({
+        name, initialized: true, transport: 'http', tools: [], toolCount: 0, pinHeld: true,
+      })),
+    });
+    render(<MemoryRouter><StackTable filter={EMPTY_STACK_FILTER} onClearFilter={() => {}} /><Location /></MemoryRouter>);
+    const button = screen.getByRole('button', { name: /Held.*alpha.*Pins/ });
+    expect(button.closest('td')).toHaveTextContent(/^Held$/);
+    expect(button.tabIndex).toBe(0);
+    expect(screen.getByRole('button', { name: /Held.*beta.*Pins/ }).tabIndex).toBe(-1);
+    fireEvent.keyDown(screen.getByRole('button', { name: 'alpha' }), { key: 'ArrowDown' });
+    expect(button.tabIndex).toBe(-1);
+    fireEvent.keyDown(screen.getByRole('button', { name: 'beta' }), { key: 'ArrowUp' });
+    expect(button.tabIndex).toBe(0);
+    fireEvent.click(button);
+    expect(screen.getByText('/pins?server=alpha&view=drift')).toBeInTheDocument();
+    expect(useStackStore.getState().selectedNodeId).toBeNull();
+  });
+
   it('renders the seven headers and one row per server, resource, and client', () => {
     render(<StackTable filter={EMPTY_STACK_FILTER} onClearFilter={() => {}} />);
     expect(screen.getAllByRole('columnheader').map((h) => h.textContent?.replace(/[↑↓]/g, ''))).toEqual([

@@ -35,6 +35,7 @@ function server(i) {
   const base = {
     name: name(i), transport: 'http', endpoint: `http://127.0.0.1:9/${name(i)}`,
     initialized: true, healthy: true, toolCount: 2, tools: ['read', 'write'],
+    ...(BLOCKED.has(i) ? { pinHeld: true } : {}),
   };
   if (UNHEALTHY.has(i)) return { ...base, healthy: false, healthError: 'connection refused' };
   if (NEEDS_AUTH.has(i)) return { ...base, external: true, healthy: false, authStatus: 'needs_auth' };
@@ -96,7 +97,7 @@ function fixtureBody(path) {
       stack_name: 'fixture',
     };
     case '/api/pins': return Object.fromEntries(servers.map((s, i) => [s.name, serverPin(
-      caseDrift ? (caseDrift.has(s.name) ? 'drift' : 'pinned') : (DRIFT.has(i) ? 'drift' : BLOCKED.has(i) ? 'blocked' : 'pinned'),
+      caseDrift ? (caseDrift.has(s.name) ? 'drift' : 'pinned') : (DRIFT.has(i) || BLOCKED.has(i) ? 'drift' : 'pinned'),
     )]));
     case '/api/clients': return fixtureClients();
     case '/api/tools': return { tools: [] };

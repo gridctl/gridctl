@@ -1,43 +1,71 @@
 import { useGuardedNavigate } from '../../hooks/useGuardedNavigate';
-import { LockOpen } from 'lucide-react';
+import { COMPACT_GLYPH_ICONS, COMPACT_GLYPH_COLORS } from './compactGlyphs';
+import { ROW_PIN_LABELS } from '../../lib/stackRows';
 import type { MouseEvent } from 'react';
 
-// PinDriftLink is the drift annotation on Stack canvas server nodes, a deep
-// link into the Pins workspace's drift panel: a strip on full cards and a
-// 20 px icon button in the compact header. Lives in its own module so the
-// navigate hook (router context) is only required when a drift is actually
-// rendered, keeping router-free CustomNode renders (and tests) working.
-// `nodrag` keeps the click a clean activation instead of a canvas drag start.
-export function PinDriftLink({ serverName, compact = false }: { serverName: string; compact?: boolean }) {
+// Only cards and rows with a review action need router context.
+function usePinReview(serverName: string) {
   const navigate = useGuardedNavigate();
-  const onClick = (e: MouseEvent) => {
+  return (e: MouseEvent) => {
     e.stopPropagation();
     navigate(`/pins?server=${encodeURIComponent(serverName)}&view=drift`);
   };
-  const title = 'Review the drift diff in the Pins workspace';
+}
+
+export function HeldPinCell({ serverName, active }: { serverName: string; active: boolean }) {
+  const onClick = usePinReview(serverName);
+  return (
+    <button
+      type="button"
+      aria-label={`Held, review ${serverName} in Pins`}
+      tabIndex={active ? 0 : -1}
+      onClick={onClick}
+      className="text-status-error underline cursor-pointer"
+    >
+      {ROW_PIN_LABELS.blocked}
+    </button>
+  );
+}
+
+export function PinDriftLink({ serverName, compact = false, held = false }: {
+  serverName: string;
+  compact?: boolean;
+  held?: boolean;
+}) {
+  const onClick = usePinReview(serverName);
+  const kind = held ? 'blocked' : 'drift';
+  const Icon = COMPACT_GLYPH_ICONS[kind];
+  const title = held
+    ? `Held until schema approval. Review in Pins or run gridctl pins approve ${serverName}`
+    : 'Review the drift diff in the Pins workspace';
   if (compact) {
     return (
       <button
         type="button"
         onClick={onClick}
         title={title}
-        aria-label="Schema drift detected, review in Pins"
-        data-glyph="drift"
-        className="hit-target nodrag flex-shrink-0 flex items-center justify-center w-5 h-5 rounded-md text-status-pending hover:bg-status-pending/10 transition-colors cursor-pointer"
+        aria-label={held ? 'Held, review in Pins' : 'Schema drift detected, review in Pins'}
+        data-glyph={kind}
+        className={`hit-target nodrag flex-shrink-0 flex items-center justify-center w-5 h-5 rounded-md transition-colors cursor-pointer ${COMPACT_GLYPH_COLORS[kind]} ${held ? 'hover:bg-status-error/10' : 'hover:bg-status-pending/10'}`}
       >
-        <LockOpen size={12} aria-hidden="true" />
+        <Icon size={12} aria-hidden="true" />
       </button>
     );
   }
   return (
     <button
+      type="button"
       onClick={onClick}
       title={title}
-      className="nodrag w-full flex items-center gap-1.5 px-2 py-1.5 rounded-md bg-status-pending/5 border border-status-pending/15 hover:bg-status-pending/10 hover:border-status-pending/30 transition-colors cursor-pointer text-left"
+      className={`nodrag w-full flex items-center gap-1.5 px-2 py-1.5 rounded-md border transition-colors cursor-pointer text-left ${
+        held
+          ? 'bg-status-error/5 border-status-error/15 hover:bg-status-error/10 hover:border-status-error/30'
+          : 'bg-status-pending/5 border-status-pending/15 hover:bg-status-pending/10 hover:border-status-pending/30'
+      }`}
     >
-      <LockOpen size={11} className="text-status-pending flex-shrink-0" />
-      <span className="text-xs text-status-pending/80 font-mono truncate">
-        Schema drift detected
+      <Icon size={11} className={`${COMPACT_GLYPH_COLORS[kind]} flex-shrink-0`} />
+      <span className={`text-xs font-mono truncate ${held ? 'text-status-error/80' : 'text-status-pending/80'}`}>
+        {held ? 'Held: approve in Pins' : 'Schema drift detected'}
       </span>
     </button>
   );
