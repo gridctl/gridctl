@@ -4,6 +4,10 @@ All notable changes to gridctl will be documented in this file.
 
 ## [Unreleased]
 
+### Documentation
+
+- Follow the first tool call with a no-container policy denial and recovery exercise, review changed definitions, and share stack and instruction files through Git.
+
 ## [1.0.0-rc.11] - 2026-12-12
 
 ### Security

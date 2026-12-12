@@ -1,14 +1,10 @@
 # Examples
 
-Example stacks demonstrating Gridctl patterns and capabilities.
+Choose a live exercise to test calls, or a configuration sketch to review before supplying your own servers.
 
 ## 🚀 Quick Start
 
-```bash
-gridctl apply examples/getting-started/quick-start.yaml
-```
-
-The quick start needs Node.js 24 or later for `npx` and no container engine. The first container example is `python-sources/pypi.yaml` (Docker or Podman).
+Follow the [first call through teardown](../README.md#-quick-start) with Node.js 24+, `npx`, and npm access. Then [block one listed tool](access-control/README.md#block-one-listed-tool) from a Linux checkout. Both exercises use a live local process without a container engine.
 
 ## 📁 Categories
 
@@ -25,14 +21,14 @@ The quick start needs Node.js 24 or later for `npx` and no container engine. The
 | [Stack declaration policy](stack-declaration-policy/) | Opt-in included in v1.0.0-rc.2: offline `validate --policy` fixture, policy file, and CI workflow design |
 | [🔗 openapi/](openapi/) | Turn REST APIs into MCP tools via OpenAPI specs |
 | [MCP Apps](mcp-apps/) | Remote MCP App server with the UI client extension |
-| [🔐 access-control/](access-control/) | Tool filtering, per-tool call policy, and per-client scoping |
+| [🔐 access-control/](access-control/) | [Live denial and recovery](access-control/README.md#block-one-listed-tool); Alpine sketches for inventory, policy, and profiles |
 | [⚡ code-mode/](code-mode/) | Reduce context window with search + execute, or with deferred `search_tools` and `call_tool` |
 | [🔒 gateways/](gateways/) | Bridge to existing infrastructure |
 | [🖇️ declarative-link/](declarative-link/) | Auto-link LLM clients on apply with a `link:` block |
 | [🔑 secrets-vault/](secrets-vault/) | Encrypted variables, variable sets, and external secret providers |
 | [📈 autoscale/](autoscale/) | Reactive autoscaling of MCP server replicas |
-| [🧳 portable-stack/](portable-stack/) | Stack that stays committable by keeping every per-environment value in the variable store |
-| [🎒 portable-pack/](portable-pack/) | Pack repo: skills, agents, a Claude Code hook, rules, a local-process stack, and a commented external source example behind one `gridctl-pack.yaml` |
+| [🧳 portable-stack/](portable-stack/) | Configuration sketch with local variable references and private image placeholders |
+| [🎒 portable-pack/](portable-pack/) | Pack layout with a sleeping command and commented external source |
 | [🔭 tracing/](tracing/) | Distributed tracing, OTLP trace export, and opt-in OTLP metrics |
 | [Run records](runs/) | Included in v1.0.0-rc.2: opt-in metadata-only persisted dispatch records |
 | [📋 registry/](registry/) | Skills and agents registry ([agentskills.io](https://agentskills.io) spec) |
@@ -40,25 +36,21 @@ The quick start needs Node.js 24 or later for `npx` and no container engine. The
 
 ## 🎬 Recommended Path
 
-1. **Start here**: `getting-started/quick-start.yaml` - a live tool with no container engine (the pinned MCP reference server as a local process, schema pinning set to `block`)
-2. **First container**: `python-sources/pypi.yaml` - the first container example that serves a tool (`fetch` from pinned `mcp-server-fetch` 2026.8.18); then `daily.yaml` for PyPI and Git together
-3. **Stack structure**: `getting-started/mcp-basic.yaml` - networking and tool filtering with digest-pinned alpine placeholders (no live tool)
-4. **Real MCP servers**: `transports/local-mcp.yaml` - actual MCP server logic via stdio transport
-5. **Platforms**: `platforms/github-mcp.yaml` - third-party MCP servers
-6. **OpenAPI**: `openapi/openapi-basic.yaml` - turn any REST API into MCP tools
-7. **Registry**: `registry/registry-basic.yaml` - Skills as MCP prompts, resources, and Skills over MCP manifests (imports also discover agents)
-8. **Packs**: `portable-pack/` - one manifest importing skills, agents, a Claude Code hook, rules, and a local-process stack as a unit, with a commented external source example
-9. **Scaling**: `autoscale/autoscale-basic.yaml` - reactive autoscaling of MCP replicas
-
-> **Note:** Getting-started structure examples use digest-pinned `alpine:3.22` placeholders (`sleep`) to focus on infrastructure concepts, not MCP server logic. `getting-started/quick-start.yaml` serves a live tool as a local process; the first container example that serves a tool is `python-sources/pypi.yaml`.
-> Transport and platform examples include real MCP server implementations.
+1. [Call Everything and destroy the stack](../README.md#-quick-start). The pinned server exposes two tools.
+2. [Keep both names visible and refuse one call](access-control/README.md#block-one-listed-tool). The separate Alpine YAML sketches sleep and serve no tools.
+3. [Review a changed definition](../docs/security/practical-guide.md#review-a-changed-server) on a controlled test server with blocking pins. For an existing hold, start at status.
+4. [Share just a stack](portable-stack/) with values supplied locally. Replace the private images before deploying.
+5. [Prepare a pack](portable-pack/) for [teammates](../docs/packs.md#install-a-reviewed-pack). The example needs `sh` and `sleep`; it won't answer MCP calls.
+6. Optionally [build a Python container](python-sources/pypi.yaml) with Docker or Podman and PyPI access to try a live `fetch` tool.
 
 ## 📊 Feature Matrix
 
 | Example | Transport | Demonstrates |
 |---------|-----------|--------------|
 | quick-start | stdio (host process) | Pinned reference server via npx, tool allowlist, schema pinning `block`, no container engine |
-| mcp-basic | http (containers) | Multiple servers, tool filtering |
+| [Policy lab](access-control/README.md#block-one-listed-tool) | stdio (host process) | Live denial and recovery on Linux |
+| [Pin review](../docs/security/practical-guide.md#review-a-changed-server) | Operator-controlled server | Server-wide hold, diff, conditional approval, and rediscovery |
+| mcp-basic | http (containers) | Multiple sleeping Alpine placeholders, tool filtering |
 | skills-basic | http (container) | Skills registry alongside a stack |
 | local-mcp | stdio | Local host processes |
 | ssh-mcp | ssh+stdio | Remote servers over SSH |
@@ -78,9 +70,9 @@ The quick start needs Node.js 24 or later for `npx` and no container engine. The
 | openapi-basic | openapi | REST API as MCP tools, operation filtering |
 | openapi-auth | openapi | Bearer, header, query, OAuth2, basic auth, and mTLS |
 | mcp-apps/stack | http (remote URL) | Downstream resources and prompts, MCP Apps client extension |
-| tool-filtering | http (containers) | Server-level tool whitelists |
+| tool-filtering | http (containers) | Alpine sketch: server-level tool whitelists |
 | read-only-secrets | http (container) | Per-tool `policy:` that blocks `vault__*` and allows `vault__list_paths`; alpine placeholder |
-| per-client-scoping | http (containers) | `clients:` blocks restricting servers and tools per client |
+| per-client-scoping | http (containers) | Alpine sketch: `clients:` blocks restricting servers and tools per client |
 | code-mode-basic | http (containers) | Search + execute meta-tools |
 | deferred-discovery | http (container) | Deferred `search_tools` and `call_tool` without code execution; placeholder container |
 | gateway-basic | http | Gateway to an existing MCP server, tokenizer config |
@@ -100,8 +92,8 @@ The quick start needs Node.js 24 or later for `npx` and no container engine. The
 | model-preferences | http | Model preference defaults for projected skills and agents |
 | skills.yaml | - (skill sources) | Remote git skill sources; Library auto-update display, not `skill update` |
 | declarative-link | stdio (container) | `link:` block, `groups:` endpoints |
-| portable-stack | http (containers) | Committable stack, all values from the variable store |
-| portable-pack | - (pack manifest) | Skills, agents, rules, wiring, a local-process stack, and a commented external source example from one manifest |
+| portable-stack | http (containers) | Private image placeholders and local variable references |
+| portable-pack | - (pack manifest) | Skills, agents, hook, rules, wiring, sleeping stack, and commented external source |
 | declaration-policy-demo | http (container) | Offline `validate --policy` against digest-pinned images and pinning block |
 
 ## Dependency references

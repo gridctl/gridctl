@@ -1,8 +1,68 @@
 # Packs
 
-Packs are for handing a working setup to other people or to your other machines. If you are setting up your own servers on your own machine, you do not need a pack: write a stack file ([Config Schema](config-schema.md)) and run `gridctl apply`.
+If I only need servers and call policy, I share a [stack](config-schema.md#stack). A pack lets me select instruction files and gateway wiring for teammates too. Import records that selection locally. Applying it is a separate decision.
 
-A pack is a git repository carrying a `gridctl-pack.yaml` manifest at its root: a versioned selector over the repo's skills, agents, hook definitions, rule fragments, gateway wiring, and an optional stack file, so one import configures a whole team setup. `gridctl pack lock` writes `gridctl-pack.lock.yaml` so two machines import the same source commits ([Lock file](#lock-file)). Skills and agents may also come from git repositories named under `sources:`. Rules, hooks, and the stack still come from the pack repository ([Sources](#sources)). Packs are a thin composition layer. `pack add` runs the same origin pipeline as `gridctl skill add` for skills and agents (security scan, `--trust` gate, drift-safe updates); rule fragments get the same blocking scan and `--trust` gate, and `pack add` refreshes a rule whose content changed upstream, provided you have not edited it locally. A rule you have edited is reported as locally modified and left alone; take the pack's version with `gridctl ctx rm <name>` followed by `pack add`, which discards your copy. Rules installed before gridctl recorded per-rule provenance are treated as locally modified until their next `pack add` records it. `skill update` still does not cover rules; `pack add` is their update path. `pack apply` drives the same projection engines as `gridctl skill project sync` (see the [Skills guide](skills.md)), `gridctl ctx sync` (see [Global Context Sync](global-context.md)), and `gridctl project sync --kind wiring`, scoped to the pack. When the manifest names a stack, that apply starts the gateway from a pinned checkout first ([Carrying a stack](#carrying-a-stack)). Every projection a pack applies is tagged with the pack name in `~/.gridctl/project.lock.yaml`, which is what makes `pack status` and projection removal exact. `pack remove` also deletes each rule file the pack record lists, including one that was never projected. Per-command flags and exit codes are in the [CLI reference](cli-reference.md#packs). Vocabulary shared with the other guides is in [Concepts](concepts.md).
+## Prepare a team repository
+
+Use [the portable pack directory](../examples/portable-pack/) as the root of your own Git repository. This is the `network-eng` layout:
+
+```text
+gridctl-pack.yaml
+stack.yaml
+skills/incident-triage/SKILL.md
+agents/neteng-reviewer.md
+rules/network-style.md
+hooks/block-force-push/hook.json
+hooks/block-force-push/scripts/block-force-push.sh
+```
+
+Review the scripts, include any supporting files, and commit only [shared inputs](concepts.md#what-goes-in-git). The [manifest](../examples/portable-pack/gridctl-pack.yaml) comments out the external source. The [carried command](../examples/portable-pack/stack.yaml) just sleeps. It won't answer MCP calls. Replace it with a reviewed server before expecting live tools, or omit `stack:` if you manage the gateway separately.
+
+### Lock external selections
+
+If you add [external sources](#sources), review each repository and revision, replace any sample SHA, and select the intended skills or agents. Run this at the pack root:
+
+```bash
+gridctl pack lock
+```
+
+Check the resolved commits, then commit `gridctl-pack.yaml` and `gridctl-pack.lock.yaml` together. Verify the pair:
+
+```bash
+gridctl pack lock --check
+```
+
+Exit 1 indicates a stale or unresolved lock. [Refresh the lock](#lock-file) after source changes. The lock pins external commits when honored, not runtime dependencies, credentials, or approvals.
+
+## Install a reviewed pack
+
+I review the pack repository and its source lock before importing. I need a compatible Gridctl (the sample requires `>=1.0.0-rc.5`), access to each repository, local credentials and values, installed clients, and the runtime and free port for any carried stack. For `gridctl pack add <repo-url>`, substitute the reviewed pack URL below, not the Gridctl repository. Use `--ref` with a reviewed commit to avoid a moving branch. For locked sources add `--locked` to both add commands so a stale or missing lock fails instead of falling back to refs.
+
+```bash
+gridctl pack add '<repo-url>' --dry-run
+```
+
+Inspect scan findings before writing anything. `--trust` bypasses the import scan gate. Don't use it for unexplained findings. Check the [target formats](hooks.md#projection) and [skill channels](skills.md#how-skills-reach-the-model) first. `wiring: true` requests the gateway entry. Empty `clients: []` selects all detected clients for wiring. Narrow wiring with `--clients` on apply; that flag isn't a general file filter. A missing client won't be installed for you. Check unsupported and missing targets rather than assuming every resource landed.
+
+```bash
+gridctl pack add '<repo-url>'
+gridctl pack apply network-eng --dry-run
+```
+
+Stop on a partial import (exit 1), review skipped items, and check the preview. CLI apply starts a [carried stack](#carrying-a-stack) from its pinned checkout before projection. Without a stack, wiring needs an already running gateway. REST and the web UI neither launch the stack nor write the source lock.
+
+```bash
+gridctl pack apply network-eng
+gridctl pack status network-eng
+```
+
+Check the [per-client status rows](#verbs) against the intended files and wiring. Apply is additive and can partially succeed. Compare with the import report too: a skipped hook may have no status row. Teammates can have different targets, credentials, and approval histories.
+
+### Update local selections
+
+`pack add` runs the same origin pipeline as `gridctl skill add` for skills and agents (security scan, `--trust` gate, drift-safe updates); rule fragments get the same blocking scan and `--trust` gate, and `pack add` refreshes a rule whose content changed upstream, provided you have not edited it locally. A rule you have edited is reported as locally modified and left alone; take the pack's version with `gridctl ctx rm <name>` followed by `pack add`, which discards your copy. Rules installed before gridctl recorded per-rule provenance are treated as locally modified until their next `pack add` records it. `skill update` still does not cover rules; `pack add` is their update path.
+
+`pack apply` drives the same projection engines as `gridctl skill project sync` (see the [Skills guide](skills.md)), `gridctl ctx sync` (see [Global Context Sync](global-context.md)), and `gridctl project sync --kind wiring`, scoped to the pack. When the manifest names a stack, that apply starts the gateway from a pinned checkout first ([Carrying a stack](#carrying-a-stack)). Every projection a pack applies is tagged with the pack name in `~/.gridctl/project.lock.yaml`, which is what makes `pack status` and projection removal exact. `pack remove` also deletes each rule file the pack record lists, including one that was never projected. Per-command flags and exit codes are in the [CLI reference](cli-reference.md#packs). Vocabulary shared with the other guides is in [Concepts](concepts.md).
 
 ## Manifest
 
