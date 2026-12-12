@@ -156,7 +156,7 @@ Status rows for rules report per-client projection state once a pack is applied 
 
 ## Extending another pack's stack
 
-Pack boosters were removed in `v1.0.0-rc.11`. A manifest that declares `stack.extends` is refused by `pack add` (including `--dry-run`), preview, and `pack lock` with `stack.extends: pack boosters were removed in v1.0.0-rc.11; move the fragment's mcp-servers, resources, and variables into a stack file`. The replacement is a plain stack file: copy the fragment's `mcp-servers`, `resources`, and `variables` into your own stack file or into the base pack's stack.
+Pack boosters were removed in `v1.0.0-rc.11`. A manifest that declares `stack.extends` is refused by `pack add` (including `--dry-run`), preview, and `pack lock` with `stack.extends: pack boosters were removed in v1.0.0-rc.11; move the fragment's mcp-servers, resources, and variables into a stack file`. The pack [override file](config-schema.md#override-files) cannot add a server to a pack-carried stack. To keep one gateway, copy the base pack's stack into your own stack file, add the fragment's `mcp-servers`, `resources`, and `variables`, and apply that file yourself. The copy no longer follows updates to the base pack. Alternatively, fork the base pack and add the fragment's entries to its stack.
 
 A pack imported as a booster by an earlier release keeps its record. `pack status` shows a `stale` stack row on it and a `stale` `fragment` row on its base, each with `gridctl pack remove <booster>`. `pack apply <booster>` exits 1 and projects nothing. `pack apply <base>` reports the stack row as `error` and does not touch the daemon until every such record is gone. The base daemon keeps running the composed file until then. Clear it with:
 
