@@ -119,6 +119,14 @@ until the user picks one); with no choice, more than
 Access Lens always uses the graph. `/` focuses the filter outside fields and
 dialogs.
 
+`layoutStackGraph` uses `withHeldServers` to apply `pinHeld` from `/api/status`
+before ordering servers and building nodes. The `blocked` state (Held in the
+UI) exists only in Stack, even for a server missing from `/api/pins`.
+`usePinsStore` keeps the reported pin status for drift alerts and Pins.
+`graph/PinDriftLink.tsx` opens the server's drift review from either card
+style or the table's Held button without selecting the node. Only the active
+row's Held button is in the tab order.
+
 AppShell owns the only in-shell `<main>`. A workspace root that used to
 render `<main>` is a `<section aria-labelledby>` with one `<h1>`, rendered
 visibly by `WorkspaceHeader` in every state (loading and failed included).
