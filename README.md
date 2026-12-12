@@ -24,13 +24,11 @@
 
 ## ⚡️ Why gridctl
 
-If I've already configured GitHub, GitLab, and Jira for Claude Code, I'd rather not do it all over again for Cursor.
+Gridctl lets multiple AI assistants share local and remote [Model Context Protocol (MCP)](https://modelcontextprotocol.io/) servers. Define the servers for GitHub, GitLab, and Jira in `stack.yaml`, then [connect Claude Code and Cursor](#connect-assistants) to the same gateway. To add another server, update the stack once instead of editing each assistant's configuration.
 
-With Gridctl, I define my local and remote [Model Context Protocol (MCP)](https://modelcontextprotocol.io/) servers in a YAML file and [point both assistants at the same gateway](#connect-assistants). Skills and instructions can live alongside the stack in Git. Gridctl installs those files separately in the assistants that support them.
+The gateway enforces tool access policies on calls that pass through it. If a Vault server exposes separate tools for listing paths and reading secrets, [one policy](#restrict-one-tool) can allow both assistants to list paths and block them from reading secrets. Vault permissions still govern direct access.
 
-I may want my assistant to list paths in Vault. That doesn't mean I want it reading the secrets behind those paths.
-
-If the Vault server exposes those operations as separate tools, I can [set that policy once](#restrict-one-tool) for both clients. Gridctl checks calls that pass through the gateway. Vault permissions still matter if someone connects directly.
+Keep skills and instructions alongside the stack in Git. Gridctl installs those files separately in the assistants that support them.
 
 ### Stack as code
 
@@ -156,7 +154,7 @@ $ echo $?
 1
 ```
 
-That approach leaves every other tool available. For Vault, I'd do the opposite. Suppose the server exposes `list_paths` and `read_secret`. I'd block every tool on that server and make one exception:
+The policy example blocks one tool and leaves `echo` available. Now suppose a Vault server exposes `list_paths` and `read_secret`. To allow only `list_paths`, block all tools on that server and make one exception:
 
 ```yaml
 policy:
