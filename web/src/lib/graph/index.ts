@@ -30,6 +30,7 @@ export { getNodeDimensions } from './utils';
 export {
   createGatewayNode,
   createMCPServerNodes,
+  withHeldServers,
   createResourceNodes,
   createClientNodes,
   createAllNodes,

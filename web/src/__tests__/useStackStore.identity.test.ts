@@ -73,6 +73,16 @@ describe('useStackStore graph identity', () => {
     usePinsStore.setState({ pins: null });
   });
 
+  it('keeps the drifted node across identical polls without a hold', () => {
+    usePinsStore.setState({ pins: { github: pin('drift', 1) } });
+    const payload = status([makeServer('github')]);
+    useStackStore.getState().setGatewayStatus(payload);
+    const first = useStackStore.getState().nodes.find((node) => node.id === 'mcp-github');
+    expect(first?.data.pinStatus).toBe('drift');
+    useStackStore.getState().setGatewayStatus(payload);
+    expect(useStackStore.getState().nodes.find((node) => node.id === 'mcp-github')).toBe(first);
+  });
+
   it('keeps node and edge references across an identical poll', () => {
     const payload = status([makeServer('github'), makeServer('jira')]);
     useStackStore.getState().setGatewayStatus(payload);

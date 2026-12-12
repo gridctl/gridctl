@@ -10,6 +10,7 @@ import {
   type Ref,
 } from 'react';
 import { cn } from '../../lib/cn';
+import { HeldPinCell } from '../graph/PinDriftLink';
 import { GATEWAY_NODE_ID } from '../../lib/graph/edges';
 import {
   ROW_KIND_LABELS,
@@ -153,10 +154,8 @@ export function StackTable({ filter, onClearFilter, ref }: StackTableProps) {
     if (event.altKey || event.ctrlKey || event.metaKey || event.shiftKey) return;
     const target = event.target;
     if (!(target instanceof HTMLElement)) return;
-    const id = target.getAttribute(ROW_ID_ATTR);
-    if (!id) return;
-    const index = visible.findIndex((row) => row.id === id);
-    if (index === -1) return;
+    const index = target.closest('tr')?.sectionRowIndex;
+    if (index === undefined || index < 0 || index >= visible.length) return;
     const last = visible.length - 1;
     let next: number;
     switch (event.key) {
@@ -359,7 +358,9 @@ export function StackTable({ filter, onClearFilter, ref }: StackTableProps) {
                       )}
                     </td>
                     <td className="px-3 py-1.5 text-text-secondary">
-                      {row.pin ? ROW_PIN_LABELS[row.pin] : EN_DASH}
+                      {row.pin === 'blocked' ? (
+                        <HeldPinCell serverName={row.name} active={row.id === effectiveActiveId} />
+                      ) : row.pin ? ROW_PIN_LABELS[row.pin] : EN_DASH}
                     </td>
                   </tr>
                 );

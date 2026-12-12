@@ -2,6 +2,8 @@ import { describe, expect, it } from 'vitest';
 import type { Node } from '@xyflow/react';
 import {
   STACK_TABLE_AUTO_THRESHOLD,
+  ROW_PIN_LABELS,
+  STACK_FACETS,
   attentionRank,
   buildStackRows,
   facetCounts,
@@ -69,6 +71,8 @@ describe('buildStackRows', () => {
 
   it('keeps all four pin values', () => {
     const pins = ['pinned', 'drift', 'blocked', 'approved_pending_redeploy'];
+    expect(ROW_PIN_LABELS.blocked).toBe('Held');
+    expect(STACK_FACETS.find(({ facet }) => facet === 'blocked')?.label).toBe('Held');
     const rows = buildStackRows(pins.map((p) => node(`mcp-${p}`, { type: 'mcp-server', name: p, status: 'running', pinStatus: p })));
     expect(rows.map((r) => r.pin)).toEqual(pins);
   });

@@ -8,6 +8,7 @@ import {
   type AutoscaleDecision,
 } from '../stores/useStackStore';
 import type { GatewayStatus, MCPServerStatus, AutoscaleStatus } from '../types';
+import { usePinsStore } from '../stores/usePinsStore';
 
 function makeServer(overrides: Partial<MCPServerStatus> = {}, autoscale?: AutoscaleStatus): MCPServerStatus {
   return {
@@ -33,6 +34,29 @@ function as(overrides: Partial<AutoscaleStatus> = {}): AutoscaleStatus {
     ...overrides,
   };
 }
+
+it('orders a held node before authorization and healthy nodes without changing stored drift', ({ onTestFinished }) => {
+  const previous = usePinsStore.getState().pins;
+  onTestFinished(() => { usePinsStore.setState({ pins: previous }); });
+  usePinsStore.setState({ pins: { srv: {
+    status: 'drift', tool_count: 2, server_hash: 'abc', tools: {}, pinned_at: '', last_verified_at: '',
+  } } });
+  const payload: GatewayStatus = {
+    gateway: { name: 'gw', version: '1' },
+    'mcp-servers': [
+      makeServer({ healthy: true }),
+      makeServer({ name: 'srv', healthy: true, pinHeld: true }),
+      makeServer({ name: 'auth', authStatus: 'needs_auth' }),
+    ],
+  };
+  useStackStore.getState().setGatewayStatus(payload);
+  const servers = () => useStackStore.getState().nodes.filter((node) => node.id.startsWith('mcp-'));
+  expect(servers().map((node) => node.id)).toEqual(['mcp-srv', 'mcp-auth', 'mcp-srv-a']);
+  expect(servers()[0].data.pinStatus).toBe('blocked');
+  expect(usePinsStore.getState().pins?.srv.status).toBe('drift');
+  useStackStore.getState().setGatewayStatus({ ...payload, 'mcp-servers': [makeServer({ name: 'srv', healthy: true })] });
+  expect(servers()[0].data.pinStatus).toBe('drift');
+});
 
 describe('setGatewayStatus tool discovery', () => {
   beforeEach(() => {

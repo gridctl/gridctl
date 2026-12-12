@@ -64,7 +64,7 @@ describe('compactPinGlyph', () => {
 describe('GLYPH_META', () => {
   it('labels every glyph kind', () => {
     expect(Object.values(GLYPH_META).map((m) => m.label)).toEqual([
-      'Disabled', 'Needs authorization', 'Error', 'Restarting', 'Initializing', 'Stopped', 'Idle', 'Schema drift', 'Blocked',
+      'Disabled', 'Needs authorization', 'Error', 'Restarting', 'Initializing', 'Stopped', 'Idle', 'Schema drift', 'Held',
     ]);
   });
 });

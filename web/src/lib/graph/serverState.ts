@@ -44,7 +44,7 @@ export const GLYPH_META: Record<CompactGlyphKind, { label: string; description: 
   stopped: { label: 'Stopped', description: 'Not running' },
   idle: { label: 'Idle', description: 'Autoscaled to zero replicas' },
   drift: { label: 'Schema drift', description: 'Tool definitions changed since pinning; click to review in Pins' },
-  blocked: { label: 'Blocked', description: 'Schema pin enforcement refuses its tool calls until the drift is reviewed' },
+  blocked: { label: 'Held', description: 'Withheld from clients until its schema drift is approved; click to review in Pins' },
 };
 
 export function retryInSeconds(iso: string | undefined, now: number): string | undefined {

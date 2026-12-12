@@ -1,6 +1,6 @@
 import { createElement, memo } from 'react';
 import { Handle, Position } from '@xyflow/react';
-import { Terminal, Box, Hash, Globe, Wifi, Server, Cpu, KeyRound, HeartPulse, FileJson, FileOutput, Filter, Lock, ChevronRight, ChevronDown, Power, ArrowUp, ArrowDown } from 'lucide-react';
+import { Terminal, Box, Hash, Globe, Wifi, Server, Cpu, KeyRound, HeartPulse, FileJson, FileOutput, Filter, ChevronRight, ChevronDown, Power, ArrowUp, ArrowDown } from 'lucide-react';
 import { cn } from '../../lib/cn';
 import { PinDriftLink } from './PinDriftLink';
 import { COMPACT_GLYPH_COLORS, COMPACT_GLYPH_ICONS } from './compactGlyphs';
@@ -188,8 +188,7 @@ const CustomNode = memo(({ data, selected }: CustomNodeProps) => {
             {data.name}
           </span>
           {isCompact && stateGlyph && <CompactGlyph kind={stateGlyph} title={stateGlyphTitle} />}
-          {isCompact && pinGlyph === 'drift' && <PinDriftLink serverName={data.name} compact />}
-          {isCompact && pinGlyph === 'blocked' && <CompactGlyph kind="blocked" />}
+          {isCompact && pinGlyph && <PinDriftLink serverName={data.name} held={pinGlyph === 'blocked'} compact />}
         </div>
 
         <div className="flex items-center gap-2 flex-shrink-0">
@@ -415,18 +414,8 @@ const CustomNode = memo(({ data, selected }: CustomNodeProps) => {
             </div>
           )}
 
-          {/* Pin drift indicator */}
-          {isServer && !isCompact && (data as MCPServerNodeData).pinStatus === 'drift' && (
-            <PinDriftLink serverName={data.name} />
-          )}
-          {/* Pin blocked indicator */}
-          {isServer && !isCompact && (data as MCPServerNodeData).pinStatus === 'blocked' && (
-            <div className="flex items-center gap-1.5 px-2 py-1.5 rounded-md bg-status-error/5 border border-status-error/15">
-              <Lock size={11} className="text-status-error flex-shrink-0" />
-              <span className="text-xs text-status-error/80 font-mono truncate">
-                Blocked — schema drift
-              </span>
-            </div>
+          {!isCompact && pinGlyph && (
+            <PinDriftLink serverName={data.name} held={pinGlyph === 'blocked'} />
           )}
 
           {/* Status Badge + Type indicator */}

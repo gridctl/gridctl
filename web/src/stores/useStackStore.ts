@@ -18,6 +18,7 @@ import { transformToNodesAndEdges } from '../lib/transform';
 import { showToast } from '../components/ui/Toast';
 import { appendToolFanout } from '../lib/graph/toolFanout';
 import { orderServersByAttention } from '../lib/graph/serverOrder';
+import { withHeldServers } from '../lib/graph/nodes';
 import { reuseGraphIdentities, structurallyEqual } from '../lib/graph/identity';
 import { useRegistryStore } from './useRegistryStore';
 import { useUIStore } from './useUIStore';
@@ -162,7 +163,7 @@ function layoutStackGraph(
   compact: boolean,
 ): { nodes: Node[]; edges: Edge[] } {
   const { mcpServers, resources, clients, sessions, codeMode, toolDiscovery } = state;
-  const pins = usePinsStore.getState().pins;
+  const pins = withHeldServers(mcpServers, usePinsStore.getState().pins);
   return transformToNodesAndEdges(
     gatewayInfo,
     orderServersByAttention(mcpServers, pins),
