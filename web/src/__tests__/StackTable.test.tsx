@@ -76,7 +76,9 @@ describe('StackTable', () => {
     expect(button.closest('td')).toHaveTextContent(/^Held$/);
     expect(button.tabIndex).toBe(0);
     expect(screen.getByRole('button', { name: /Held.*beta.*Pins/ }).tabIndex).toBe(-1);
-    fireEvent.keyDown(screen.getByRole('button', { name: 'alpha' }), { key: 'ArrowDown' });
+    button.focus();
+    fireEvent.keyDown(button, { key: 'ArrowDown' });
+    expect(screen.getByRole('button', { name: 'beta' })).toHaveFocus();
     expect(button.tabIndex).toBe(-1);
     fireEvent.keyDown(screen.getByRole('button', { name: 'beta' }), { key: 'ArrowUp' });
     expect(button.tabIndex).toBe(0);

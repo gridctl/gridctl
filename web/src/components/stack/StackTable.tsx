@@ -154,10 +154,8 @@ export function StackTable({ filter, onClearFilter, ref }: StackTableProps) {
     if (event.altKey || event.ctrlKey || event.metaKey || event.shiftKey) return;
     const target = event.target;
     if (!(target instanceof HTMLElement)) return;
-    const id = target.getAttribute(ROW_ID_ATTR);
-    if (!id) return;
-    const index = visible.findIndex((row) => row.id === id);
-    if (index === -1) return;
+    const index = target.closest('tr')?.sectionRowIndex;
+    if (index === undefined || index < 0 || index >= visible.length) return;
     const last = visible.length - 1;
     let next: number;
     switch (event.key) {
