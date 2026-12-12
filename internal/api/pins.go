@@ -307,12 +307,11 @@ func (s *Server) handlePinsDiff(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 
-	client := s.gateway.Router().GetClient(serverName)
-	if client == nil {
+	tools, ok := s.gateway.PinSurfaceTools(serverName)
+	if !ok {
 		writeJSONError(w, "Server not found in gateway: "+serverName, http.StatusNotFound)
 		return
 	}
-	tools := client.Tools()
 	vr, err := store.Verify(serverName, tools)
 	if err != nil {
 		writeJSONError(w, "Failed to compute diff: "+err.Error(), http.StatusInternalServerError)
@@ -461,14 +460,11 @@ func (s *Server) handleApprovePins(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 
-	// Fetch the current live tools from the gateway router.
-	client := s.gateway.Router().GetClient(serverName)
-	if client == nil {
+	tools, ok := s.gateway.PinSurfaceTools(serverName)
+	if !ok {
 		writeJSONError(w, "Server not found in gateway: "+serverName, http.StatusNotFound)
 		return
 	}
-	tools := client.Tools()
-
 	if body.ExpectedServerHash != "" {
 		liveHash, err := pins.HashTools(tools)
 		if err != nil {
@@ -533,10 +529,9 @@ func (s *Server) handleResetPins(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 
-	// A held registered server with a live client is re-pinned on first use
-	// and released, including when that replica is unhealthy. A registered
-	// server with no live client is not re-verified and stays held. A
-	// server that is not held keeps the lazy re-pin on the next verify.
+	// Re-pin a held server against the listed surface, including an
+	// unhealthy first replica or the cache at zero replicas. Without
+	// either it stays held. Unheld servers re-pin on the next verify.
 	if s.gateway != nil && s.gateway.ServerPinHeld(serverName) && s.gateway.Router().GetReplicaSet(serverName) != nil {
 		if err := s.gateway.ReverifyServerPins(r.Context(), serverName); err != nil {
 			writeJSONError(w, fmt.Sprintf("Pins reset, but re-verification failed; the server is still held: %v", err), http.StatusInternalServerError)

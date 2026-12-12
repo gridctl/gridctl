@@ -81,7 +81,7 @@ Use when tool calls have highly variable runtimes (e.g. some take 50ms, others t
 - **Memory multiplied by N.** Three Python MCP servers cost three Python runtimes and three sets of imported libraries. Measure before scaling past 3–4.
 - **Shared external resources stay single-threaded.** If the server holds one DB connection or one API token, replicas share the same bottleneck. They give you crash survivability but no throughput gain.
 - **Tool namespace is unchanged.** Clients still see one `junos__*` tool surface. The replica choice is invisible - never shows up in tool names, tool arguments, or response envelopes.
-- **Schema pinning stays per-server.** All replicas must expose the same tool schema. If one replica's schema drifts, the gateway logs a WARN - treat it like any other schema-drift event.
+- **Schema pinning stays per-server.** The gateway checks every autoscaled spawn against the server's pins. `warn` logs drift and keeps serving. In `block`, a drifted first replica holds the server. The gateway rejects and reaps a drifted extra replica, so it cannot scale up with those definitions until they are approved. `pins diff` and `pins approve` use the listed definitions, so a change confined to a rejected replica cannot be approved directly. Check that all replicas run the intended version.
 - **Tasks needs one replica.** A server that declares the Tasks extension (`io.modelcontextprotocol/tasks`) is offered to clients for Tasks only while it has exactly one replica. `tools/call` and the task methods pick their replicas independently, so a task created on one replica could be polled on another. With more than one replica, `server/discover` does not declare Tasks, the client's Tasks declaration is stripped on requests to that server, and status lists it as stripped. The task methods still route to the server and a compliant server refuses them with `-32021`. Autoscaling that adds a replica has the same effect. See [Tasks through the gateway](troubleshooting.md#tasks-through-the-gateway).
 
 ---
@@ -94,7 +94,7 @@ Every replica is pinged independently on the gateway's health-check interval. A 
 2. Scheduled for reconnection with exponential backoff: **1s → 2s → 4s → 8s → 16s → 30s cap**, with ±25% jitter to prevent a fleet of replicas from resynchronizing their retries.
 3. Returned to rotation on the first successful reconnect, with fresh required execution evidence for hardened containers. The backoff resets, so the next failure starts at 1s again.
 
-If **every** replica is unhealthy, tool calls return a structured error naming the server and including the per-replica failure reason. Clients see `no healthy replicas` instead of a hanging call.
+If **every** replica in a static set is unhealthy, tool calls return a structured error naming the server and including the per-replica failure reason. Clients see `no healthy replicas` instead of a hanging call. An autoscaled server can try a cold start instead.
 
 A managed stdio container uses `restart` for that recovery. Absent means `always`. `on-failure:N` (N from 1 through 4294967295) caps monitor-initiated attempts; a successful handshake does not refill the cap. A larger N fails validation.
 
@@ -253,7 +253,9 @@ at least 30s long, and decides:
    replicas in one tick to reach target, clamped at `max`. Cooldown: no
    further scale-up until `scale_up_after` has elapsed since the last one.
    *Exception:* if `current < min + warm_pool`, the cooldown is skipped so
-   the warm pool recovers eagerly after a crash.
+   the warm pool recovers eagerly after a crash. A schema-pin rejection
+   delays retries for extra replicas by `scale_up_after`, even for the
+   warm pool. An empty set can still start its first replica immediately.
 3. **Scale down** - target < current AND the rolling median has been below
    half the target for the full `scale_down_after` window. Reaps **at most
    one replica per tick**, preferring the replica with the lowest in-flight
@@ -262,9 +264,10 @@ at least 30s long, and decides:
 4. **Idle-to-zero reap** - when `idle_to_zero: true` and `min: 0` and the
    rolling window has been zero for the full `scale_down_after`, reap every
    remaining replica through the same drain protocol.
-5. **Cold start** - a tool call that arrives while the set is at zero
-   replicas (`idle_to_zero: true` reaped everything) synchronously spawns
-   the first replica before returning. The tool call blocks on that spawn.
+5. **Cold start** - when there are no healthy replicas, a tool call can
+   trigger a synchronous spawn without waiting for the scaler's retry
+   cooldown. If an unhealthy replica remains, the new one counts as an
+   extra for pin verification. A rejection fails the cold start.
 
 Every decision emits exactly one structured log line with `direction`
 (up/down/noop), `current`, `target`, `median_in_flight`, and `reason`
@@ -275,6 +278,9 @@ Drain protocol: when a replica is picked for reap, it's removed from
 dispatch immediately, then the scaler waits up to 30s for its in-flight
 counter to reach zero before closing the client. Exceeding that deadline
 puts the replica back in rotation and aborts this tick's scale-down.
+With schema pinning enabled, new spawns wait until the reap succeeds or
+the scaler restores the replica. This keeps a temporary empty set from
+triggering a cold start that could release the restored replica's hold.
 
 ### Operator trade-offs
 
@@ -323,9 +329,12 @@ At idle-to-zero there is no current active container evidence. The next spawn mu
 
 ### Observability
 
-- **Logs** - one `"autoscale decision"` line per tick per autoscaled server;
-  spawn/reap failures emit `autoscale spawn failed` / `autoscale reap failed`
-  at WARN with `server`, `direction`, `current`, `target`, `error` attrs.
+- **Logs** - look for `autoscale decision` and WARN entries for
+  `autoscale spawn failed`, `autoscale cold-start spawn failed`, or
+  `autoscale reap failed; re-adding replica`.
+  `replica rejected because its definitions differ from the approved pins`
+  includes the server name and the `modified` and `added` tool counts.
+  A rejection can leave the pin record at `drift` without a server hold.
 - **Traces** - `mcp.autoscale.spawn` / `mcp.autoscale.reap` spans with an
   `mcp.autoscale.direction` attribute for UI filtering.
 - **CLI** - `gridctl status --replicas` shows an `AUTOSCALE` column rendering

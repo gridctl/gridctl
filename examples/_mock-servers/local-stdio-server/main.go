@@ -401,10 +401,19 @@ func handleToolCall(params ToolCallParams) ToolCallResult {
 }
 
 func main() {
+	descFile := flag.String("echo-description-file", "", "Read the echo description from this file at startup")
 	flag.StringVar(&protocol, "protocol", "", "Protocol generation: empty for legacy handshake, 2026-07-28 for stateless")
 	flag.BoolVar(&listChanged, "list-changed", false, "Declare tools.listChanged and emit notifications/tools/list_changed after mutate_tools")
 	flag.BoolVar(&echoParams, "echo-params", false, "List echo_params, which returns the raw params of its own tools/call request")
 	flag.Parse()
+	if *descFile != "" {
+		desc, err := os.ReadFile(*descFile)
+		if err != nil {
+			fmt.Fprintln(os.Stderr, err)
+			os.Exit(1)
+		}
+		sampleTools[0].Description = string(desc)
+	}
 	if echoParams {
 		sampleTools = append(sampleTools, echoParamsTool)
 	}

@@ -231,6 +231,10 @@ type Autoscaler struct {
 	// Without this the cold-start path and a concurrent tick could both call
 	// spawner.Spawn on an empty set and produce double the intended replicas.
 	spawnMu sync.Mutex
+	// admit owns publication so verification can span AddReplica. Both
+	// admission and the rejection cooldown run under spawnMu.
+	admit      func(context.Context, *ReplicaSet, AgentClient) (int, error)
+	rejectedAt time.Time
 }
 
 // NewAutoscaler builds an Autoscaler bound to a ReplicaSet and Spawner. The
@@ -408,7 +412,30 @@ func (a *Autoscaler) Tick(ctx context.Context, now time.Time) (Decision, error) 
 	}
 }
 
-// TriggerColdStart spawns the first replica synchronously. Used by
+// spawnAndAdd runs under spawnMu. With admission enabled, scale-down
+// shares this lock so the first replica stays first through publication.
+func (a *Autoscaler) spawnAndAdd(ctx context.Context, now time.Time) (int, error) {
+	client, err := a.spawner.Spawn(ctx)
+	if err != nil {
+		return -1, err
+	}
+	var id int
+	if a.admit == nil {
+		id = a.set.AddReplica(client)
+	} else {
+		id, err = a.admit(ctx, a.set, client)
+		if err != nil {
+			a.rejectedAt = now
+			return -1, errors.Join(err, a.reapRetired(ctx, client))
+		}
+	}
+	if id < 0 {
+		return -1, errors.Join(errors.New("autoscaler retired during spawn"), a.reapRetired(ctx, client))
+	}
+	return id, nil
+}
+
+// TriggerColdStart spawns a replica synchronously. Used by
 // HandleToolsCall when a tool call arrives while the set is at zero replicas
 // under an idle-to-zero policy. Returns nil once at least one replica has
 // been added (including concurrently by another caller that won the race).
@@ -442,7 +469,7 @@ func (a *Autoscaler) TriggerColdStart(ctx context.Context) error {
 	)
 	defer span.End()
 
-	client, err := a.spawner.Spawn(ctx)
+	id, err := a.spawnAndAdd(ctx, time.Now())
 	if err != nil {
 		span.RecordError(err)
 		span.SetStatus(codes.Error, err.Error())
@@ -451,17 +478,10 @@ func (a *Autoscaler) TriggerColdStart(ctx context.Context) error {
 		)
 		return fmt.Errorf("cold start %s: %w", a.name, err)
 	}
-	// Record the cooldown timestamp BEFORE adding the replica so a concurrent
-	// tick that observes current==1 right after AddReplica cannot decide to
-	// spawn again (its cooldown check now sees lastScaleUpAt populated).
 	a.mu.Lock()
 	a.lastScaleUpAt = time.Now()
 	a.lastDecision = DecisionScaleUp
 	a.mu.Unlock()
-	id := a.set.AddReplica(client)
-	if id < 0 {
-		return errors.Join(fmt.Errorf("autoscaler retired during spawn"), a.reapRetired(ctx, client))
-	}
 	a.logger.Info("autoscale decision",
 		"server", a.name,
 		"direction", "up",
@@ -498,9 +518,16 @@ func (a *Autoscaler) computeTarget(current int, median float64, p AutoscalePolic
 }
 
 // scaleUp spawns up to target-current replicas. Cooldown applies unless
-// current < Min + WarmPool (the pool is eager). On any spawn failure the
-// lastScaleUpAt timestamp is NOT updated so the next tick retries.
+// current < Min + WarmPool (the pool is eager). Admission rejections
+// throttle extra replicas, but never the first spawn into an empty set.
 func (a *Autoscaler) scaleUp(ctx context.Context, now time.Time, current, target int, p AutoscalePolicy, median float64) (Decision, error) {
+	a.spawnMu.Lock()
+	defer a.spawnMu.Unlock()
+	rejectionCooldown := !a.rejectedAt.IsZero() && now.Sub(a.rejectedAt) < p.ScaleUpAfter
+	if rejectionCooldown && a.set.Size() > 0 {
+		a.logDecision("up-noop", current, target, median, "cooldown")
+		return a.recordDecision(DecisionNoop)
+	}
 	a.mu.Lock()
 	lastUp := a.lastScaleUpAt
 	a.mu.Unlock()
@@ -523,15 +550,12 @@ func (a *Autoscaler) scaleUp(ctx context.Context, now time.Time, current, target
 	}
 
 	need := target - current
+	if rejectionCooldown {
+		need = min(need, 1)
+	}
 	if need <= 0 {
 		return a.noop(now, current, target, median, "load")
 	}
-
-	// Spawn each replica under its own span so a slow spawn doesn't stall the
-	// rest of the tick. spawnMu is shared with TriggerColdStart so a concurrent
-	// cold-start caller cannot double-spawn on a near-empty set.
-	a.spawnMu.Lock()
-	defer a.spawnMu.Unlock()
 
 	tracer := otel.Tracer("gridctl.autoscaler")
 	reason := "load"
@@ -548,7 +572,7 @@ func (a *Autoscaler) scaleUp(ctx context.Context, now time.Time, current, target
 			attribute.String(string(tracing.AttrAutoscaleReason), reason),
 		)
 
-		client, err := a.spawner.Spawn(ctx)
+		id, err := a.spawnAndAdd(ctx, now)
 		if err != nil {
 			span.RecordError(err)
 			span.SetStatus(codes.Error, err.Error())
@@ -562,11 +586,6 @@ func (a *Autoscaler) scaleUp(ctx context.Context, now time.Time, current, target
 				"error", err,
 			)
 			break
-		}
-		id := a.set.AddReplica(client)
-		if id < 0 {
-			span.End()
-			return DecisionScaleUp, errors.Join(fmt.Errorf("autoscaler retired during spawn"), a.reapRetired(ctx, client))
 		}
 		added++
 		tracing.SetAttributesWithAliases(span, attribute.Int(string(tracing.AttrReplicaID), id))
@@ -633,6 +652,15 @@ func (a *Autoscaler) scaleDown(ctx context.Context, now time.Time, current, targ
 		}
 	}
 
+	if a.admit != nil {
+		// A failed reap restores the victim as healthy. A concurrent spawn
+		// must not release its hold while the set is temporarily empty.
+		a.spawnMu.Lock()
+		defer a.spawnMu.Unlock()
+		if err := ctx.Err(); err != nil {
+			return DecisionNoop, err
+		}
+	}
 	victim := a.pickReapTarget()
 	if victim == nil {
 		a.logDecision("down-noop", current, target, median, "no_candidate")

@@ -2,8 +2,49 @@ package mcp
 
 import (
 	"context"
+	"errors"
 	"sync"
 )
+
+// admitSpawn keeps re-verification from releasing a new hold against the
+// previous cache between verification and publication.
+func (g *Gateway) admitSpawn(ctx context.Context, set *ReplicaSet, client AgentClient) (int, error) {
+	name := set.Name()
+	if !g.pinningEnabledForServer(name) {
+		return set.AddReplica(client), nil
+	}
+	// Match replica recovery: a spawn finishing after unregister must
+	// not pin or hold a replacement registration under the same name.
+	g.pendingMu.Lock()
+	if g.router.GetReplicaSet(name) != set {
+		g.pendingMu.Unlock()
+		return -1, nil
+	}
+	unlock := g.lockPinVerification(name)
+	first := set.Size() == 0
+	result, block, err := g.verifyToolPins(name, client.Tools())
+	if err != nil {
+		g.logger.WarnContext(ctx, "pins: verification failed", "server", name, "error", err)
+	} else if !first && pinResultHolds(block, result) {
+		// An extra replica cannot be reviewed through the listed surface.
+		unlock()
+		g.pendingMu.Unlock()
+		err := errors.New("replica rejected because its definitions differ from the approved pins")
+		g.logger.WarnContext(ctx, err.Error(), "server", name, "modified", len(result.Drifts), "added", len(result.Added))
+		return -1, err
+	} else if !first || !pinResultClean(result) {
+		g.handlePinDrift(name, result.Drifts, result.Added, block, false)
+	}
+	id := set.AddReplica(client)
+	released := false
+	if id >= 0 && err == nil && first && pinResultClean(result) {
+		released = g.handlePinDrift(name, nil, nil, block, true)
+	}
+	unlock()
+	g.pendingMu.Unlock()
+	g.startListenAfterPinRelease(name, released)
+	return id, nil
+}
 
 // verifyClientPins runs tool-pin verification for a registered client. A
 // verifier error is logged and swallowed so registration continues. released

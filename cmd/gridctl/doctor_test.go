@@ -48,7 +48,7 @@ func TestPinsResetSuccess(t *testing.T) {
 	if strings.Contains(got, "every held") || strings.Contains(strings.ToLower(got), "all held") {
 		t.Fatalf("message claims every held server is re-pinned: %q", got)
 	}
-	if !strings.Contains(got, "next verification") || !strings.Contains(got, "live client") {
+	if !strings.Contains(got, "next verification") || !strings.Contains(got, "replica or a cached list") {
 		t.Fatalf("message = %q", got)
 	}
 }
