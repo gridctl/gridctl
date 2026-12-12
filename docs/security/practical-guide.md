@@ -77,9 +77,9 @@ Review the server's executable or image, credentials, writable state, network de
 
 A `policy:` block, included in v1.0.0-rc.3, blocks or allows a listed tool by canonical name after the inventory check and before rate limits. It does not hide the tool, and it does not inspect output. `block_destructive` uses the downstream server's own annotations from the last refresh, so a never-started server has none yet. See [Policy](../config-schema.md#policy-per-tool-call-policy).
 
-I want a Vault assistant to list paths without reading values. I give the external MCP server a Vault identity that can list but can't read secrets, even if someone bypasses the gateway. A name rule works only when those operations are separate tools. It can't check arguments or returned secrets.
+To let an assistant list Vault paths without reading secrets, give the MCP server a Vault identity with list permission and no read permission. That restriction still applies to direct connections. At the gateway, a name rule can distinguish the two operations only if the server exposes separate tools. It doesn't inspect arguments or returned secrets.
 
-| What I see | What I check |
+| Symptom | What to check |
 |---|---|
 | One name missing, call reports unknown tool | Check the exact name, server `tools:` list, group, and client scope. For an empty list check the running stack, discovery mode, and hold state. |
 | Name listed, CLI exits 1 with `tool blocked by policy` | Read `policy:` in order. The last matching rule wins. [Try a denial and recovery](../../examples/access-control/README.md#block-one-listed-tool). |
@@ -153,7 +153,7 @@ gridctl pins diff lab --format json
 
 Run these individually. Expect `held` in STATE and `pinHeld: true` in JSON. The call exits 1 with `outcome.reason` set to `schema_pin`. Verification and both diffs exit 1 for drift. Exit 2 on the pin checks means a check failed, not evidence of drift.
 
-I changed echo's description. CLI search went from four matches to zero. On the stateless MCP endpoint, `tools/list` returned an empty list and `tools/call` returned `isError: true`. I checked the response bodies separately because the CLI uses REST. This test covered tools only, not prompt or resource disappearance or any particular host's display.
+In the test stack, changing just the description of `echo` took all four tools out of CLI search. The CLI uses REST. A separate check of the stateless MCP endpoint showed an empty `tools/list` result and `isError: true` for `tools/call`. The test didn't cover prompts, resources, or how a particular client displays a hold.
 
 **Decide and verify.** Compare every change and finding against the intended update. Leave unexplained changes held. Only if the entire server diff is acceptable, substitute that server's `live_server_hash` from `servers[]` in the reviewed JSON below. If the hash no longer matches, review again.
 
@@ -165,7 +165,7 @@ gridctl tools search lab
 gridctl call lab__echo '{"message":"hi"}'
 ```
 
-Require clean verification (exit 0), no `pinHeld: true`, restored discovery, and the expected successful result. Repeat discovery and the call over MCP for client-facing confirmation. After approval I saw all four tools again and got `Echo: hi` on both paths.
+Check that verification exits 0 and the server no longer reports `pinHeld: true`. Repeat discovery and the call over MCP as well as the CLI. In the test stack, all four tools returned after approval and both calls produced `Echo: hi`.
 
 See the [pin commands](../cli-reference.md#pins-tofu-schema-pinning), [hold status](../config-schema.md#what-a-hold-looks-like), and [autoscale exceptions](../config-schema.md#autoscale). Re-verification uses the first replica's tools regardless of health, or the cached list at zero replicas. Without either, or if re-verification fails, the server stays held.
 

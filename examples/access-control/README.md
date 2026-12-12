@@ -1,6 +1,6 @@
 # 🔐 Access Control
 
-I can leave a tool in discovery and still refuse the call. Start with the [live exercise](#block-one-listed-tool). The YAML files below illustrate other configurations.
+A tool can appear in search results even when the gateway blocks the call. [Try it with the Quick Start server](#block-one-listed-tool) or use the YAML files below as configuration examples.
 
 ## 📄 Examples
 
@@ -57,7 +57,7 @@ The top-level `policy:` rules block or allow a listed tool by canonical name. It
 
 ## Block one listed tool
 
-I used the [Quick Start stack](../getting-started/quick-start.yaml) unchanged for my first call. Its `tools:` list exposes only `echo` and `get-sum` on `@modelcontextprotocol/server-everything@2.4.0`. Keep that list and schema pinning `block` in place. Other tools include environment inspection.
+The [Quick Start stack](../getting-started/quick-start.yaml) exposes only `echo` and `get-sum` on `@modelcontextprotocol/server-everything@2.4.0`. Keep the `tools:` list and schema pinning `block` in place. One of the server's other tools can read environment variables.
 
 Run this whole Bash block from the checkout root on Linux with Gridctl on `PATH`, Node.js 24+, `npx`, npm registry access, Python 3, `jq`, `setsid`, `pgrep` (procps), `grep`, and standard core utilities. Use a trusted local machine and a clean shell without secrets: the local process inherits environment values. Validation exits 2 for the single no-auth warning accepted here. The listener stays on loopback, accessible to other local processes. No container runtime, client setup, or Vault is needed.
 
@@ -195,13 +195,13 @@ stop
 )
 ```
 
-The [live schema](../../docs/cli-reference.md#live-tools) required two numbers, `a` and `b`. My first and last calls both exited 0:
+The [live schema](../../docs/cli-reference.md#live-tools) requires two numbers, `a` and `b`. Before the rule takes effect and after you remove it, the sum call exits 0:
 
 ```text
 The sum of 2 and 3 is 5.
 ```
 
-In between, search still showed `everything__echo` and `everything__get-sum`. Echo exited 0. Both sum failures must exit 1. Excerpts:
+With the rule in place, search still shows `everything__echo` and `everything__get-sum`. Echo exits 0. The sum call exits 1 in both text and JSON modes:
 
 ```text
 Echo: hello from gridctl
@@ -211,7 +211,7 @@ text exit: 1
 
 The JSON check reads `outcome.reason` (`policy_blocked`) and `outcome.gate` (`policy`). An unknown name, bad input, or a held server would not prove the rule worked. For empty discovery check the running stack, client scope, and [server holds](../../docs/security/practical-guide.md#review-a-changed-server). For an unknown tool check spelling and `tools:`. For a policy denial inspect matching rules in order.
 
-I restarted to compare the same path and pins with just one YAML change. A policy-only edit also supports [hot reload](../../docs/config-schema.md#reload-status-and-inheritance) via `gridctl reload`, `--watch` on apply, or `POST /api/reload`. The exercise tests restarts.
+The exercise tests restarts with the same stack path and pins each time. Only the policy changes. A running stack also supports [hot reload](../../docs/config-schema.md#reload-status-and-inheritance) with `gridctl reload`, `--watch` on apply, or `POST /api/reload`. The exercise doesn't test that path.
 
 The gateway checks the eligible canonical name before rate limits and downstream execution. The last matching rule wins. Here unmatched names default to allow, including echo and any different name you later expose. Another eligible client calling that same name through this gateway gets the same policy decision, even if its discovery view differs. Offline [`gridctl validate --policy`](../stack-declaration-policy/) checks declarations. [`skills:`](../../docs/skills.md#skill-pins-and-exposure-policy) governs registry skills.
 

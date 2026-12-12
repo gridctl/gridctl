@@ -1,6 +1,6 @@
 # Packs
 
-If I only need servers and call policy, I share a [stack](config-schema.md#stack). A pack lets me select instruction files and gateway wiring for teammates too. Import records that selection locally. Applying it is a separate decision.
+Share a [stack](config-schema.md#stack) when teammates need the same servers and call policy. Use a pack when they also need files such as a troubleshooting skill or a set of review rules. You can import the pack and inspect it before applying it to your clients.
 
 ## Prepare a team repository
 
@@ -36,7 +36,9 @@ Exit 1 indicates a stale or unresolved lock. [Refresh the lock](#lock-file) afte
 
 ## Install a reviewed pack
 
-I review the pack repository and its source lock before importing. I need a compatible Gridctl (the sample requires `>=1.0.0-rc.5`), access to each repository, local credentials and values, installed clients, and the runtime and free port for any carried stack. For `gridctl pack add <repo-url>`, substitute the reviewed pack URL below, not the Gridctl repository. Use `--ref` with a reviewed commit to avoid a moving branch. For locked sources add `--locked` to both add commands so a stale or missing lock fails instead of falling back to refs.
+Review the pack repository and its source lock. The sample requires Gridctl `>=1.0.0-rc.5`. Check that you can access each repository and have the target clients installed. If the pack includes a stack, check its runtime, local values, credentials, and port before starting it.
+
+Replace `<repo-url>` below with your pack's repository URL. Use `--ref` to select the commit you reviewed. For locked sources, add `--locked` to both `pack add` commands so a stale or missing lock stops the import.
 
 ```bash
 gridctl pack add '<repo-url>' --dry-run

@@ -1,6 +1,6 @@
 # Skills
 
-I committed `skills/incident-triage/SKILL.md` and its supporting files beside my stack. How does my client get the instruction? First I review the source and import the directory into the local registry:
+Suppose your team keeps its incident triage procedure in `skills/incident-triage/SKILL.md`. Review the instructions and any supporting files, then import the directory into the local registry:
 
 ```bash
 gridctl skill add ./skills/incident-triage
@@ -246,7 +246,7 @@ A lockfile that contains a local source is stamped version 6. A lockfile without
 
 ## Projecting skills into clients
 
-For an active, policy-visible `incident-triage` and an installed Claude Code target, I write just that projection and check its recorded state:
+If `incident-triage` is active and the exposure policy allows it, install it in Claude Code and check the result:
 
 ```bash
 gridctl skill project sync incident-triage --clients claude-code

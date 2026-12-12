@@ -10,10 +10,6 @@
   Define your MCP servers, skills, and agent configuration in Git. Enforce tool access policies at runtime.
 </p>
 
-Gridctl checks calls routed through its MCP gateway. A stack declares servers and policy. Instruction files live alongside it. Gridctl separately projects skills and instructions to supported clients. Git shares those declarations, while credentials and approvals stay local.
-
-[Make a first call](#-quick-start) · [Restrict a tool](#restrict-one-tool) · [Review changes](#review-a-new-tool) · [Share a setup](#share-a-setup) · [Connect assistants and project files without a pack](#connect-assistants-without-a-pack) · [Examples](#-examples) · [Architecture](#architecture)
-
 <p align="center">
   <a href="https://github.com/gridctl/gridctl/releases"><img src="https://img.shields.io/github/v/release/gridctl/gridctl?include_prereleases&style=flat-square&color=f59e0b" alt="Release"></a>
   <a href="LICENSE"><img src="https://img.shields.io/badge/License-Apache%202.0-f59e0b?style=flat-square" alt="License"></a>
@@ -22,13 +18,39 @@ Gridctl checks calls routed through its MCP gateway. A stack declares servers an
   <a href="https://www.bestpractices.dev/projects/12295"><img src="https://www.bestpractices.dev/projects/12295/badge" alt="OpenSSF Best Practices"></a>
 </p>
 
+![Five assistants connected to one Gridctl gateway, with the GitHub server expanded to show its tools](assets/dashboard.png)
+
+[Quick Start](#-quick-start) · [Tool access](#restrict-one-tool) · [Schema changes](#review-a-new-tool) · [Connect assistants](#connect-assistants) · [Examples](#-examples) · [Documentation](#-documentation)
+
 ## ⚡️ Why gridctl
 
-Can I restrict one tool? I want my assistant to list paths in Vault without reading the secrets behind them. If an external Vault MCP server exposes separate `list_paths` and `read_secret` tools, I can block reads at the gateway. Vault still needs to enforce least privilege on the server's credentials. Vault here is the external service, separate from Gridctl's local variable store.
+If I've already configured GitHub, GitLab, and Jira for Claude Code, I'd rather not do it all over again for Cursor.
 
-A name rule can't split operations inside a single tool, constrain arguments, or inspect returned secrets. A direct connection or a shell command bypasses the gateway.
+With Gridctl, I define my local and remote [Model Context Protocol (MCP)](https://modelcontextprotocol.io/) servers in a YAML file and [point both assistants at the same gateway](#connect-assistants). Skills and instructions can live alongside the stack in Git. Gridctl installs those files separately in the assistants that support them.
 
-For infrastructure, networking, platform, and DevOps teams, [restrict a tool](#restrict-one-tool), check what a second client can call, then [review a new tool](#review-a-new-tool) before accepting the change. If you're a developer managing several assistants, [link clients and project files without a pack](#connect-assistants-without-a-pack).
+I may want my assistant to list paths in Vault. That doesn't mean I want it reading the secrets behind those paths.
+
+If the Vault server exposes those operations as separate tools, I can [set that policy once](#restrict-one-tool) for both clients. Gridctl checks calls that pass through the gateway. Vault permissions still matter if someone connects directly.
+
+### Stack as code
+
+If you've used [Containerlab](https://containerlab.dev), the workflow should look familiar. Here's a smaller `stack.yaml` with two of the servers pictured above. Atlassian hosts the server for Jira and Confluence. Playwright runs locally.
+
+```yaml
+version: "1"
+name: browser-lab
+
+mcp-servers:
+  - name: atlassian
+    url: https://mcp.atlassian.com/v1/mcp/authv2
+    auth:
+      type: oauth
+
+  - name: playwright
+    command: ["npx", "-y", "@playwright/mcp@0.0.80"]
+```
+
+`gridctl apply stack.yaml` starts the stack. Playwright needs Node.js and `npx`. To authorize the remote server, run `gridctl auth login atlassian`. The [Quick Start](#-quick-start) uses a different stack and needs no accounts.
 
 ## 🪛 Install
 
@@ -36,9 +58,9 @@ For infrastructure, networking, platform, and DevOps teams, [restrict a tool](#r
 curl -fsSL https://raw.githubusercontent.com/gridctl/gridctl/main/install.sh | sh
 ```
 
-Installs the latest release to `~/.local/bin/gridctl`. Full instructions for Homebrew, pre-built binaries, building from source, container runtime setup, and updating/uninstalling are in the [Installation guide](docs/installation.md).
+The script installs the latest release to `~/.local/bin/gridctl`. For Homebrew, prebuilt binaries, or a source build, see [Installation](docs/installation.md).
 
-The installer checks SHA256, not release origin. For covered releases, follow [Release Verification](docs/release-verification.md) before extraction or installation, then install the same verified local archive. The guide explains coverage, expected signer and source identity, and the published inventories.
+The installer checks the SHA256 checksum. To verify who built a release and from which commit, [verify the archive](docs/release-verification.md) before you extract and install it.
 
 ## 🚦 Quick Start
 
@@ -117,15 +139,24 @@ SERVER      TOOLS  STATUS
 everything      2  ✓ pinned
 ```
 
-With a checkout on Linux, [block one listed tool](examples/access-control/README.md#block-one-listed-tool) next. Both tools stayed visible, but the same sum failed with `tool blocked by policy`.
+On Linux, [try blocking one of those two tools](examples/access-control/README.md#block-one-listed-tool). You'll need a checkout of this repository.
 
-`gridctl destroy` keeps the pins. If the server comes back held, [review the diff](docs/security/practical-guide.md#review-a-changed-server) before deciding. While the gateway is running, the dashboard at `http://localhost:8180` shows the tools. The CLI doesn't need it.
+While the stack is running, open `http://localhost:8180` to see the tools. `gridctl destroy` stops the stack but keeps its pins. If the server comes back as `held`, [review what changed](#review-a-new-tool).
 
 ## Restrict one tool
 
-In the [no-container policy lab on Linux](examples/access-control/README.md#block-one-listed-tool), I left `echo` and `get-sum` in the server's `tools:` list. The runtime `policy:` blocked `everything__get-sum` by its full name. Echo still worked because unmatched names defaulted to allow. That would also allow a different newly exposed name through this rule.
+In the [policy example](examples/access-control/README.md#block-one-listed-tool), both tools still show up in search. The only change to the Quick Start stack is a rule that blocks `everything__get-sum`:
 
-For Vault I'd reverse the starting point for that server. This [illustrative policy](examples/access-control/read-only-secrets.yaml) blocks its whole prefix, then makes one exception:
+```console
+$ gridctl call everything__echo '{"message":"hello from gridctl"}'
+Echo: hello from gridctl
+$ gridctl call everything__get-sum '{"a":2,"b":3}'
+tool blocked by policy
+$ echo $?
+1
+```
+
+That approach leaves every other tool available. For Vault, I'd do the opposite. Suppose the server exposes `list_paths` and `read_secret`. I'd block every tool on that server and make one exception:
 
 ```yaml
 policy:
@@ -137,28 +168,47 @@ policy:
       action: allow
 ```
 
-The last match wins. The gateway checks an eligible name before rate limits and downstream execution. A second client calling the same eligible name through this gateway under the same policy gets the same decision. Inventory filters, groups, client profiles, discovery modes, and holds can change what each client sees or can reach. Self-declared client IDs don't authenticate anyone. [OAuth](docs/config-schema.md#auth) scopes access by a verified identity claim.
+The [last matching rule wins](docs/config-schema.md#policy-per-tool-call-policy). The gateway allows `vault__list_paths` and blocks `vault__read_secret` for both assistants. If an upgrade adds `vault__export`, the first rule already covers it.
+
+The [Vault example](examples/access-control/read-only-secrets.yaml) matches tool names. If a single tool can both list and read depending on its arguments, enforce that distinction in Vault.
+
+For different access by user, [scope client profiles](docs/config-schema.md#clients-per-client-access-scoping) with a verified OAuth identity. A client ID supplied by the assistant doesn't authenticate anyone.
 
 ## Review a new tool
 
-A new Vault tool might deserve review even when policy already blocks the call. Schema pinning trusts the first inventory. The default `warn` logs changes and keeps serving. With `gateway.security.schema_pinning.action: block`, a newly listed tool or a changed pinned description holds the whole ordinary server.
+Suppose the upgrade changes the description of `list_paths` instead. The name still matches the exception, so the policy alone won't catch that change.
+
+Gridctl records the tool definitions it sees on first contact. By default, it logs changes and keeps serving (`warn`). The Quick Start sets `gateway.security.schema_pinning.action: block`, so a new tool or a changed description puts the entire server on hold.
 
 ```bash
 gridctl status
 gridctl pins diff vault
 ```
 
-Replace `vault` with your server name. Exit 1 from the diff indicates drift. If the update doesn't explain the change, leave it held. Otherwise [approve the reviewed hash and verify discovery and a call](docs/security/practical-guide.md#review-a-changed-server).
+Use your server's name in place of `vault`. A diff exits with code 1 when it finds drift. Compare it with the change you expected. If the two don't line up, leave the server on hold. Otherwise, [approve the change and verify a call](docs/security/practical-guide.md#review-a-changed-server).
 
 ## Share a setup
 
-Put your agent setup in version control. Commit non-secret stack YAML, skill directories with `SKILL.md` and supporting files, agent definitions, rules, and any reviewed hook sources. Reference local values such as `${var:REGION}` as in the [portable stack](examples/portable-stack/). Keep values, tokens, client configs, daemon state, `skills.lock.yaml`, `project.lock.yaml`, pin stores, and approval logs [on each host](docs/concepts.md#what-goes-in-git).
+Put your agent setup in version control. A pull request that adds a server can include the policy for its tools and the `SKILL.md` that explains when to use them.
 
-For a team distribution, include `gridctl-pack.yaml` and, when locking external sources, `gridctl-pack.lock.yaml`. It pins source commits, not all runtime dependencies or local trust decisions. A teammate needs compatible software, installed targets, and their own credentials. [Review, import, apply, and check a pack](docs/packs.md#install-a-reviewed-pack) on that host. A commit alone changes no running gateway or assistant behavior.
+The [network engineering pack](examples/portable-pack/) shows how that looks on disk:
 
-## Connect assistants without a pack
+```text
+gridctl-pack.yaml
+stack.yaml
+skills/incident-triage/SKILL.md
+agents/neteng-reviewer.md
+rules/network-style.md
+hooks/block-force-push/
+```
 
-Without a pack, I start the gateway again after teardown. From a checkout with Claude Code and Cursor installed:
+Commit references like `${var:REGION}` in the [stack](examples/portable-stack/). Keep the values, credentials, client settings, pins, and approvals [on each machine](docs/concepts.md#what-goes-in-git).
+
+To [distribute a pack](docs/packs.md#install-a-reviewed-pack), commit the manifest and, if you lock external sources, `gridctl-pack.lock.yaml`. That lock records which Git commits to import. Each teammate still reviews and applies the pack locally.
+
+## Connect assistants
+
+You can connect several assistants without creating a pack. If you stopped the Quick Start stack, start it again and link the clients you have installed:
 
 ```bash
 gridctl apply examples/getting-started/quick-start.yaml
@@ -166,21 +216,21 @@ gridctl link claude-code
 gridctl link cursor
 ```
 
-`gridctl link` alone offers a picker. It writes gateway wiring only. An optional [`link:` block](docs/config-schema.md#link-declared-clients) reconciles on apply once healthy and warns and skips missing clients. Use `gridctl import` to [bring existing server settings into a stack](docs/installation.md#migrating-an-existing-mcp-setup).
+Run `gridctl link` without arguments to pick from detected clients. Either way, Gridctl writes the gateway address into each selected client's settings. You can also [declare those clients in the stack](docs/config-schema.md#link-declared-clients) or [import an existing MCP configuration](docs/installation.md#migrating-an-existing-mcp-setup).
 
-For an [imported, active skill](docs/skills.md) allowed by exposure policy, I choose which installed target gets the files:
+Linking doesn't copy files. To install the [active `incident-triage` skill](docs/skills.md) in Claude Code alone, run:
 
 ```bash
 gridctl skill project sync incident-triage --clients claude-code
 gridctl skill project status
 ```
 
-Check [skill channels](docs/skills.md#how-skills-reach-the-model), [agent formats](docs/skills.md#agent-definitions), [hooks](docs/hooks.md#projection), and [context coverage](docs/global-context.md#write-strategies) separately. A link doesn't guarantee support for any of them.
-
-`--group <name>` selects a [configured group endpoint](docs/config-schema.md#groups-tool-bundles). `--discovery deferred` requests [search and call tools](docs/config-schema.md#tool-discovery) instead of a full list. Grouped requests still require configured authentication. Supply credentials separately.
+Client support varies for [skills](docs/skills.md#how-skills-reach-the-model), [agent definitions](docs/skills.md#agent-definitions), [hooks](docs/hooks.md#projection), and [global instructions](docs/global-context.md#write-strategies).
 
 <details>
 <summary>Manual configuration</summary>
+
+The examples below use the default endpoint. With `gridctl link`, `--group <name>` selects a [group endpoint](docs/config-schema.md#groups-tool-bundles) and `--discovery deferred` requests [search and call tools](docs/config-schema.md#tool-discovery) instead of a full list. Supply any required credentials separately.
 
 ### Most Applications
 ```json
@@ -222,30 +272,37 @@ Antigravity borrows Windsurf's `serverUrl` field but speaks streamable HTTP, so 
 
 </details>
 
+## Capabilities
+
+| Task | Where to start |
+|---|---|
+| Run a mix of local processes, containers, and remote servers | [Server types](docs/config-schema.md#mcp-servers) and [execution controls](docs/execution.md) |
+| Give each assistant a smaller tool list | [Groups](docs/config-schema.md#groups-tool-bundles) and [deferred discovery](docs/config-schema.md#tool-discovery) |
+| Decide who can call a tool and how often | [OAuth](docs/config-schema.md#auth), [policy](docs/config-schema.md#policy-per-tool-call-policy), and [rate limits](docs/config-schema.md#limits-rate-limits) |
+| Investigate a slow call or a large response | [Usage, traces, and `gridctl optimize`](docs/usage-observability.md) |
+| Distribute calls across replicas | [Scaling and dispatch policies](docs/scaling.md) |
+| Review changes to shared instructions | [Skill library](docs/skills.md#authoring-in-the-library-workspace) and [proposals](docs/proposals.md) |
+
 ## 📙 Examples
 
 - [Run a live local process](examples/getting-started/quick-start.yaml) with Node.js 24+ and npm access, then [deny a call](examples/access-control/README.md#block-one-listed-tool) on Linux.
-- [Study a multi-server stack](examples/getting-started/mcp-basic.yaml) with Alpine placeholders, or [share a pack](examples/portable-pack/) whose example process sleeps.
+- [Explore a multi-server stack](examples/getting-started/mcp-basic.yaml) or [try a pack](examples/portable-pack/). Both use placeholder processes.
 - [Build a pinned Python server](examples/python-sources/pypi.yaml) with Docker or Podman and access to PyPI. See [container troubleshooting](docs/troubleshooting.md#container-runtime).
 
 [Choose another example by task](examples/README.md).
 
 ## Architecture
 
-- MCP client → gateway inventory and call checks → downstream server. Linking writes the endpoint into the client's settings.
-- Reviewed sources → local registry and projection → supported client files.
+```text
+Tool call     Assistant  →  MCP gateway  →  MCP server
+Skill files   Git repo   →  Registry     →  Assistant's skill directory
+```
 
-The [CLI](docs/cli-reference.md#live-tools) uses REST for discovery (`GET /api/tools/discover`) and gateway dispatch (`POST /api/tools/call`). That verifies a gateway path without opening a host MCP session. The agent runtime plans the work. `gridctl plan` previews deployment changes.
-
-![Gridctl dashboard showing the stack's gateway and connected MCP servers](assets/dashboard.png)
+The assistant decides which tool to call. The gateway checks the request before sending it to the server. The [CLI](docs/cli-reference.md#live-tools) uses REST to reach the same gateway, so you can test a policy without opening an assistant. `gridctl plan` previews changes to the stack.
 
 ## 📖 Documentation
 
-[Deploy a stack](docs/config-schema.md#stack) and choose [execution controls](docs/execution.md). For a large inventory, compare [tool groups](docs/config-schema.md#groups-tool-bundles), [discovery](docs/config-schema.md#tool-discovery), and [call limits](docs/config-schema.md#limits-rate-limits). [Inspect usage and traces](docs/usage-observability.md) before [scaling replicas](docs/scaling.md).
-
-[Authenticate clients and protect secrets](docs/security/practical-guide.md). For library changes, [author a skill](docs/skills.md#authoring-in-the-library-workspace), [review a proposal](docs/proposals.md), or [distribute a pack](docs/packs.md).
-
-[All guides](docs/README.md) · [CLI reference](docs/cli-reference.md) · [Configuration](docs/config-schema.md) · [REST API](docs/api-reference.md) · [Project status](docs/project-status.md)
+[All guides](docs/README.md) · [Concepts](docs/concepts.md) · [CLI reference](docs/cli-reference.md) · [Configuration](docs/config-schema.md) · [Security guide](docs/security/practical-guide.md) · [REST API](docs/api-reference.md) · [Project status](docs/project-status.md)
 
 ## Support
 
@@ -255,7 +312,7 @@ The [CLI](docs/cli-reference.md#live-tools) uses REST for discovery (`GET /api/t
 
 See [CONTRIBUTING.md](CONTRIBUTING.md). PRs welcome for new transport types, example stacks, and documentation improvements.
 
-Inspired by [Containerlab](https://containerlab.dev).
+<a href="https://devhunt.org/tool/gridctl"><img src="assets/devhunt.svg" width="160" alt="DevHunt Tool of the Week, first place"></a>
 
 ## 🪪 License
 
