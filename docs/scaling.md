@@ -81,7 +81,7 @@ Use when tool calls have highly variable runtimes (e.g. some take 50ms, others t
 - **Memory multiplied by N.** Three Python MCP servers cost three Python runtimes and three sets of imported libraries. Measure before scaling past 3–4.
 - **Shared external resources stay single-threaded.** If the server holds one DB connection or one API token, replicas share the same bottleneck. They give you crash survivability but no throughput gain.
 - **Tool namespace is unchanged.** Clients still see one `junos__*` tool surface. The replica choice is invisible - never shows up in tool names, tool arguments, or response envelopes.
-- **Schema pinning stays per-server.** All replicas must expose the same tool schema. If one replica's schema drifts, the gateway logs a WARN - treat it like any other schema-drift event.
+- **Schema pinning stays per-server.** The gateway checks every autoscaled spawn against the server's pins. `warn` logs drift and keeps serving. In `block`, a drifted first replica holds the server. The gateway rejects and reaps a drifted extra replica, so it cannot scale up with those definitions until they are approved. `pins diff` and `pins approve` use the listed definitions, so a change confined to a rejected replica cannot be approved directly. Check that all replicas run the intended version.
 - **Tasks needs one replica.** A server that declares the Tasks extension (`io.modelcontextprotocol/tasks`) is offered to clients for Tasks only while it has exactly one replica. `tools/call` and the task methods pick their replicas independently, so a task created on one replica could be polled on another. With more than one replica, `server/discover` does not declare Tasks, the client's Tasks declaration is stripped on requests to that server, and status lists it as stripped. The task methods still route to the server and a compliant server refuses them with `-32021`. Autoscaling that adds a replica has the same effect. See [Tasks through the gateway](troubleshooting.md#tasks-through-the-gateway).
 
 ---
@@ -253,7 +253,8 @@ at least 30s long, and decides:
    replicas in one tick to reach target, clamped at `max`. Cooldown: no
    further scale-up until `scale_up_after` has elapsed since the last one.
    *Exception:* if `current < min + warm_pool`, the cooldown is skipped so
-   the warm pool recovers eagerly after a crash.
+   the warm pool recovers eagerly after a crash. A schema-pin rejection
+   delays even warm-pool retries by `scale_up_after`.
 3. **Scale down** - target < current AND the rolling median has been below
    half the target for the full `scale_down_after` window. Reaps **at most
    one replica per tick**, preferring the replica with the lowest in-flight

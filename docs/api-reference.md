@@ -2840,7 +2840,7 @@ Hashes on this release use the `h3:` scheme, and `live_server_hash` is computed 
 #### `POST /api/pins/{server}/approve`
 
 Re-pins the current live tool definitions for a server, clearing drift status.
-Ordinary servers supply tools through the running gateway router. In block mode, a clean re-verify then releases the hold without a restart and returns the same 200 body. Re-verify reads replica 0's cached tools, so an unhealthy replica is included. A registered server with no live client is not re-verified: approve still returns 200 and the hold stays until a later verification. If the live definitions changed again, the response is still 200 and the server stays held. Optional JSON
+Diff, approval, and re-verification read the first replica's tools regardless of health, or the cached list at zero replicas. Without either, diff and approval return 404. In block mode, a clean re-verify releases the hold without a restart and returns the same 200 body. If the live definitions changed again, the response is still 200 and the server stays held. Optional JSON
 body: `{"expected_server_hash":"<live_server_hash from diff>","reason":"<why>","evidence":["<opaque ref>"],"approved_by":"<name>"}`.
 `reason` and `evidence` are optional. An empty reason is allowed. Evidence references are stored as text and never fetched. A mismatched
 hash returns `409`; an empty body retains ordinary unconditional approval.
@@ -2873,7 +2873,7 @@ curl -X POST -H "Authorization: Bearer $TOKEN" http://localhost:8180/api/pins/gi
 
 #### `DELETE /api/pins/{server}`
 
-Deletes the pin record for a server, including leftover adapter records (`_agent_card`, `_agent_identity`, and old tool names) when they share that server name. A held server with a live client is re-verified and re-pinned now, and released when that check is clean, including when that replica is unhealthy. A held server with no live client is not re-verified and stays held. A server that is not held is re-pinned at its next verification and is not re-verified now. The approvals log is left in place, so the fresh pin still shows the prior entries.
+Deletes the pin record for a server, including leftover adapter records (`_agent_card`, `_agent_identity`, and old tool names) when they share that server name. A held server is re-pinned against the first replica's tools regardless of health, or the cached list at zero replicas, and released when that check is clean. Without either it stays held. A server that is not held is re-pinned at its next verification and is not re-verified now. The approvals log is left in place, so the fresh pin still shows the prior entries.
 
 **Auth:** Yes
 
@@ -2885,7 +2885,7 @@ curl -X DELETE -H "Authorization: Bearer $TOKEN" http://localhost:8180/api/pins/
 
 **Errors:**
 - `404` - No pins found for that server
-- `500` - The pin was deleted, but re-verification of a held registered server failed (`Pins reset, but re-verification failed; the server is still held: ...`). The server stays held. A reset of a server that is not held, or of a held server with no live client, does not re-verify and returns 204. The no-client case stays held.
+- `500` - The pin was deleted, but re-verification of a held registered server failed (`Pins reset, but re-verification failed; the server is still held: ...`). The server stays held. A reset of a server that is not held, or of a held server with neither a replica nor a cached list, skips re-verification and returns 204.
 - `503` - Pin store not available
 
 ---
