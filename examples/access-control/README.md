@@ -61,6 +61,8 @@ I used the [Quick Start stack](../getting-started/quick-start.yaml) unchanged fo
 
 Run this whole Bash block from the checkout root on Linux with Gridctl on `PATH`, Node.js 24+, `npx`, npm registry access, Python 3, `jq`, `setsid`, `pgrep` (procps), `grep`, and standard core utilities. Use a trusted local machine and a clean shell without secrets: the local process inherits environment values. Validation exits 2 for the single no-auth warning accepted here. The listener stays on loopback, accessible to other local processes. No container runtime, client setup, or Vault is needed.
 
+Use a host where no other Gridctl stack is named `quick-start`. The temporary `DOCKER_HOST` replaces any inherited endpoint, but Gridctl can still detect a local engine. `gridctl status` may list unrelated containers. `gridctl destroy` can remove containers belonging to a stack named `quick-start` even under a different `GRIDCTL_HOME`.
+
 Read [home isolation](../../docs/installation.md#isolated-and-ci-installs) and [port conflicts](../../docs/troubleshooting.md#port-conflicts) first. Leave any existing listener alone. The subshell checks 18180 before launch and uses a separate process session so it can check the gateway and its descendants together. If cleanup cannot confirm shutdown, inspect the retained directory and check for remaining processes. Set `GRIDCTL_HOME` to its `home` subdirectory in a fresh shell before retrying `gridctl destroy` with that directory's absolute `stack.yaml` path.
 
 ```bash

@@ -28,7 +28,7 @@ Check `gridctl version` to see which binary you installed. It doesn't authentica
 
 Follow the [Quick Start through teardown](../README.md#-quick-start). Everything runs locally with Node.js 24+ for `npx` and npm registry access on first use. Without a checkout, `gridctl init` writes the starter stack. Go, Task, and the frontend toolchain are for source builds. Docker or Podman is needed for container workloads only.
 
-Before the [policy lab](../examples/access-control/README.md#block-one-listed-tool), get a checkout and check [home isolation](#isolated-and-ci-installs) and [port conflicts](troubleshooting.md#port-conflicts). Quick Start uses 8180 by default. The lab needs 18180 free.
+Before the [policy lab](../examples/access-control/README.md#block-one-listed-tool), get a checkout on Linux and check [home isolation](#isolated-and-ci-installs) and [port conflicts](troubleshooting.md#port-conflicts). Quick Start uses 8180 by default. The lab needs 18180 free.
 
 ## Package managers
 
@@ -246,8 +246,8 @@ On macOS, gridctl finds the running machine's API socket in the temp directory (
 
 Podman 4.0+ is required for rootless multi-container networking (netavark + aardvark-dns). Podman 4.7+ is recommended for full `host.containers.internal` support. Older versions fall back to the Docker-compatible `host.docker.internal` alias. SELinux volume labels (`:Z`) are applied automatically when Podman is running on an SELinux-enforcing system. Gridctl does not look for netavark or aardvark-dns on the host for a Podman machine, because those binaries are not observable there. The 4.0 version warning still applies.
 
+Next: [make your first call](../README.md#-quick-start).
+
 ---
 
 Back to the [docs index](README.md) or the [project README](../README.md).
-
-Next: [make your first call](../README.md#-quick-start).

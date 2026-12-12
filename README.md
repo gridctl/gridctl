@@ -117,13 +117,13 @@ SERVER      TOOLS  STATUS
 everything      2  ✓ pinned
 ```
 
-With a checkout, [block one listed tool](examples/access-control/README.md#block-one-listed-tool) next. Both tools stayed visible, but the same sum failed with `tool blocked by policy`.
+With a checkout on Linux, [block one listed tool](examples/access-control/README.md#block-one-listed-tool) next. Both tools stayed visible, but the same sum failed with `tool blocked by policy`.
 
 `gridctl destroy` keeps the pins. If the server comes back held, [review the diff](docs/security/practical-guide.md#review-a-changed-server) before deciding. While the gateway is running, the dashboard at `http://localhost:8180` shows the tools. The CLI doesn't need it.
 
 ## Restrict one tool
 
-In the [no-container policy lab](examples/access-control/README.md#block-one-listed-tool), I left `echo` and `get-sum` in the server's `tools:` list. The runtime `policy:` blocked `everything__get-sum` by its full name. Echo still worked because unmatched names defaulted to allow. That would also allow a different newly exposed name through this rule.
+In the [no-container policy lab on Linux](examples/access-control/README.md#block-one-listed-tool), I left `echo` and `get-sum` in the server's `tools:` list. The runtime `policy:` blocked `everything__get-sum` by its full name. Echo still worked because unmatched names defaulted to allow. That would also allow a different newly exposed name through this rule.
 
 For Vault I'd reverse the starting point for that server. This [illustrative policy](examples/access-control/read-only-secrets.yaml) blocks its whole prefix, then makes one exception:
 
