@@ -8,8 +8,8 @@ import (
 )
 
 // maxToolCallResultBytes is the largest tools/call result the gateway
-// relays. Both the origin bytes and the decoded view are held for every
-// in-flight call, so the bound caps that memory. It is not configurable.
+// relays. HTTP and SSE reads have a separate maxDownstreamMessageBytes
+// bound that includes framing. Neither limit is configurable.
 const maxToolCallResultBytes = 16 << 20
 
 // toolResultTooLargeError refuses a tools/call result over

@@ -4,6 +4,8 @@ import (
 	"bytes"
 	"context"
 	"encoding/json"
+	"errors"
+	"fmt"
 	"io"
 	"log/slog"
 	"net/http"
@@ -14,6 +16,85 @@ import (
 	"testing"
 	"time"
 )
+
+func TestReadListenEvents_ResponseBound(t *testing.T) {
+	client := NewClient("down", "http://127.0.0.1")
+	id := json.RawMessage("7")
+	ack := "data: " + string(listenAckPayload(id, listenKinds{prompts: true})) + "\n\n"
+	for _, prefix := range []string{"", ack} {
+		var acked bool
+		body := io.MultiReader(strings.NewReader(prefix+"data: "), endlessPayload{})
+		err := client.readListenEvents(t.Context(), &listenStream{body: io.NopCloser(body), reqID: id}, nil, func() { acked = true })
+		assertResponseBound(t, err)
+		if acked != (prefix != "") {
+			t.Fatalf("acknowledged = %t", acked)
+		}
+	}
+	err := client.readListenEvents(t.Context(), &listenStream{body: io.NopCloser(strings.NewReader(""))}, nil, nil)
+	if err == nil || err.Error() != "listen stream closed before acknowledgement" {
+		t.Fatalf("early EOF: %v", err)
+	}
+	for _, extra := range []int{0, 1} {
+		// Put the ack and the next event in the same buffer fill.
+		start, end := ":"+strings.Repeat("X", 1024), "\n\n"
+		fill := maxDownstreamMessageBytes + extra - len(start) - len(end)
+		body := io.MultiReader(strings.NewReader(ack+start), io.LimitReader(endlessPayload{}, int64(fill)), strings.NewReader(end))
+		err := client.readListenEvents(t.Context(), &listenStream{body: io.NopCloser(body), reqID: id}, nil, nil)
+		if extra != 0 {
+			assertResponseBound(t, err)
+		} else if !errors.Is(err, io.EOF) {
+			t.Fatalf("exact event: %v", err)
+		}
+	}
+}
+
+func TestListenLoop_ResponseBound(t *testing.T) {
+	var attempts atomic.Int32
+	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		var req struct {
+			Method string
+			ID     json.RawMessage
+		}
+		_ = json.NewDecoder(r.Body).Decode(&req)
+		if req.Method != MethodSubscriptionsListen {
+			_, _ = fmt.Fprintf(w, `{"jsonrpc":"2.0","id":%s,"result":{"tools":[]}}`, req.ID)
+			return
+		}
+		w.Header().Set("Content-Type", "text/event-stream")
+		switch attempts.Add(1) {
+		case 1, 2:
+		case 3:
+			_, _ = fmt.Fprintf(w, "data: %s\n\n", listenAckPayload(req.ID, listenKinds{prompts: true}))
+		default:
+			<-r.Context().Done()
+			return
+		}
+		_, _ = io.CopyN(w, endlessPayload{}, maxDownstreamMessageBytes+1)
+	}))
+	defer srv.Close()
+	var logs syncLog
+	g := NewGateway()
+	defer g.Close()
+	g.SetLogger(slog.New(slog.NewTextHandler(&logs, nil)))
+	g.setListenBackoff(time.Millisecond, 2*time.Millisecond)
+	client := NewClient("down", srv.URL)
+	client.SetEra(EraStateless)
+	client.setProtocolVersion(StatelessProtocolVersion)
+	client.SetDownstreamCapabilities(Capabilities{Prompts: &PromptsCapability{ListChanged: true}})
+	g.Router().AddReplicaSet(NewReplicaSet("down", "", []AgentClient{client}))
+	g.pendingMu.Lock()
+	g.regGen["down"] = 1
+	g.pendingMu.Unlock()
+	g.startListenLoop("down", 1)
+	deadline := time.Now().Add(10 * time.Second)
+	for attempts.Load() < 4 && time.Now().Before(deadline) {
+		time.Sleep(10 * time.Millisecond)
+	}
+	got := logs.String()
+	if strings.Count(got, "level=WARN") != 3 || strings.Count(got, fmt.Sprintf(`msg="listen event too large" server=down limit=%d`, maxDownstreamMessageBytes)) != 3 || strings.Contains(got, "XXXX") {
+		t.Fatalf("unexpected warnings: %.1000s", got)
+	}
+}
 
 func TestReadListenEvents_TaggedDispatchAndIgnore(t *testing.T) {
 	var tools, prompts, resources atomic.Int32

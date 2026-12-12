@@ -191,8 +191,8 @@ JSON stdout is one document, including recognized flag and argument errors; diag
 | 1 | Unknown or whitelist-hidden target | `routing_failed/routing/unknown_tool` |
 | 1 | No replica or failed configured cold start | Existing routing disposition with `no_replica` or `cold_start` |
 | 1 | Execution wrapper refuses admission | Existing base outcome plus `detail: execution_admission` |
-| 1 | Downstream Go or protocol error | `transport_error/downstream/transport_error` unless typed cancellation or timeout |
-| 1 | Timeout, cancellation, lost, malformed, or oversized response | Typed timeout, cancellation, `redirect_refused`, `response_too_large`, or `malformed_response`; `completion` may be `unknown` if a call may have been sent |
+| 1 | Downstream Go or protocol error, including a [downstream response limit](api-reference.md#downstream-response-limits) refusal | `transport_error/downstream/transport_error` unless typed cancellation or timeout |
+| 1 | Timeout, cancellation, or a lost, malformed, or oversized response from the gateway to the CLI | Typed timeout, cancellation, `redirect_refused`, `response_too_large`, or `malformed_response`; `completion` may be `unknown` if a call may have been sent |
 | 1 | Interim `input_required` result | `input_required/downstream/input_required` (takes precedence over `isError`) |
 
 Exit 2 is selected only for a completed downstream tool error. Do not treat HTTP status or `isError` alone as that exit. Lost calls are not retried.

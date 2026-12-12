@@ -220,7 +220,7 @@ func (c *Client) sendHTTPOnce(ctx context.Context, req jsonrpc.Request) (*jsonrp
 	}
 
 	if httpResp.StatusCode != http.StatusOK {
-		body, _ := io.ReadAll(httpResp.Body)
+		body, _ := io.ReadAll(io.LimitReader(httpResp.Body, maxDownstreamErrorBodyBytes))
 		if authErr := authRequiredFromResponse(httpResp, string(body)); authErr != nil {
 			return nil, authErr
 		}
@@ -253,8 +253,12 @@ func (c *Client) sendHTTPOnce(ctx context.Context, req jsonrpc.Request) (*jsonrp
 		return c.parseSSEResponse(ctx, httpResp.Body, req.ID)
 	}
 
+	bodyReader := &downstreamReader{source: httpResp.Body, server: c.Name(), limit: maxDownstreamMessageBytes}
+	if httpResp.ContentLength > bodyReader.limit {
+		return nil, &downstreamResponseTooLargeError{bodyReader.server, bodyReader.limit}
+	}
 	var resp jsonrpc.Response
-	if err := json.NewDecoder(httpResp.Body).Decode(&resp); err != nil {
+	if err := json.NewDecoder(bodyReader).Decode(&resp); err != nil {
 		return nil, fmt.Errorf("decoding response: %w", err)
 	}
 
@@ -350,14 +354,19 @@ func (c *Client) replyToServer(ctx context.Context, reply jsonrpc.Response) erro
 // The read returns as soon as the matching response arrives and does not
 // wait for EOF.
 func (c *Client) parseSSEResponse(ctx context.Context, body io.Reader, wantID *json.RawMessage) (*jsonrpc.Response, error) {
-	reader := bufio.NewReaderSize(body, 64*1024)
+	bounded := &downstreamReader{source: body, server: c.Name(), limit: maxDownstreamMessageBytes}
+	reader := bufio.NewReaderSize(bounded, 64*1024)
 	var dataLines []string
 	for {
 		if err := ctx.Err(); err != nil {
 			return nil, err
 		}
 		line, err := reader.ReadBytes('\n')
-		if len(line) > 0 {
+		if len(line) > 0 && (err == nil || errors.Is(err, io.EOF)) {
+			line = bytes.TrimRight(line, "\r\n")
+			if len(line) == 0 {
+				bounded.nextEvent(reader.Buffered())
+			}
 			if resp, ok := c.consumeSSELine(ctx, &dataLines, line, wantID); ok {
 				return resp, nil
 			}
@@ -380,7 +389,6 @@ func (c *Client) parseSSEResponse(ctx context.Context, body io.Reader, wantID *j
 // consumeSSELine applies one SSE line. A blank line dispatches the
 // current event. ok is true only when that event is the correlated response.
 func (c *Client) consumeSSELine(ctx context.Context, dataLines *[]string, line []byte, wantID *json.RawMessage) (*jsonrpc.Response, bool) {
-	line = bytes.TrimRight(line, "\r\n")
 	if len(line) == 0 {
 		resp := c.dispatchSSEEvent(ctx, *dataLines, wantID)
 		*dataLines = nil

@@ -496,6 +496,19 @@ scenarios:
     budgets:
       max_payload_bytes: 65536
       max_duration: 120s
+  - id: downstream-response-bound
+    owner_package: tests/integration
+    owner_issue: "1824"
+    package: github.com/gridctl/gridctl/tests/integration
+    test: TestResponseBound
+    lanes: [integration]
+    prerequisites: []
+    expected_boundary: oversized downstream HTTP results stop early on both MCP generations and REST, and a later small call succeeds
+    nonclaims:
+      - not an aggregate memory quota
+    budgets:
+      max_payload_bytes: 67108864
+      max_duration: 4m
   - id: quick-start-readme
     owner_package: tests/integration
     owner_issue: "1793"

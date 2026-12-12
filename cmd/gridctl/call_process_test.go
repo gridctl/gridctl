@@ -288,6 +288,29 @@ func TestCallProcess_HelpTargetsAndOffline(t *testing.T) {
 	}
 }
 
+func TestCallProcess_DownstreamTransportError(t *testing.T) {
+	bin := buildCallBinary(t)
+	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		w.Header().Set("Content-Type", "application/json")
+		_, _ = io.WriteString(w, `{"schema_version":1,"client":"cli","name":"bound__echo","outcome":{"disposition":"transport_error","stage":"downstream","reason":"transport_error","completion":"unknown"},"result":null,"error":{"code":"transport_error","message":"downstream transport error"}}`)
+	}))
+	defer srv.Close()
+	home := t.TempDir()
+	writeCallState(t, home, srv.Listener.Addr().(*net.TCPAddr).Port, "tok", "", "bearer")
+	stdout, _, code := runCallBin(t, bin, home, "call", "bound__echo", "--json")
+	var reply struct {
+		Outcome mcp.CallOutcome
+		Result  any
+		Error   struct{ Code, Message string }
+	}
+	if err := json.Unmarshal([]byte(stdout), &reply); err != nil || code != 1 ||
+		reply.Outcome.Stage != "downstream" || reply.Outcome.Reason != "transport_error" ||
+		reply.Outcome.Completion != "unknown" || reply.Result != nil ||
+		reply.Error.Code != "transport_error" || reply.Error.Message != "downstream transport error" {
+		t.Fatalf("exit %d stdout=%s", code, stdout)
+	}
+}
+
 func TestCallProcess_CompletedToolErrorExitTwo(t *testing.T) {
 	bin := buildCallBinary(t)
 	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
