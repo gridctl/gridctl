@@ -94,7 +94,7 @@ Every replica is pinged independently on the gateway's health-check interval. A 
 2. Scheduled for reconnection with exponential backoff: **1s → 2s → 4s → 8s → 16s → 30s cap**, with ±25% jitter to prevent a fleet of replicas from resynchronizing their retries.
 3. Returned to rotation on the first successful reconnect, with fresh required execution evidence for hardened containers. The backoff resets, so the next failure starts at 1s again.
 
-If **every** replica is unhealthy, tool calls return a structured error naming the server and including the per-replica failure reason. Clients see `no healthy replicas` instead of a hanging call.
+If **every** replica in a static set is unhealthy, tool calls return a structured error naming the server and including the per-replica failure reason. Clients see `no healthy replicas` instead of a hanging call. An autoscaled server can try a cold start instead.
 
 A managed stdio container uses `restart` for that recovery. Absent means `always`. `on-failure:N` (N from 1 through 4294967295) caps monitor-initiated attempts; a successful handshake does not refill the cap. A larger N fails validation.
 
@@ -263,9 +263,10 @@ at least 30s long, and decides:
 4. **Idle-to-zero reap** - when `idle_to_zero: true` and `min: 0` and the
    rolling window has been zero for the full `scale_down_after`, reap every
    remaining replica through the same drain protocol.
-5. **Cold start** - a tool call that arrives while the set is at zero
-   replicas (`idle_to_zero: true` reaped everything) synchronously spawns
-   the first replica before returning. The tool call blocks on that spawn.
+5. **Cold start** - when there are no healthy replicas, a tool call can
+   trigger a synchronous spawn without waiting for the scaler's retry
+   cooldown. If an unhealthy replica remains, the new one counts as an
+   extra for pin verification. A rejection fails the cold start.
 
 Every decision emits exactly one structured log line with `direction`
 (up/down/noop), `current`, `target`, `median_in_flight`, and `reason`
@@ -324,9 +325,12 @@ At idle-to-zero there is no current active container evidence. The next spawn mu
 
 ### Observability
 
-- **Logs** - one `"autoscale decision"` line per tick per autoscaled server;
-  spawn/reap failures emit `autoscale spawn failed` / `autoscale reap failed`
-  at WARN with `server`, `direction`, `current`, `target`, `error` attrs.
+- **Logs** - look for `autoscale decision` and WARN entries for
+  `autoscale spawn failed`, `autoscale cold-start spawn failed`, or
+  `autoscale reap failed; re-adding replica`.
+  `replica rejected because its definitions differ from the approved pins`
+  includes the server name and the `modified` and `added` tool counts.
+  A rejection can leave the pin record at `drift` without a server hold.
 - **Traces** - `mcp.autoscale.spawn` / `mcp.autoscale.reap` spans with an
   `mcp.autoscale.direction` attribute for UI filtering.
 - **CLI** - `gridctl status --replicas` shows an `AUTOSCALE` column rendering

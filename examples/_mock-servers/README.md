@@ -59,6 +59,11 @@ Pass `-echo-params` to add an `echo_params` tool that returns the raw
 Integration tests use it to read the `_meta` and arguments the server
 received. Without the flag the tool list is unchanged.
 
+Pass `-echo-description-file <path>` to use the file's exact contents as
+the `echo` description. Each process reads it once at startup, so changing
+the file between spawns tests schema drift without changing a running
+replica. A read error goes to stderr and the process exits with status 1.
+
 ## 🌐 mock-mcp-server
 
 A Go-based MCP server that supports HTTP and SSE transports.

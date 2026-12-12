@@ -264,7 +264,7 @@ gateway:
 
 **Schema Pinning:**
 
-Protects against rug pull attacks (CVE-2025-54136 class) by hashing tool definitions on first connect and verifying them on every subsequent reconnect or reload. The fingerprint (the `h3:` scheme) covers the tool name, `title`, description, input schema, output schema, the downstream server's whole `annotations` object (hints, `title`, and unknown keys), `execution`, and three `_meta` keys that MCP Apps hosts act on: `ui.resourceUri`, `ui.visibility`, and the flat `ui/resourceUri`. A change to any of them is drift, and under `action: block` it holds the server. `icons`, every other `_meta` key (vendor keys such as `openai/outputTemplate` included), and unknown top-level tool keys are forwarded to clients and are not pinned. An undeclared hint and a declared one are different: a server that starts declaring `destructiveHint: true`, or flips it, drifts. A `null` hint, title, or unknown annotation key counts as absent, and key order, absent versus `{}` annotations or `execution`, and the order of an all-string `ui.visibility` array do not matter. Canonical forms decode numbers as float64, so `1.0` equals `1`, and two integers that differ only above 2^53 hash the same. For a server whose titles or annotations change on every listing, set `pin_schemas: false` on that server.
+Protects against rug pull attacks (CVE-2025-54136 class) by hashing tool definitions on first contact and checking them on reconnect, tool list changes, replica recovery, and every autoscaled spawn. The fingerprint (the `h3:` scheme) covers the tool name, `title`, description, input schema, output schema, the downstream server's whole `annotations` object (hints, `title`, and unknown keys), `execution`, and three `_meta` keys that MCP Apps hosts act on: `ui.resourceUri`, `ui.visibility`, and the flat `ui/resourceUri`. A change to any of them is drift. `icons`, every other `_meta` key (vendor keys such as `openai/outputTemplate` included), and unknown top-level tool keys are forwarded to clients and are not pinned. An undeclared hint and a declared one are different: a server that starts declaring `destructiveHint: true`, or flips it, drifts. A `null` hint, title, or unknown annotation key counts as absent, and key order, absent versus `{}` annotations or `execution`, and the order of an all-string `ui.visibility` array do not matter. Canonical forms decode numbers as float64, so `1.0` equals `1`, and two integers that differ only above 2^53 hash the same. For a server whose titles or annotations change on every listing, set `pin_schemas: false` on that server.
 
 | Field | Type | Required | Default | Description |
 |-------|------|----------|---------|-------------|
@@ -283,7 +283,11 @@ Three hash schemes exist: `h3:` (current), `h2:` (name, description, and both sc
 
 #### What a hold looks like
 
-With `action: block`, a drifted server is held. A tool added after the first pin, including a rename (the old name is a removal, which only warns, and the new name is an addition), is left unpinned and holds the server the same way. A server that adds tools at run time is held on each addition. While a server is held:
+With `action: block`, a change to a listed tool's pinned fields holds the server. A tool added after the first pin, including a rename (the old name is a removal, which only warns, and the new name is an addition), is left unpinned and holds the server the same way.
+
+With [autoscaling](#autoscale), the first spawn establishes the baseline if none exists. The gateway checks every spawn before routing. In `block` mode, when the set is empty, a modified or added tool holds the server and a clean first replica can release a hold. If any replica remains, even an unhealthy one, the gateway rejects and reaps a new replica with modified or added tools instead. A clean extra replica cannot release a hold. A verification error logs a warning and allows the spawn without changing the hold.
+
+While a server is held:
 
 1. Status: `gridctl status` reports the hold. The STATE cell reads `held (run 'gridctl pins approve <name>')`, and `gridctl status --json` carries `pinHeld: true` on the server.
 2. Calls: The server stays registered, so a direct call reaches it and is refused with an error result: `server "<name>" is blocked pending schema approval; run 'gridctl pins approve <name>' to resume`. `POST /api/tools/call` and `gridctl call` return the envelope code `schema_pin` (`gridctl call` exits 1).
@@ -1339,7 +1343,7 @@ mcp-servers:
 | `min` | int | **Yes** | - | Floor on the replica count. Must be `>= 0`; must be `>= 1` unless `idle_to_zero` is true |
 | `max` | int | **Yes** | - | Ceiling on the replica count. Must be `>= 1`, `<= 32`, and `>= min` |
 | `target_in_flight` | int | **Yes** | - | Target per-replica in-flight request count. The scaler holds the rolling median at or below this. Must be `>= 1` |
-| `scale_up_after` | duration | No | `30s` | Window the rolling median must stay above `target_in_flight` before spawning. Minimum `10s` |
+| `scale_up_after` | duration | No | `30s` | Window the rolling median must stay above `target_in_flight` before spawning. Also delays the scaler's next retry after a schema-pin rejection, even for the warm pool. Minimum `10s` |
 | `scale_down_after` | duration | No | `5m` | Window the rolling median must stay below half the target before reaping. Minimum `1m` |
 | `warm_pool` | int | No | `0` | Extra idle replicas kept above the load-derived target. `min + warm_pool` is the scale-down floor. `min + warm_pool <= max` |
 | `idle_to_zero` | bool | No | `false` | When true, allows `min: 0` and reaps every replica after sustained idle. The first tool call after idle pays a cold-start penalty (see [docs/scaling.md#cold-start-penalty](scaling.md#cold-start-penalty)) |

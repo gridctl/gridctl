@@ -2743,7 +2743,7 @@ adapter records are not readable until pinning is enabled and the store is insta
 
 #### `GET /api/pins/{server}/diff`
 
-Recomputes the per-tool delta between a server's pinned definitions and its live tools. Read-only: viewing a diff never mutates pin state. `live_server_hash` fingerprints the live definitions; pass it back as `expected_server_hash` on approve to bind the approval to this reviewed snapshot. `last_approval` is the newest approval entry when one exists, and is omitted otherwise.
+Compares the pins with the first replica's tools regardless of health, or the nonempty cached list at zero replicas. The gateway does not fetch a fresh list or start a replica. A rejected extra replica can leave the stored status at `drift` even when this diff is clean. Viewing a diff never mutates pin state. `live_server_hash` fingerprints the compared definitions; pass it back as `expected_server_hash` on approve to bind the approval to this reviewed snapshot. `last_approval` is the newest approval entry when one exists, and is omitted otherwise.
 
 **Auth:** Yes
 
@@ -2839,7 +2839,7 @@ Hashes on this release use the `h3:` scheme, and `live_server_hash` is computed 
 
 #### `POST /api/pins/{server}/approve`
 
-Re-pins the current live tool definitions for a server, clearing drift status.
+Re-pins the server's currently listed definitions, including those withheld by a hold, clearing drift status.
 Diff, approval, and re-verification read the first replica's tools regardless of health, or the cached list at zero replicas. Without either, diff and approval return 404. In block mode, a clean re-verify releases the hold without a restart and returns the same 200 body. If the live definitions changed again, the response is still 200 and the server stays held. Optional JSON
 body: `{"expected_server_hash":"<live_server_hash from diff>","reason":"<why>","evidence":["<opaque ref>"],"approved_by":"<name>"}`.
 `reason` and `evidence` are optional. An empty reason is allowed. Evidence references are stored as text and never fetched. A mismatched

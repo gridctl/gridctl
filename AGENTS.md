@@ -160,8 +160,13 @@ pkg/builder/        Image building from git or local Dockerfiles and generated P
                     resolution, static Python package/project metadata inspection, supported-interpreter selection,
                     console-script resolution, and deterministic digest-pinned uv Dockerfile generation.
 pkg/mcp/            MCP protocol: gateway (router, tool aggregation, downstream prompt and resource aggregation, handshake tools/list_changed notifications, and stateless subscriptions/listen), stdio/SSE/streamable transports, OpenAPI-as-MCP,
-                    autoscaler, code mode sandbox (goja), deferred tool discovery (`search_tools`, `call_tool`), replica sets, schema pinning hooks (block mode withholds a drifted server from client lists until approval; warn does not hold), live tool discovery,
+                    autoscaler, code mode sandbox (goja), deferred tool discovery (`search_tools`, `call_tool`), replica sets, schema pinning hooks, live tool discovery,
                     and typed call outcomes for canonical REST/CLI dispatch.
+                    RegisterAutoscaler installs admitSpawn in pin_verify.go. With pinning enabled it checks each spawn before
+                    AddReplica. In block mode, a modified or added tool on the first replica holds the server;
+                    an extra replica with such a change is rejected and reaped. Warn mode does not hold or reject.
+                    PinSurfaceTools supplies pins diff, approval, and ReverifyServerPins with the first replica's tools
+                    regardless of health, or the nonempty tool cache at zero replicas, matching toolsOf in router.go.
                     not_carried.go is the hand-maintained list of protocol features the gateway does not carry, projected onto server status.
                     bounded_read.go limits downstream HTTP and SSE reads in client.go and listen_client.go to 16 MiB plus
                     64 KiB per JSON response or SSE event after decompression, including framing. Non-200 error excerpts
@@ -321,6 +326,8 @@ tests/integration/  Real-runtime suites (build tag `integration`). `hooks_pack_t
                     on both MCP generations and REST, then a successful small call. The integration lane requires it
                     as `downstream-response-bound`.
                     request_meta_test.go registers the stdio fixture with `-echo-params` as a local process on both generations and checks the `tools/call` params it received: vendor `_meta` keys and large-integer arguments arrive unchanged, the gateway withholds the client's `progressToken` and strips gateway-owned keys (including case-variant and `_META` spellings), and a stateless server gets the gateway's protocol keys. Trace propagation is pinned off for the test, so an earlier test's global propagator cannot return a client `traceparent` through the gateway span. It also checks the fixture's default tool list is unchanged without the flag. No Docker.
+                    schema_pinning_autoscale_test.go (`integration && !windows`) checks first-spawn pinning and a cold-start
+                    hold with a real stdio process, then runs CLI diff and approval at zero replicas without another spawn.
                     quick_start_test.go (`integration && !windows`) runs the README Quick Start command lines verbatim through a shim over a race-built binary, compares their output with the README's marked blocks, and checks the server runs as a local process. It needs Node (designated in the integration lane, which installs Node 24) and does not prove a host with no container engine.
 examples/           Example stack YAMLs grouped by surface (getting-started, transports, openapi, mcp-apps, registry, secrets-vault,
                     code-mode, platforms, tracing, access-control, autoscale, declarative-link, gateways, portable-stack,

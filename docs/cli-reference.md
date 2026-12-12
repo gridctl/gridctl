@@ -410,6 +410,8 @@ still exits `2`. Minimum length and the other scan rules are unchanged.
 
 All `pins` subcommands accept `--stack <name>` (auto-detected when only one stack is deployed).
 
+`pins verify` reads stored status. If an autoscaled replica was rejected, `pins verify` can report drift while `pins diff <server>` shows no changes. Check `gridctl status --json` for `pinHeld` and the gateway logs for `replica rejected because its definitions differ from the approved pins`. Approval covers only the list used for the diff, so it cannot approve a change confined to a rejected replica.
+
 | Command | Purpose |
 |---|---|
 | `gridctl pins list` | Status of all pinned servers; `--format json` or `--json` for machine output, including each server's `approvals` history when one exists. Each tool record in the JSON carries its recorded `input_schema`, `output_schema`, `title`, `annotations`, `execution`, and `meta` (the canonical annotations, `execution`, and pinned `_meta` keys); a pin recorded before their capture omits them. |
