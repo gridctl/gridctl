@@ -12,7 +12,7 @@ Gridctl is preparing its 1.0 release. This page tracks the stability tier of eac
 
 A label describes maturity and acceptance state. No label exempts a surface from Article VIII. Most shipped surfaces are Stable, newer surfaces are Implemented, and the hook kind is Experimental. A row whose named acceptance step is still open carries the marker.
 
-Release baseline: **v1.0.0-rc.10** (see [CHANGELOG.md](../CHANGELOG.md) for release-by-release detail).
+Release baseline: **v1.0.0-rc.11** (see [CHANGELOG.md](../CHANGELOG.md) for release-by-release detail).
 
 ## Feature stability
 
