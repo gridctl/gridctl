@@ -4,6 +4,8 @@ All notable changes to gridctl will be documented in this file.
 
 ## [Unreleased]
 
+## [1.0.0-rc.11] - 2026-12-12
+
 ### Security
 
 - Servers with `autoscale:` now pin tools on first spawn and verify every spawn before routing. In `block` mode, a modified or added tool on the first replica holds the server; the gateway rejects and reaps a drifted extra replica. After upgrade, a stale pin for the same server name can therefore hold the server until you review and approve the change or reset the pins. `gridctl pins diff` and `gridctl pins approve` read the list clients would see, even with no healthy replica or at zero replicas with a cached list, where both previously returned 404. This is a bug fix under Article VIII: the [configuration reference](docs/config-schema.md#what-a-hold-looks-like) makes no autoscale exception to `block`, though the threat model listed unverified autoscaled replicas as a residual risk.
