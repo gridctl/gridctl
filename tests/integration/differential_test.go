@@ -529,9 +529,9 @@ func runSameGeneration(t *testing.T, ctx context.Context, env *diffEnv) {
 		caps := `{"elicitation":{},"experimental":{"diff":true}}`
 		extra := `"` + diffTraceKey + `":"` + diffTraceValue + `","progressToken":"` + diffProgressToken + `"`
 		callMeta := metaObject(env.pair.Client, caps, extra)
-		var expected []string
+		expected := []string{"R14"}
 		if env.pair.Server == genStateless {
-			expected = []string{"R14", "R09"}
+			expected = append(expected, "R09")
 		}
 		env.compareRecorded(t, ctx, "_meta", "tools/call", toolParams("echo", `{"message":"hi"}`, callMeta), toolParams(gwName("echo"), `{"message":"hi"}`, callMeta), expected, func(c *caseContext) {
 			c.Features = map[string]bool{"experimental": true}
@@ -542,21 +542,13 @@ func runSameGeneration(t *testing.T, ctx context.Context, env *diffEnv) {
 		callMeta := metaObject(env.pair.Client, `{"elicitation":{}}`, extra)
 		params := withMeta(`{"name":"greet","arguments":{"who":"Ada"}}`, callMeta)
 		gw := withMeta(`{"name":"`+gwName("greet")+`","arguments":{"who":"Ada"}}`, callMeta)
-		expected := []string{}
-		if env.pair.Server == genStateless {
-			expected = []string{"R14"}
-		}
-		env.compareRecorded(t, ctx, "prompts/get _meta", "prompts/get", params, gw, expected, nil)
+		env.compareRecorded(t, ctx, "prompts/get _meta", "prompts/get", params, gw, []string{"R14"}, nil)
 	})
 	t.Run("request meta resources/read", func(t *testing.T) {
 		extra := `"` + diffTraceKey + `":"` + diffTraceValue + `","progressToken":"` + diffProgressToken + `"`
 		callMeta := metaObject(env.pair.Client, `{"elicitation":{}}`, extra)
 		params := withMeta(`{"uri":"file:///diff/note"}`, callMeta)
-		expected := []string{}
-		if env.pair.Server == genStateless {
-			expected = []string{"R14"}
-		}
-		env.compareRecorded(t, ctx, "resources/read _meta", "resources/read", params, params, expected, nil)
+		env.compareRecorded(t, ctx, "resources/read _meta", "resources/read", params, params, []string{"R14"}, nil)
 	})
 	t.Run("large integer", func(t *testing.T) {
 		var expected []string

@@ -64,9 +64,9 @@ func assertTraceKeysStripped(t *testing.T, name string, direct, gateway []byte) 
 
 // TestRequestMeta_LocalProcess registers the stdio fixture with
 // -echo-params as a local process and reads the tools/call params the
-// server received: client keys and argument numbers arrive unchanged,
-// the client's owned keys never do, and a stateless server receives the
-// gateway's protocol keys.
+// server received. Vendor metadata and argument numbers arrive unchanged.
+// The gateway strips the client's progressToken and values for gateway-owned
+// keys, then supplies its own protocol keys to a stateless server.
 func TestRequestMeta_LocalProcess(t *testing.T) {
 	if testing.Short() {
 		t.Skip("skipping integration test in short mode")
@@ -139,8 +139,8 @@ func TestRequestMeta_LocalProcess(t *testing.T) {
 			}
 			gotMeta, _ := got["_meta"].(map[string]any)
 			vendor, _ := gotMeta["com.example/vendor"].(map[string]any)
-			if vendor["id"] != "v-1" || gotMeta["progressToken"] != "tok-1" {
-				t.Errorf("%s: client keys missing: %s", name, received)
+			if _, present := gotMeta["progressToken"]; present || vendor["id"] != "v-1" {
+				t.Errorf("%s: unexpected client metadata: %s", name, received)
 			}
 			for key, value := range gotMeta {
 				ownedKey := ""
