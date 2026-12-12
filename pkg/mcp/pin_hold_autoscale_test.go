@@ -14,11 +14,15 @@ import (
 type pinSpawner struct {
 	next   *pinHoldClient
 	reaped AgentClient
+	onReap func() error
 }
 
 func (s *pinSpawner) Spawn(context.Context) (AgentClient, error) { return s.next, nil }
 func (s *pinSpawner) Reap(_ context.Context, r *Replica) error {
 	s.reaped = r.Client()
+	if s.onReap != nil {
+		return s.onReap()
+	}
 	return nil
 }
 
@@ -138,6 +142,14 @@ func TestPinSpawn_Extra(t *testing.T) {
 					if _, err := a.Tick(t.Context(), now.Add(time.Minute)); err == nil || v.callCount() != 3 {
 						t.Fatalf("missing retry: %v", err)
 					}
+					if _, err := set.RemoveReplica(set.Replicas()[0].ID()); err != nil {
+						t.Fatal(err)
+					}
+					sp.next = &pinHoldClient{name: "srv", tools: []Tool{testTool("echo", "replacement")}}
+					v.drifts, v.added = nil, nil
+					if _, err := a.Tick(t.Context(), now.Add(61*time.Second)); err != nil || set.Size() != 1 || v.callCount() != 4 {
+						t.Fatalf("expected only a replacement during cooldown: size=%d calls=%d err=%v", set.Size(), v.callCount(), err)
+					}
 				}
 				return
 			}
@@ -159,6 +171,37 @@ func TestPinSpawn_Extra(t *testing.T) {
 				}
 			}
 		})
+	}
+}
+
+func TestPinSpawn_FailedReap(t *testing.T) {
+	v := &spawnVerifier{}
+	v.drifts = []SchemaDrift{{Name: "echo"}}
+	g, sp, set, _ := pinScaler(t, "block", v, 0, nil)
+	a := g.GetAutoscaler("srv")
+	if err := a.TriggerColdStart(t.Context()); err != nil {
+		t.Fatal(err)
+	}
+	original := sp.next
+	sp.next = &pinHoldClient{name: "srv", tools: []Tool{testTool("echo", "clean")}}
+	v.drifts = nil
+	failure := errors.New("reap failed")
+	sp.onReap = func() error {
+		// Probe the exact window where a cold start would see an empty set.
+		if a.spawnMu.TryLock() {
+			a.spawnMu.Unlock()
+			t.Error("cold start can enter before the failed reap restores the held replica")
+		}
+		return failure
+	}
+	if _, err := a.scaleDown(t.Context(), time.Now(), 1, 0, a.Policy(), "idle_to_zero"); !errors.Is(err, failure) {
+		t.Fatal(err)
+	}
+	if err := a.TriggerColdStart(t.Context()); err != nil {
+		t.Fatal(err)
+	}
+	if set.Size() != 1 || surfaceClient(set) != original || !g.ServerPinHeld("srv") || v.callCount() != 1 {
+		t.Fatal("failed reap lost the held first replica")
 	}
 }
 

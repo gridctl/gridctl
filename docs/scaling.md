@@ -254,7 +254,8 @@ at least 30s long, and decides:
    further scale-up until `scale_up_after` has elapsed since the last one.
    *Exception:* if `current < min + warm_pool`, the cooldown is skipped so
    the warm pool recovers eagerly after a crash. A schema-pin rejection
-   delays even warm-pool retries by `scale_up_after`.
+   delays retries for extra replicas by `scale_up_after`, even for the
+   warm pool. An empty set can still start its first replica immediately.
 3. **Scale down** - target < current AND the rolling median has been below
    half the target for the full `scale_down_after` window. Reaps **at most
    one replica per tick**, preferring the replica with the lowest in-flight
@@ -277,6 +278,9 @@ Drain protocol: when a replica is picked for reap, it's removed from
 dispatch immediately, then the scaler waits up to 30s for its in-flight
 counter to reach zero before closing the client. Exceeding that deadline
 puts the replica back in rotation and aborts this tick's scale-down.
+With schema pinning enabled, new spawns wait until the reap succeeds or
+the scaler restores the replica. This keeps a temporary empty set from
+triggering a cold start that could release the restored replica's hold.
 
 ### Operator trade-offs
 

@@ -1343,7 +1343,7 @@ mcp-servers:
 | `min` | int | **Yes** | - | Floor on the replica count. Must be `>= 0`; must be `>= 1` unless `idle_to_zero` is true |
 | `max` | int | **Yes** | - | Ceiling on the replica count. Must be `>= 1`, `<= 32`, and `>= min` |
 | `target_in_flight` | int | **Yes** | - | Target per-replica in-flight request count. The scaler holds the rolling median at or below this. Must be `>= 1` |
-| `scale_up_after` | duration | No | `30s` | Window the rolling median must stay above `target_in_flight` before spawning. Also delays the scaler's next retry after a schema-pin rejection, even for the warm pool. Minimum `10s` |
+| `scale_up_after` | duration | No | `30s` | Window the rolling median must stay above `target_in_flight` before spawning. After a schema-pin rejection, delays tick retries for extra replicas, including the warm pool. An empty set can still seed its first replica. Minimum `10s` |
 | `scale_down_after` | duration | No | `5m` | Window the rolling median must stay below half the target before reaping. Minimum `1m` |
 | `warm_pool` | int | No | `0` | Extra idle replicas kept above the load-derived target. `min + warm_pool` is the scale-down floor. `min + warm_pool <= max` |
 | `idle_to_zero` | bool | No | `false` | When true, allows `min: 0` and reaps every replica after sustained idle. The first tool call after idle pays a cold-start penalty (see [docs/scaling.md#cold-start-penalty](scaling.md#cold-start-penalty)) |

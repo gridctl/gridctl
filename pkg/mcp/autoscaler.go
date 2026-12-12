@@ -412,9 +412,8 @@ func (a *Autoscaler) Tick(ctx context.Context, now time.Time) (Decision, error) 
 	}
 }
 
-// spawnAndAdd runs under spawnMu. Scale-down can remove the last replica
-// concurrently: a clean extra can safely become first, but cannot release
-// a hold, and a rejected extra never enters the set.
+// spawnAndAdd runs under spawnMu. With admission enabled, scale-down
+// shares this lock so the first replica stays first through publication.
 func (a *Autoscaler) spawnAndAdd(ctx context.Context, now time.Time) (int, error) {
 	client, err := a.spawner.Spawn(ctx)
 	if err != nil {
@@ -520,11 +519,12 @@ func (a *Autoscaler) computeTarget(current int, median float64, p AutoscalePolic
 
 // scaleUp spawns up to target-current replicas. Cooldown applies unless
 // current < Min + WarmPool (the pool is eager). Admission rejections
-// throttle even eager retries to avoid spawning and reaping every tick.
+// throttle extra replicas, but never the first spawn into an empty set.
 func (a *Autoscaler) scaleUp(ctx context.Context, now time.Time, current, target int, p AutoscalePolicy, median float64) (Decision, error) {
 	a.spawnMu.Lock()
 	defer a.spawnMu.Unlock()
-	if !a.rejectedAt.IsZero() && now.Sub(a.rejectedAt) < p.ScaleUpAfter {
+	rejectionCooldown := !a.rejectedAt.IsZero() && now.Sub(a.rejectedAt) < p.ScaleUpAfter
+	if rejectionCooldown && a.set.Size() > 0 {
 		a.logDecision("up-noop", current, target, median, "cooldown")
 		return a.recordDecision(DecisionNoop)
 	}
@@ -550,6 +550,9 @@ func (a *Autoscaler) scaleUp(ctx context.Context, now time.Time, current, target
 	}
 
 	need := target - current
+	if rejectionCooldown {
+		need = min(need, 1)
+	}
 	if need <= 0 {
 		return a.noop(now, current, target, median, "load")
 	}
@@ -649,6 +652,15 @@ func (a *Autoscaler) scaleDown(ctx context.Context, now time.Time, current, targ
 		}
 	}
 
+	if a.admit != nil {
+		// A failed reap restores the victim as healthy. A concurrent spawn
+		// must not release its hold while the set is temporarily empty.
+		a.spawnMu.Lock()
+		defer a.spawnMu.Unlock()
+		if err := ctx.Err(); err != nil {
+			return DecisionNoop, err
+		}
+	}
 	victim := a.pickReapTarget()
 	if victim == nil {
 		a.logDecision("down-noop", current, target, median, "no_candidate")

@@ -1729,7 +1729,9 @@ func (g *Gateway) RegisterAutoscaler(ctx context.Context, template MCPServerConf
 	g.router.AddReplicaSet(set)
 
 	scaler := NewAutoscaler(template.Name, set, spawner, autoscale, g.logger)
-	scaler.admit = g.admitSpawn
+	if g.pinningEnabledForServer(template.Name) {
+		scaler.admit = g.admitSpawn
+	}
 	g.autoMu.Lock()
 	g.autoscalers[template.Name] = scaler
 	g.autoMu.Unlock()

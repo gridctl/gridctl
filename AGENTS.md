@@ -162,7 +162,8 @@ pkg/builder/        Image building from git or local Dockerfiles and generated P
 pkg/mcp/            MCP protocol: gateway (router, tool aggregation, downstream prompt and resource aggregation, handshake tools/list_changed notifications, and stateless subscriptions/listen), stdio/SSE/streamable transports, OpenAPI-as-MCP,
                     autoscaler, code mode sandbox (goja), deferred tool discovery (`search_tools`, `call_tool`), replica sets, schema pinning hooks, live tool discovery,
                     and typed call outcomes for canonical REST/CLI dispatch.
-                    RegisterAutoscaler installs admitSpawn in pin_verify.go. With pinning enabled it checks each spawn before
+                    With pinning enabled, RegisterAutoscaler installs admitSpawn in pin_verify.go. Scale-down holds spawnMu
+                    through reap or restoration so admission sees stable membership. The gateway checks each spawn before
                     AddReplica. In block mode, a modified or added tool on the first replica holds the server;
                     an extra replica with such a change is rejected and reaped. Warn mode does not hold or reject.
                     PinSurfaceTools supplies pins diff, approval, and ReverifyServerPins with the first replica's tools
