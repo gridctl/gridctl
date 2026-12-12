@@ -294,7 +294,7 @@ var pinsResetCmd = &cobra.Command{
 	Short: "Delete pins for a server",
 	Long: `Remove pins for a server.
 
-A held server with a live client is re-verified and re-pinned now, and released when that check is clean. A held server with no live client is not re-verified and stays held. A server that is not held is re-pinned at its next verification.`,
+A held server is re-pinned against the first replica's tools or, at zero replicas, the cached list. A clean check releases the hold. Without a replica or a cached list, the server stays held. A server that is not held is re-pinned at its next verification.`,
 	Args: cobra.ExactArgs(1),
 	RunE: func(cmd *cobra.Command, args []string) error {
 		return runPinsReset(args[0])
@@ -1227,12 +1227,9 @@ func runPinsReset(server string) error {
 	return nil
 }
 
-// pinsResetSuccess is the reset confirmation. It is true for a held server
-// with a live client, a held server with no live client, and a server that
-// is not held: it does not claim a deploy, and it does not claim every held
-// server was re-pinned now.
+// The reset response does not say whether a held server had a list to verify.
 func pinsResetSuccess(server string) string {
-	return fmt.Sprintf("Pins reset for %s. The server is re-pinned at its next verification; a held server with a live client was re-verified now.", server)
+	return fmt.Sprintf("Pins reset for %s. The server is re-pinned at its next verification; a held server with a replica or a cached list was re-verified now.", server)
 }
 
 // pinStatusLabel returns a human-readable display string for a pin status.
