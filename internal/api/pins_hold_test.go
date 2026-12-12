@@ -62,6 +62,78 @@ func approvePins(t *testing.T, server *Server, name, body string) *httptest.Resp
 	return w
 }
 
+func TestPins_ListingSurface(t *testing.T) {
+	for _, mode := range []string{"round-robin", "least-connections", "unhealthy", "all unhealthy", "cached", "reset"} {
+		t.Run(mode, func(t *testing.T) {
+			server, store := setupPinsServer(t)
+			g := server.gateway
+			g.SetSchemaVerifier(pins.NewGatewayAdapter(store), "block")
+			g.SetServerMeta(mcp.MCPServerConfig{Name: "srv"})
+			listed := []mcp.Tool{{Name: "echo", Description: "listed"}}
+			hash, err := pins.HashTools(listed)
+			if err != nil {
+				t.Fatal(err)
+			}
+			policy := mcp.ReplicaPolicyRoundRobin
+			if mode == "least-connections" {
+				policy = mcp.ReplicaPolicyLeastConnections
+			}
+			set := mcp.NewReplicaSet("srv", policy, nil)
+			g.Router().AddReplicaSet(set)
+			if mode == "cached" || mode == "reset" {
+				set.SetToolCache(listed)
+			} else {
+				set.AddReplica(newMockAgentClient("srv", listed))
+				set.AddReplica(newMockAgentClient("srv", []mcp.Tool{{Name: "echo", Description: "other"}}))
+				if mode != "round-robin" {
+					set.Replicas()[0].SetHealthy(false)
+				}
+				if mode == "all unhealthy" {
+					set.Replicas()[1].SetHealthy(false)
+				}
+			}
+			for i := range 3 {
+				if i > 0 {
+					if err := store.Reset("srv"); err != nil {
+						t.Fatal(err)
+					}
+				}
+				if _, err := store.VerifyOrPin("srv", []mcp.Tool{{Name: "echo", Description: "old"}}); err != nil {
+					t.Fatal(err)
+				}
+				if err := g.ReverifyServerPins(t.Context(), "srv"); err != nil || !g.ServerPinHeld("srv") {
+					t.Fatalf("initial hold: %v", err)
+				}
+				w := httptest.NewRecorder()
+				server.Handler().ServeHTTP(w, loopbackRequest(http.MethodGet, "/api/pins/srv/diff", nil))
+				var diff pinsDiffResponse
+				if w.Code != 200 || json.Unmarshal(w.Body.Bytes(), &diff) != nil || diff.Status != pins.VerifyStatusDrift || diff.LiveServerHash != hash {
+					t.Fatalf("diff: %d %s", w.Code, w.Body)
+				}
+				if mode == "reset" {
+					w = httptest.NewRecorder()
+					server.Handler().ServeHTTP(w, loopbackRequest(http.MethodDelete, "/api/pins/srv", nil))
+					if w.Code != 204 {
+						t.Fatalf("reset: %d %s", w.Code, w.Body)
+					}
+				} else {
+					body := `{}`
+					if i == 0 {
+						body = `{"expected_server_hash":"` + hash + `"}`
+					}
+					w = approvePins(t, server, "srv", body)
+					if w.Code != 200 {
+						t.Fatalf("approve: %d %s", w.Code, w.Body)
+					}
+				}
+				if sp, ok := store.GetServer("srv"); !ok || sp.ServerHash != hash || g.ServerPinHeld("srv") {
+					t.Fatalf("pins=%v held=%v", sp, g.ServerPinHeld("srv"))
+				}
+			}
+		})
+	}
+}
+
 func TestHandleApprovePins_Reverify(t *testing.T) {
 	original := []mcp.Tool{{Name: "echo", Description: "original"}}
 	drifted := []mcp.Tool{{Name: "echo", Description: "modified by mutate_tools"}}

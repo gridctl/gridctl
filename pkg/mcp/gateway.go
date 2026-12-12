@@ -959,26 +959,39 @@ func (g *Gateway) anyServerPinHeld() bool {
 	return len(g.blockedServers) > 0
 }
 
-// ReverifyServerPins re-runs schema verification for a live registered server
-// and applies the hold decision. It reads replica 0's cached tools, so an
-// unhealthy replica is still verified. An unknown server, a set with no
-// live client, or a server without pinning enabled returns nil and leaves
-// the hold unchanged. A verifier error is returned and the hold is left
-// unchanged. When the hold is released and no listen loop is running,
-// one is started for the current registration generation. Must not be called
-// with pendingMu held.
+// PinSurfaceTools reads the list clients would see without a hold: replica
+// zero regardless of health, or the primed tool cache at zero replicas.
+func (g *Gateway) PinSurfaceTools(name string) ([]Tool, bool) {
+	set := g.router.GetReplicaSet(name)
+	if client := surfaceClient(set); client != nil {
+		return client.Tools(), true
+	}
+	if set == nil || set.Size() != 0 {
+		return nil, false
+	}
+	tools := set.CachedTools()
+	return tools, len(tools) > 0
+}
+
+// ReverifyServerPins verifies the listed surface, including the cache at
+// zero replicas. Disabled pinning, a missing surface, or a verifier error
+// leaves the hold unchanged. A release can start a listen loop for a
+// pickable replica. Must not be called with pendingMu held.
 func (g *Gateway) ReverifyServerPins(ctx context.Context, name string) error {
 	if err := ctx.Err(); err != nil {
 		return err
 	}
-	client := surfaceClient(g.router.GetReplicaSet(name))
-	if client == nil {
-		return nil
-	}
 	if !g.pinningEnabledForServer(name) {
 		return nil
 	}
-	released, err := g.applyClientPinVerification(ctx, name, client)
+	unlock := g.lockPinVerification(name)
+	tools, ok := g.PinSurfaceTools(name)
+	if !ok {
+		unlock()
+		return nil
+	}
+	released, err := g.finishPinVerification(name, tools)
+	unlock()
 	if err != nil {
 		return err
 	}
@@ -1716,6 +1729,7 @@ func (g *Gateway) RegisterAutoscaler(ctx context.Context, template MCPServerConf
 	g.router.AddReplicaSet(set)
 
 	scaler := NewAutoscaler(template.Name, set, spawner, autoscale, g.logger)
+	scaler.admit = g.admitSpawn
 	g.autoMu.Lock()
 	g.autoscalers[template.Name] = scaler
 	g.autoMu.Unlock()
