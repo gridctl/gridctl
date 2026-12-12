@@ -503,7 +503,7 @@ mcp-servers:
     port: 8080
     transport: http
     env:
-      OPENAI_API_KEY: "${vault:OPENAI_API_KEY}"
+      OPENAI_API_KEY: "${var:OPENAI_API_KEY}"
   - name: rag-search
     image: ghcr.io/modelcontextprotocol/mcp-rag:latest
     port: 8081
@@ -515,7 +515,7 @@ resources:
     image: pgvector/pgvector:pg16
     env:
       POSTGRES_USER: rag
-      POSTGRES_PASSWORD: "${vault:POSTGRES_PASSWORD}"
+      POSTGRES_PASSWORD: "${var:POSTGRES_PASSWORD}"
       POSTGRES_DB: rag
     ports:
       - "5432:5432"
@@ -570,7 +570,7 @@ resources:
   - name: mysql
     image: mysql:8
     env:
-      MYSQL_ROOT_PASSWORD: "${vault:MYSQL_ROOT_PASSWORD}"
+      MYSQL_ROOT_PASSWORD: "${var:MYSQL_ROOT_PASSWORD}"
       MYSQL_DATABASE: analytics
     ports:
       - "3306:3306"
