@@ -21,19 +21,20 @@ mcp-servers:
 Every 10s the scaler samples the median in-flight request count across healthy
 replicas and decides:
 
-- **Scale up** - when the rolling median stays above `target_in_flight` for
-  the full `scale_up_after` window, spawn enough replicas to drive the median
-  back under target. Clamped at `max`.
+- **Scale up** - below `min + warm_pool`, try to refill the pool without
+  waiting for load. Otherwise, scaling up requires a higher replica target,
+  a median of available samples at least as high as `target_in_flight`,
+  and an expired scale-up cooldown.
 - **Scale down** - when the target falls below the healthy count and the
   median of available samples is at most half `target_in_flight`, reap at
   most one replica per `scale_down_after` interval. Stop at `min + warm_pool`.
 - **Cold start** - a tool call arriving with no healthy replicas can
   trigger a synchronous spawn.
 
-Every decision emits one structured log line you can grep for:
+Look for structured decision logs like this:
 
 ```
-level=INFO msg="autoscale decision" server=junos direction=up current=1 target=3 median_in_flight=9 reason=load
+level=INFO msg="autoscale decision" server=junos direction=up current=3 target=3 median_in_flight=9 reason=load spawned=2
 ```
 
 Scale actions also produce trace spans (`mcp.autoscale.spawn`, `mcp.autoscale.reap`)
@@ -46,7 +47,7 @@ scale events.
 |---------|-----------------|
 | `gridctl status --replicas` | New `AUTOSCALE` column: `min/current/max (target=N)` |
 | `/api/mcp-servers` | `autoscale` object per server with current / target / median |
-| Logs | One `"autoscale decision"` line per tick (INFO); spawn/reap failures at WARN |
+| Logs | `"autoscale decision"` (INFO); spawn/reap failures at WARN |
 | Traces | Spans under `gridctl.autoscaler` and `mcp.autoscale.*` |
 
 ## Operator trade-offs

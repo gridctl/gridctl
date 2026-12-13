@@ -1,9 +1,8 @@
 # Phase 1 reactive autoscaling example.
 #
-# The gateway keeps the median in-flight request count per replica at or below
-# `target_in_flight`. When demand rises, it spawns additional replicas of the
-# server up to `max`; when demand falls, it reaps replicas back down to `min`
-# after `scale_down_after` of sustained low load.
+# The gateway scales up to `max` based on in-flight requests. When demand
+# falls, it reaps at most one replica per `scale_down_after` interval and
+# stops at `min + warm_pool`. The first reap can happen sooner.
 #
 # `autoscale` and `replicas` are mutually exclusive. A server without an
 # `autoscale` block continues to behave exactly as it does today.
@@ -29,11 +28,11 @@ mcp-servers:
     command:
       - ../_mock-servers/local-stdio-server/mock-stdio-server
     autoscale:
-      min: 1                    # always keep at least 1 replica healthy
+      min: 1                    # base minimum before adding the warm pool
       max: 8                    # upper bound (sanity-capped at 32)
       target_in_flight: 3       # scale out when median in-flight exceeds 3 per replica
-      scale_up_after: 30s       # wait 30s of sustained high load before spawning
-      scale_down_after: 5m      # wait 5m of sustained low load before reaping
-      warm_pool: 0              # keep 0 extra idle replicas above the load floor
-      idle_to_zero: false       # keep min healthy even during a complete lull
+      scale_up_after: 30s       # load-based scale-up lookback and cooldown
+      scale_down_after: 5m      # scale-down lookback and cooldown
+      warm_pool: 0              # extra replicas above the load target
+      idle_to_zero: false       # scale-down to zero requires true, min: 0, and warm_pool: 0
     replica_policy: least-connections

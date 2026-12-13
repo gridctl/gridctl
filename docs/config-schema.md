@@ -1344,10 +1344,10 @@ mcp-servers:
 
 | Field | Type | Required | Default | Description |
 |-------|------|----------|---------|-------------|
-| `min` | int | **Yes** | - | Floor on the replica count. Must be `>= 0`; must be `>= 1` unless `idle_to_zero` is true |
+| `min` | int | **Yes** | - | Minimum before adding `warm_pool`. Must be `>= 0`; must be `>= 1` unless `idle_to_zero` is true |
 | `max` | int | **Yes** | - | Ceiling on the replica count. Must be `>= 1`, `<= 32`, and `>= min` |
-| `target_in_flight` | int | **Yes** | - | Target per-replica in-flight request count. The scaler holds the rolling median at or below this. Must be `>= 1` |
-| `scale_up_after` | duration | No | `30s` | Window the rolling median must stay above `target_in_flight` before spawning. After a schema-pin rejection, delays tick retries for extra replicas, including the warm pool. An empty set can still seed its first replica. Minimum `10s` |
+| `target_in_flight` | int | **Yes** | - | Target in-flight requests per replica. Must be `>= 1` |
+| `scale_up_after` | duration | No | `30s` | Lookback and cooldown for load-based scale-up. Below `min + warm_pool`, the scaler skips both checks. After a schema-pin rejection, this duration still delays tick retries for extra replicas. An empty set can still seed its first replica. Minimum `10s` |
 | `scale_down_after` | duration | No | `5m` | Lookback for available scale-down samples and cooldown between successful reaps. Minimum `1m` |
 | `warm_pool` | int | No | `0` | Extra replicas above the load-derived target. Scale-down stops at `min + warm_pool`, which must not exceed `max`. A positive buffer can keep more replicas running while idle. |
 | `idle_to_zero` | bool | No | `false` | Permits `min: 0`. [Scale-down to zero](scaling.md#cold-start-penalty) requires `idle_to_zero: true`, `min: 0`, and `warm_pool: 0`. |
