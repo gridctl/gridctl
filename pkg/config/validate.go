@@ -6,6 +6,7 @@ import (
 	"net/url"
 	"os"
 	"path"
+	"path/filepath"
 	"regexp"
 	"strings"
 	"time"
@@ -260,6 +261,11 @@ func (e ValidationErrors) Error() string {
 
 // Validate checks the stack configuration for errors.
 func Validate(s *Stack) error {
+	return validateStack(s, nil)
+}
+
+// A nil directory preserves literal paths, including paths already resolved by load.
+func validateStack(s *Stack, stackDir *string) error {
 	var errs ValidationErrors
 
 	// Stack-level validation
@@ -520,10 +526,8 @@ func Validate(s *Stack) error {
 			if server.SSH.Port < 0 || server.SSH.Port > 65535 {
 				errs = append(errs, ValidationError{sshPrefix + ".port", "must be between 0 and 65535"})
 			}
-			if server.SSH.KnownHostsFile != "" {
-				if _, err := os.Stat(server.SSH.KnownHostsFile); err != nil {
-					errs = append(errs, ValidationError{sshPrefix + ".knownHostsFile", fmt.Sprintf("file not found or not readable: %s", server.SSH.KnownHostsFile)})
-				}
+			if file := server.SSH.KnownHostsFile; file != "" && !knownHostsAvailable(file, stackDir) {
+				errs = append(errs, ValidationError{sshPrefix + ".knownHostsFile", fmt.Sprintf("file not found or not readable: %s", file)})
 			}
 			if server.SSH.JumpHost != "" {
 				if strings.ContainsAny(server.SSH.JumpHost, " \t\n;|&$`") {
@@ -1463,6 +1467,17 @@ func validateRunsConfig(r *RunsConfig) ValidationErrors {
 		errs = append(errs, ValidationError{prefix + ".max_age_days", fmt.Sprintf("must be <= %d", telemetryMaxAgeDaysHardCap)})
 	}
 	return errs
+}
+
+func knownHostsAvailable(file string, stackDir *string) bool {
+	if stackDir != nil {
+		file = expandTildeAndResolvePath(file, *stackDir)
+		if *stackDir == "" && !filepath.IsAbs(file) {
+			return false
+		}
+	}
+	_, err := os.Stat(file)
+	return err == nil
 }
 
 func validateSource(s *Source, prefix string) ValidationErrors {

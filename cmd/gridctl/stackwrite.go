@@ -124,7 +124,7 @@ func writeServersToStack(stackPath string, servers []config.MCPServer, overwrite
 		return "", fmt.Errorf("post-append stack variable resolution failed; nothing written: %w", err)
 	}
 	stack.SetDefaults()
-	if result := config.ValidateWithIssues(stack); !result.Valid {
+	if result := config.ValidateWithIssuesInDir(stack, filepath.Dir(stackPath)); !result.Valid {
 		var lines []string
 		for _, issue := range result.Issues {
 			lines = append(lines, fmt.Sprintf("%s: %s", issue.Field, issue.Message))
