@@ -1,8 +1,247 @@
 # Packs
 
-Packs are for handing a working setup to other people or to your other machines. If you are setting up your own servers on your own machine, you do not need a pack: write a stack file ([Config Schema](config-schema.md)) and run `gridctl apply`.
+Share a [stack](config-schema.md#stack) when teammates need the same servers and call policy. Use a pack when they also need files such as a troubleshooting skill or a set of review rules. You can import the pack and inspect it before applying it to your clients.
 
-A pack is a git repository carrying a `gridctl-pack.yaml` manifest at its root: a versioned selector over the repo's skills, agents, hook definitions, rule fragments, gateway wiring, and an optional stack file, so one import configures a whole team setup. `gridctl pack lock` writes `gridctl-pack.lock.yaml` so two machines import the same source commits ([Lock file](#lock-file)). Skills and agents may also come from git repositories named under `sources:`. Rules, hooks, and the stack still come from the pack repository ([Sources](#sources)). Packs are a thin composition layer. `pack add` runs the same origin pipeline as `gridctl skill add` for skills and agents (security scan, `--trust` gate, drift-safe updates); rule fragments get the same blocking scan and `--trust` gate, and `pack add` refreshes a rule whose content changed upstream, provided you have not edited it locally. A rule you have edited is reported as locally modified and left alone; take the pack's version with `gridctl ctx rm <name>` followed by `pack add`, which discards your copy. Rules installed before gridctl recorded per-rule provenance are treated as locally modified until their next `pack add` records it. `skill update` still does not cover rules; `pack add` is their update path. `pack apply` drives the same projection engines as `gridctl skill project sync` (see the [Skills guide](skills.md)), `gridctl ctx sync` (see [Global Context Sync](global-context.md)), and `gridctl project sync --kind wiring`, scoped to the pack. When the manifest names a stack, that apply starts the gateway from a pinned checkout first ([Carrying a stack](#carrying-a-stack)). Every projection a pack applies is tagged with the pack name in `~/.gridctl/project.lock.yaml`, which is what makes `pack status` and projection removal exact. `pack remove` also deletes each rule file the pack record lists, including one that was never projected. Per-command flags and exit codes are in the [CLI reference](cli-reference.md#packs). Vocabulary shared with the other guides is in [Concepts](concepts.md).
+## Try a change review pack
+
+Consider this change plan:
+
+> NET-42: Change the description of one uplink on `sfo-leaf-01` from `spare` to `transit` during a 30-minute window. Rollback: restore `spare`.
+
+The plan describes rollback but gives no evidence that anyone tested it.
+
+Put the review checklist, reviewer, and naming rule in one Git commit. Then switch roles and check which files a teammate gets. This exercise needs Gridctl, Git 2.28 or later, and a POSIX shell with `mktemp`. It needs no Gridctl checkout, gateway, credentials, or installed assistant.
+
+### Open a disposable shell
+
+Run the blocks in order, one at a time. The first starts a clean shell with system Git and your installed binary. If a command fails, stop. The shell exits on error. In your file manager, inspect the exact `/tmp/gridctl-review.XXXXXXXX` directory printed at setup, save any edits you need, and delete only that directory. Start over in a fresh shell.
+
+<!-- change-review:setup:start -->
+```sh
+case "$(command -v gridctl)" in
+  /*) env -i PATH=/usr/bin:/bin TERM=dumb REVIEW_BIN="$(command -v gridctl)" GIT_CONFIG_NOSYSTEM=1 /bin/sh -eu ;;
+  *) echo "Put the installed gridctl binary on an absolute PATH first" >&2 ;;
+esac
+```
+<!-- change-review:setup:end -->
+
+<!-- change-review:author:start -->
+```sh
+if [ -n "${REVIEW_BIN:-}" ]; then
+lab=$(mktemp -d /tmp/gridctl-review.XXXXXXXX)
+readonly lab
+echo "$lab"
+repo="$lab/origin"
+mkdir "$lab/author" "$lab/teammate" "$repo"
+export HOME="$lab/author" GRIDCTL_HOME="$lab/author"
+gridctl() { "$REVIEW_BIN" "$@" </dev/null; }
+cd "$repo"
+gridctl version
+git init -b main
+mkdir -p skills/change-check agents rules
+cat >gridctl-pack.yaml <<'EOF'
+apiVersion: gridctl.dev/v1
+kind: Pack
+name: change-review
+skills: [change-check]
+agents: [neteng-reviewer]
+rules: [network-style]
+wiring: false
+EOF
+cat >skills/change-check/SKILL.md <<'EOF'
+---
+name: change-check
+description: Check a written network change plan before approval
+---
+Identify the blast radius. Does the window cover the change and recovery?
+Ask for rollback test evidence before recommending approval.
+EOF
+cat >agents/neteng-reviewer.md <<'EOF'
+---
+name: neteng-reviewer
+description: Review a written network change plan
+tools: Read, Grep
+---
+Use the change-check checklist. Cite missing evidence in the plan.
+Do not edit files or contact devices.
+EOF
+cat >rules/network-style.md <<'EOF'
+Use a NET-number ticket and name devices <site>-<role>-<index>, as in sfo-leaf-01.
+EOF
+git add gridctl-pack.yaml skills/change-check/SKILL.md agents/neteng-reviewer.md rules/network-style.md
+git -c user.name=Fixture -c user.email=fixture@example.invalid -c commit.gpgsign=false commit -m "Add change checklist"
+rev=$(git rev-parse HEAD)
+echo "$rev"
+fi
+```
+<!-- change-review:author:end -->
+
+### Import the reviewed commit
+
+Switch to the teammate's empty home. Creating `.claude` simulates client detection. It doesn't install Claude Code. The preview can cache a clone. Check for exactly one skill, one agent, and one rule.
+
+<!-- change-review:preview:start -->
+```sh
+if [ -n "${REVIEW_BIN:-}" ]; then
+cd "${lab:?}/teammate"
+export HOME="$PWD" GRIDCTL_HOME="$PWD"
+mkdir .claude
+echo unrelated >.claude/notes
+gridctl pack add "$repo" --ref "$rev" --dry-run
+fi
+```
+<!-- change-review:preview:end -->
+
+Review the files yourself. Trust is local, and preview can miss scan findings. A real import can partially succeed. The first rule can [back up and migrate existing global instructions](global-context.md#rule-fragments-opt-in) before you apply anything. Stop on findings, skips, or unexpected names. In this single-origin home, compare the recorded commit with the author's SHA.
+
+<!-- change-review:import:start -->
+```sh
+if [ -n "${REVIEW_BIN:-}" ]; then
+cd "${lab:?}/teammate"
+gridctl pack add "$repo" --ref "$rev"
+gridctl skill list
+grep 'commit_sha:' .gridctl/skills.lock.yaml
+test "$(awk '$1 == "commit_sha:" {print $2; exit}' .gridctl/skills.lock.yaml)" = "$rev"
+gridctl pack apply change-review --dry-run
+fi
+```
+<!-- change-review:import:end -->
+
+For a team, use a Git remote your teammate can clone. The exercise uses the current tip of `main`. A fresh shallow clone can fail with `unable to checkout ref` for an older SHA after the branch moves. For repeatable installs, tag the reviewed commit, use the tag as `--ref`, and still compare the imported SHA with the reviewed SHA.
+
+A browser directory URL or an uncommitted folder won't work. `--path` narrows discovery but still requires the manifest at the repository root. [Lock external selections](#lock-external-selections) separately.
+
+### Check the installed instructions
+
+Compare the preview with the actual destinations. `--clients` limits gateway wiring only. Rules compose globally. Here, installing the shared skill creates `.agents` before rule detection, so apply can show a Cline row missing from preview. Clients that read both native and shared skill directories may discover the skill twice.
+
+<!-- change-review:apply:start -->
+```sh
+if [ -n "${REVIEW_BIN:-}" ]; then
+cd "${lab:?}/teammate"
+gridctl pack apply change-review
+gridctl pack status change-review
+gridctl ctx status
+for root in .claude .agents; do
+  grep 'rollback test evidence' "$root/skills/change-check/SKILL.md"
+done
+grep 'missing evidence' .claude/agents/neteng-reviewer.md
+grep 'sfo-leaf-01' .claude/rules/gridctl-network-style.md
+grep 'sfo-leaf-01' .agents/AGENTS.md
+fi
+```
+<!-- change-review:apply:end -->
+
+Look for the naming rule in both files. Pack status tracks tagged projections. Context status also shows compiled instructions such as the managed block in `.agents/AGENTS.md`. On real machines, compare the commit and file contents rather than expecting identical client lists. You can ask a configured assistant to review `NET-42` separately. The assistant decides how to use these instructions. They don't enforce a decision or authorize a tool call.
+
+### Remove the pack
+
+<!-- change-review:preview-remove:start -->
+```sh
+if [ -n "${REVIEW_BIN:-}" ]; then
+cd "${lab:?}/teammate"
+gridctl pack remove change-review --dry-run
+fi
+```
+<!-- change-review:preview-remove:end -->
+
+Stop on kept or partial results and preserve any edits. Otherwise remove the pack and check the remaining state.
+
+<!-- change-review:remove:start -->
+```sh
+if [ -n "${REVIEW_BIN:-}" ]; then
+cd "${lab:?}/teammate"
+gridctl pack remove change-review
+gridctl pack status
+for file in .claude/skills/change-check .agents/skills/change-check \
+  .claude/agents/neteng-reviewer.md .claude/rules/gridctl-network-style.md; do
+  test ! -e "$file" && test ! -L "$file" || exit 1
+done
+grep unrelated .claude/notes
+grep 'sfo-leaf-01' .agents/AGENTS.md
+fi
+```
+<!-- change-review:remove:end -->
+
+`change-review` should be absent from pack status. The unrelated note survives, and so does the compiled rule. In a real home, inspect `gridctl ctx status`. `gridctl ctx sync` refreshes compiled instructions with remaining fragments. When none remain, it reports `fragments mode is active but no fragments exist` and leaves the old text in place.
+
+Use [context removal](global-context.md#removal) with `gridctl ctx unsync cline` only to withdraw all Gridctl-managed context for that client. Pack removal doesn't reverse migration, clear approvals, or undo independent links.
+
+Discard the disposable homes and origin, then return to your original shell:
+
+<!-- change-review:cleanup:start -->
+```sh
+if [ -n "${REVIEW_BIN:-}" ] && [ "$PWD" = "${lab:?}/teammate" ]; then
+cd /
+case "$lab" in /tmp/gridctl-review.????????) rm -rf "$lab" ;; esac
+exit
+fi
+```
+<!-- change-review:cleanup:end -->
+
+## Prepare a team repository
+
+Use [the portable pack directory](../examples/portable-pack/) as the root of your own Git repository. This is the `network-eng` layout:
+
+```text
+gridctl-pack.yaml
+stack.yaml
+skills/incident-triage/SKILL.md
+agents/neteng-reviewer.md
+rules/network-style.md
+hooks/block-force-push/hook.json
+hooks/block-force-push/scripts/block-force-push.sh
+```
+
+Review the scripts, include any supporting files, and commit only [shared inputs](concepts.md#what-goes-in-git). The [manifest](../examples/portable-pack/gridctl-pack.yaml) comments out the external source. The [carried command](../examples/portable-pack/stack.yaml) just sleeps. It won't answer MCP calls. Replace it with a reviewed server before expecting live tools, or omit `stack:` if you manage the gateway separately.
+
+### Lock external selections
+
+If you add [external sources](#sources), review each repository and revision, replace any sample SHA, and select the intended skills or agents. Run this at the pack root:
+
+```bash
+gridctl pack lock
+```
+
+Check the resolved commits, then commit `gridctl-pack.yaml` and `gridctl-pack.lock.yaml` together. Verify the pair:
+
+```bash
+gridctl pack lock --check
+```
+
+Exit 1 indicates a stale or unresolved lock. [Refresh the lock](#lock-file) after source changes. The lock pins external commits when honored, not runtime dependencies, credentials, or approvals.
+
+## Install a reviewed pack
+
+Review the pack repository and its source lock. The sample requires Gridctl `>=1.0.0-rc.5`. Check that you can access each repository and have the target clients installed. If the pack includes a stack, check its runtime, local values, credentials, and port before starting it.
+
+Replace `<repo-url>` below with your pack's repository URL. Use `--ref` to select the commit you reviewed. For locked sources, add `--locked` to both `pack add` commands so a stale or missing lock stops the import.
+
+```bash
+gridctl pack add '<repo-url>' --dry-run
+```
+
+Inspect scan findings before writing anything. `--trust` bypasses the import scan gate. Don't use it for unexplained findings. Check the [target formats](hooks.md#projection) and [skill channels](skills.md#how-skills-reach-the-model) first. `wiring: true` requests the gateway entry. Empty `clients: []` selects all detected clients for wiring. Narrow wiring with `--clients` on apply; that flag isn't a general file filter. A missing client won't be installed for you. Check unsupported and missing targets rather than assuming every resource landed.
+
+```bash
+gridctl pack add '<repo-url>'
+gridctl pack apply network-eng --dry-run
+```
+
+Stop on a partial import (exit 1), review skipped items, and check the preview. CLI apply starts a [carried stack](#carrying-a-stack) from its pinned checkout before projection. Without a stack, wiring needs an already running gateway. REST and the web UI neither launch the stack nor write the source lock.
+
+```bash
+gridctl pack apply network-eng
+gridctl pack status network-eng
+```
+
+Check the [per-client status rows](#verbs) against the intended files and wiring. Apply is additive and can partially succeed. Compare with the import report too: a skipped hook may have no status row. Teammates can have different targets, credentials, and approval histories.
+
+### Update local selections
+
+`pack add` runs the same origin pipeline as `gridctl skill add` for skills and agents (security scan, `--trust` gate, drift-safe updates); rule fragments get the same blocking scan and `--trust` gate, and `pack add` refreshes a rule whose content changed upstream, provided you have not edited it locally. A rule you have edited is reported as locally modified and left alone; take the pack's version with `gridctl ctx rm <name>` followed by `pack add`, which discards your copy. Rules installed before gridctl recorded per-rule provenance are treated as locally modified until their next `pack add` records it. `skill update` still does not cover rules; `pack add` is their update path.
+
+`pack apply` drives the same projection engines as `gridctl skill project sync` (see the [Skills guide](skills.md)), `gridctl ctx sync` (see [Global Context Sync](global-context.md)), and `gridctl project sync --kind wiring`, scoped to the pack. When the manifest names a stack, that apply starts the gateway from a pinned checkout first ([Carrying a stack](#carrying-a-stack)). Every projection a pack applies is tagged with the pack name in `~/.gridctl/project.lock.yaml`, which is what makes `pack status` and projection removal exact. `pack remove` also deletes each rule file the pack record lists, including one that was never projected. Per-command flags and exit codes are in the [CLI reference](cli-reference.md#packs). Vocabulary shared with the other guides is in [Concepts](concepts.md).
 
 ## Manifest
 
@@ -161,8 +400,8 @@ Pack boosters were removed in `v1.0.0-rc.11`. A manifest that declares `stack.ex
 A pack imported as a booster by an earlier release keeps its record. `pack status` shows a `stale` stack row on it and a `stale` `fragment` row on its base, each with `gridctl pack remove <booster>`. `pack apply <booster>` exits 1 and projects nothing. `pack apply <base>` reports the stack row as `error` and does not touch the daemon until every such record is gone. The base daemon keeps running the composed file until then. Clear it with:
 
 ```bash
-gridctl pack remove <booster>
-gridctl pack apply <base>
+gridctl pack remove "${BOOSTER:?Set BOOSTER to the old booster name}"
+gridctl pack apply "${BASE:?Set BASE to the base pack name}"
 ```
 
 `pack remove <booster>` never stops or restarts a daemon. It deletes the booster's checkout and, once nothing uses it, `~/.gridctl/packs/<base>/composed/`. `pack apply <base>` then replaces the daemon onto the pinned stack.

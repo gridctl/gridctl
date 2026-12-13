@@ -118,7 +118,7 @@ gateway:
 | `auth` | object | No | - | Authentication configuration |
 | `tool_discovery` | object | No | full | Deferred tool discovery. See [Tool discovery](#tool-discovery). Omitted, empty, and `mode: full` keep today's `tools/list` |
 | `code_mode` | string | No | `"off"` | Enable code mode: `"on"` or `"off"`. Restart-only. A reload that changes it returns `restart_required` and names `gateway.code_mode`, unless the daemon was started with `--code-mode`, in which case the flag wins and the edit is ignored |
-| `code_mode_timeout` | int | No | `30` | Code mode execution timeout in seconds. Must be >= 0. Restart-only. A reload that changes it returns `restart_required` and names `gateway.code_mode_timeout` |
+| `code_mode_timeout` | int | No | `30` | Code mode execution timeout in seconds. Use a nonnegative value. Zero selects the default. Validation checks the range only when `code_mode` is set. Restart-only. A reload that changes it returns `restart_required` and names `gateway.code_mode_timeout` |
 | `output_format` | string | No | `"json"` | Default output format for tool call results: `"json"`, `"toon"`, `"csv"`, or `"text"`. Conversion rewrites text blocks only; non-text blocks are left intact. Per-server `output_format` overrides this value. Hot-reloaded, including a change back to unset |
 | `maxToolResultBytes` | int | No | `65536` | Maximum size of a tool-result text block in bytes before truncation. The limit applies to text blocks. Image, audio, resource link, embedded resource, and other non-text blocks are exempt and are not dropped. Ordinary text over the limit is truncated with a suffix noting the original size. Truncation replaces only the result's `content` (and `structuredContent` when it is dropped), so result keys the gateway does not model are still relayed. `0` uses the default (64 KB). Separately, a whole `tools/call` result above 16 MiB is refused with an `isError` result; that limit is not configurable. For every MCP method over HTTP or SSE, the gateway also enforces a fixed read limit of 16 MiB plus 64 KiB per JSON response or SSE event, including framing, after decompression. Hot-reloaded, including a change back to unset |
 | `name` | string | No | `"gridctl-gateway"` | Identity announced to MCP clients in the initialize response (`serverInfo.name`). Some clients (VS Code / GitHub Copilot) display this instead of the entry key in their own config, so give distinct gateways distinct names. Group endpoints announce `<name>/<group>`. The Server Card sanitizes this value for its `name` and does not require it to already match that pattern. Restart-only. A reload that changes it returns `restart_required` and names `gateway.name` |
@@ -933,7 +933,7 @@ mcp-servers:
       user: deploy
       port: 22
       identityFile: ~/.ssh/id_ed25519
-      knownHostsFile: ~/.ssh/gridctl_known_hosts  # enables strict host key checking
+      knownHostsFile: /etc/gridctl/known_hosts  # enables strict host key checking
       jumpHost: bastion.example.com               # route through a bastion host
     command: ["/usr/local/bin/mcp-server"]
 ```
@@ -1229,10 +1229,12 @@ mcp-servers:
 
 | Field | Type | Required | Default | Description |
 |-------|------|----------|---------|-------------|
-| `method` | string | **Yes** | - | One of `"token"`, `"ssh-agent"`, `"ssh-key"`, or `"none"` |
+| `method` | string | No | `"none"` | One of `"token"`, `"ssh-agent"`, `"ssh-key"`, or `"none"` |
 | `credential_ref` | string | Conditional | - | `${var:KEY}` reference resolved at clone time. Required for `"token"` |
 | `ssh_user` | string | No | `git` | SSH username used with `"ssh-agent"` or `"ssh-key"` |
 | `ssh_key_path` | string | Conditional | - | Path to a private key file. Supports `~` expansion. Required for `"ssh-key"` |
+
+`gridctl validate` does not check the Git authentication method or its required credentials. Specify the method and its credential fields explicitly for private sources. An unknown method fails during clone preparation.
 
 **Method behavior:**
 
@@ -1260,7 +1262,7 @@ SSH connection parameters for remote MCP servers.
 | `user` | string | **Yes** | - | SSH username |
 | `port` | int | No | `22` | SSH port (0–65535) |
 | `identityFile` | string | No | - | Path to SSH private key. Supports `~` expansion. Falls back to SSH agent |
-| `knownHostsFile` | string | No | - | Path to a known_hosts file. When set, enables `StrictHostKeyChecking=yes` instead of the default TOFU (`accept-new`). Supports `~` expansion. Pre-populate with `ssh-keyscan <host> >> <file>` |
+| `knownHostsFile` | string | No | - | Enables `StrictHostKeyChecking=yes` instead of TOFU (`accept-new`). Verify host key fingerprints through an independent channel. Use an absolute path: `apply` expands `~` and resolves relative paths beside the stack file, while `validate` checks the literal path from the working directory. |
 | `jumpHost` | string | No | - | Bastion/jump host to route the connection through (`[user@]host[:port]`). Maps to the SSH `-J` flag |
 
 ### Removed: `a2a`
@@ -1285,9 +1287,11 @@ OpenAPI specification configuration for API-backed MCP servers.
 
 **OpenAPI Auth:**
 
+Set `type` explicitly to enable authentication. `gridctl validate` accepts a block without `type`, but credential fields alone do not select an authentication method.
+
 | Field | Type | Required | Default | Description |
 |-------|------|----------|---------|-------------|
-| `type` | string | **Yes** | - | `"bearer"`, `"header"`, `"query"`, `"oauth2"`, or `"basic"` |
+| `type` | string | Required for authentication | - | `"bearer"`, `"header"`, `"query"`, `"oauth2"`, or `"basic"` |
 | `tokenEnv` | string | Conditional | - | Env var name for bearer token (required when type is `"bearer"`) |
 | `header` | string | Conditional | - | Header name (required when type is `"header"`) |
 | `valueEnv` | string | Conditional | - | Env var name for header/query value (required when type is `"header"` or `"query"`) |
@@ -1301,7 +1305,7 @@ OpenAPI specification configuration for API-backed MCP servers.
 
 **OpenAPI TLS (mTLS):**
 
-Transport-layer TLS configuration. Can be combined with any `auth` type.
+Transport-layer TLS configuration. Can be combined with any `auth` type. Use absolute paths to files readable by the gateway process. TLS paths do not expand `~`.
 
 | Field | Type | Required | Default | Description |
 |-------|------|----------|---------|-------------|
@@ -1345,8 +1349,8 @@ mcp-servers:
 | `target_in_flight` | int | **Yes** | - | Target per-replica in-flight request count. The scaler holds the rolling median at or below this. Must be `>= 1` |
 | `scale_up_after` | duration | No | `30s` | Window the rolling median must stay above `target_in_flight` before spawning. After a schema-pin rejection, delays tick retries for extra replicas, including the warm pool. An empty set can still seed its first replica. Minimum `10s` |
 | `scale_down_after` | duration | No | `5m` | Window the rolling median must stay below half the target before reaping. Minimum `1m` |
-| `warm_pool` | int | No | `0` | Extra idle replicas kept above the load-derived target. `min + warm_pool` is the scale-down floor. `min + warm_pool <= max` |
-| `idle_to_zero` | bool | No | `false` | When true, allows `min: 0` and reaps every replica after sustained idle. The first tool call after idle pays a cold-start penalty (see [docs/scaling.md#cold-start-penalty](scaling.md#cold-start-penalty)) |
+| `warm_pool` | int | No | `0` | Extra replicas above the load-derived target. Ordinary scale-down stops at `min + warm_pool`, which must not exceed `max`. Idle-to-zero can drain the pool. |
+| `idle_to_zero` | bool | No | `false` | Required for `min: 0`. Use `warm_pool: 0` to stay at zero after sustained idle. With [enough retained samples](scaling.md#cold-start-penalty), a nonzero pool can repeatedly drain and refill without traffic. |
 
 Full decision-rule walkthrough, cold-start trade-offs, and observability details live in [docs/scaling.md#autoscaling](scaling.md#autoscaling). Live state is exposed via `/api/status` and `/api/mcp-servers` (see [api-reference.md](api-reference.md#get-apistatus)) and the `AUTOSCALE` column of `gridctl status --replicas`.
 

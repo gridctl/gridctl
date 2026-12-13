@@ -22,6 +22,14 @@ curl -fsSL https://raw.githubusercontent.com/gridctl/gridctl/main/install.sh | l
 
 ![Install Gridctl](../assets/install.gif)
 
+## Make a first call
+
+Check `gridctl version` to see which binary you installed. It doesn't authenticate the download. For covered releases, [verify the archive before installing](release-verification.md#verify-before-installing) and install those exact bytes.
+
+Follow the [Quick Start](../README.md#quick-start) in an empty directory. `gridctl init` writes the starter stack. The Everything server runs locally with Node.js 24+, `npx`, and npm registry access on first use. Go, Task, and the frontend toolchain are for source builds. Docker or Podman is needed for container workloads only.
+
+Before the [policy lab](../examples/access-control/README.md#block-one-listed-tool), get a checkout on Linux and check [home isolation](#isolated-and-ci-installs) and [port conflicts](troubleshooting.md#port-conflicts). Quick Start uses 8180 by default. The lab needs 18180 free.
+
 ## Package managers
 
 <details>
@@ -166,6 +174,57 @@ curl -fsSL https://raw.githubusercontent.com/gridctl/gridctl/main/install.sh | s
 brew uninstall gridctl/tap/gridctl
 ```
 
+## Manual MCP configuration
+
+Use `gridctl link` to select installed clients, or add the gateway to an existing client configuration by hand. The examples below use the default local port. Supply any required credentials separately.
+
+For [client-specific links](cli-reference.md#llm-clients), `gridctl link --group <name>` selects a [group endpoint](config-schema.md#groups-tool-bundles). `--discovery deferred` lets a client [search for tools on demand](config-schema.md#tool-discovery). It doesn't restrict access.
+
+### Streamable HTTP
+
+For clients that accept a `url` field, add the following entry under `mcpServers`:
+
+```json
+{
+  "mcpServers": {
+    "gridctl": {
+      "url": "http://localhost:8180/mcp"
+    }
+  }
+}
+```
+
+### Claude Desktop
+
+To connect over stdio, use the `mcp-remote` bridge with `npx`:
+
+```json
+{
+  "mcpServers": {
+    "gridctl": {
+      "command": "npx",
+      "args": ["-y", "mcp-remote@0.14.2", "http://localhost:8180/mcp", "--allow-http"]
+    }
+  }
+}
+```
+
+Restart Claude Desktop after editing its configuration.
+
+### Antigravity
+
+Antigravity uses `serverUrl` for the Streamable HTTP endpoint. The IDE and CLI share `~/.gemini/config/mcp_config.json` in Antigravity 2.0.
+
+```json
+{
+  "mcpServers": {
+    "gridctl": {
+      "serverUrl": "http://localhost:8180/mcp"
+    }
+  }
+}
+```
+
 ## Migrating an existing MCP setup
 
 If your clients (Claude Desktop, Cursor, VS Code, and others) already carry MCP server definitions, you do not need to re-type them into stack.yaml:
@@ -183,7 +242,7 @@ Import also reads project MCP files from the working directory up to the nearest
 
 ## Isolated and CI installs
 
-`GRIDCTL_HOME` (or the `--home <dir>` global flag) replaces the home directory every gridctl path derives from: `~/.gridctl` and the client projection targets alike. `GRIDCTL_HOME=/tmp/demo gridctl apply` runs a fully isolated instance that cannot touch real client configs, which is the right shape for CI jobs, demos, and trying gridctl without committing your machine to it. `gridctl service install` under an overridden home writes the unit inside that home. On Linux the user manager will not load it, and an `XDG_CONFIG_HOME` outside that home is ignored so the write cannot land in the real `~/.config`. `gridctl doctor` reports the active home and its source. See [Home directory override](cli-reference.md#home-directory-override) for the full semantics.
+`GRIDCTL_HOME` (or the `--home <dir>` global flag) replaces the home directory every gridctl path derives from: `~/.gridctl` and the client projection targets alike. Choose a fresh absolute directory. This redirects state and projection targets but does not reserve a port, clear inherited variables such as `GRIDCTL_GATEWAY_TOKEN`, or sandbox local commands. Pass a free `--port` on apply and remove conflicting overrides in a subshell. `gridctl service install` under an overridden home writes the unit inside that home. On Linux the user manager will not load it, and an `XDG_CONFIG_HOME` outside that home is ignored so the write cannot land in the real `~/.config`. `gridctl doctor` reports the active home and its source. See [Home directory override](cli-reference.md#home-directory-override) for the full semantics.
 
 ## Container runtime
 
@@ -201,7 +260,7 @@ Gridctl auto-detects your runtime by probing sockets in this order:
 4. `/var/run/docker.sock` (Docker)
 5. `$TMPDIR/podman/*-api.sock` (Podman machine, macOS only)
 6. `/run/podman/podman.sock` (Podman rootful)
-7. `$XDG_RUNTIME_DIR/podman/podman.sock` (Podman rootless)
+7. `$XDG_RUNTIME_DIR/podman/podman.sock` (Podman rootless), or `/run/user/<uid>/podman/podman.sock` if `XDG_RUNTIME_DIR` is unset
 
 Step three mirrors the Docker CLI's own resolution, so context-based setups like OrbStack, Colima, and Rancher Desktop work without exporting `DOCKER_HOST`.
 
@@ -237,6 +296,8 @@ gridctl info
 On macOS, gridctl finds the running machine's API socket in the temp directory (`$TMPDIR/podman/*-api.sock`). When the environment has a different `TMPDIR` (some sandboxed shells), set `CONTAINER_HOST`.
 
 Podman 4.0+ is required for rootless multi-container networking (netavark + aardvark-dns). Podman 4.7+ is recommended for full `host.containers.internal` support. Older versions fall back to the Docker-compatible `host.docker.internal` alias. SELinux volume labels (`:Z`) are applied automatically when Podman is running on an SELinux-enforcing system. Gridctl does not look for netavark or aardvark-dns on the host for a Podman machine, because those binaries are not observable there. The 4.0 version warning still applies.
+
+Next: [make your first call](../README.md#quick-start).
 
 ---
 

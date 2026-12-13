@@ -470,7 +470,7 @@ The file must be a regular file, mode `0600` or stricter, owned by you, and at m
 ```bash
 gridctl service install --stack stack.yaml
 # or, for a pack-carried service
-gridctl service install --pack <name>
+gridctl service install --pack "${PACK:?Set the pack name}"
 ```
 
 Repeat every flag the service was installed with (`--port`, `--watch`, `--passphrase-file`, and so on). Install rewrites the unit from the flags it is given, so a flag left off is dropped from the service. The same applies to the `--dry-run` command below.
@@ -480,7 +480,7 @@ For a permission that System Settings lets you add by hand (Full Disk Access is 
 ```bash
 gridctl service install --stack stack.yaml --dry-run
 # or, for a pack-carried service
-gridctl service install --pack <name> --dry-run
+gridctl service install --pack "${PACK:?Set the pack name}" --dry-run
 ```
 
 If no prompt appears and access is denied, run the gateway from a terminal with `gridctl apply` instead. macOS then attributes requests to the terminal application, whose grant is tied to the application and survives gridctl upgrades. The trade-off is that the gateway does not start at login. Old `gridctl` rows in System Settings can be removed by hand.
@@ -575,12 +575,12 @@ pulling image gcr.io/private/image:tag: unauthorized
 
 1. Verify the image exists:
    ```bash
-   docker pull <image>:<tag>
+   docker pull "${IMAGE:?Set the full image reference including its tag or digest}"
    ```
 
 2. For private registries, authenticate first:
    ```bash
-   docker login <registry>
+   docker login "${REGISTRY:?Set the registry hostname}"
    ```
 
 3. Check your `stack.yaml` for typos in image names.
@@ -616,7 +616,7 @@ Container is created but immediately stops or shows `error` status in `gridctl s
 
 1. Check container logs:
    ```bash
-   docker logs <container-name>
+   docker logs "${CONTAINER:?Set the container name or ID}"
    ```
 
 2. Verify environment variables in your `stack.yaml`:
@@ -774,7 +774,7 @@ timeout waiting for response from container
 
 2. Check container logs for startup errors:
    ```bash
-   docker logs gridctl-<stack>-<server-name>
+   docker logs "${CONTAINER:?Set the container name or ID}"
    ```
 
 3. Verify the server's port matches the `port` field in `stack.yaml`.
@@ -803,7 +803,7 @@ An in-flight tool call fails with `connection lost` after working initially. Cal
 3. If OOMKilled, increase the container's memory limit.
 4. Wait one health-check cycle (30 seconds by default). For a managed stdio container that is not autoscaled, the monitor starts the stopped container, re-attaches, and runs `initialize` again, with the same exponential backoff as a reconnect. Container HTTP/SSE servers are not started by this path. `restart: always` (the default) does this for any non-running container, including one stopped with `docker stop` or `podman stop`, and keeps doing it once per health interval if the process exits after every handshake. `restart: no`, a clean exit under `on-failure`, a spent `on-failure:N` budget, or a container the runtime reports as missing stops that loop and sets `restartExhausted`. Re-apply to recreate a removed container. If the server needs a manual kick and the container still exists, restart just that server:
    ```bash
-   curl -X POST http://localhost:8180/api/mcp-servers/<name>/restart
+   curl -X POST "http://localhost:8180/api/mcp-servers/${SERVER:?Set the server name}/restart"
    ```
    (`gridctl reload` applies resolved stack changes; it does not force a connection restart. A rotated stored gateway token can require a gateway restart even when the file text is unchanged.)
 
@@ -822,7 +822,7 @@ The server was unreachable during gridctl's registration attempt. Registration i
 1. Start the backend server. The gateway registers it automatically within one retry cycle; no gridctl restart and no config change is needed.
 2. To force an attempt immediately, use the Restart button in the web UI or:
    ```bash
-   curl -X POST http://localhost:8180/api/mcp-servers/<name>/restart
+   curl -X POST "http://localhost:8180/api/mcp-servers/${SERVER:?Set the server name}/restart"
    ```
 3. Servers whose failure cannot heal on its own are not retried: authorization failures (for a broker-managed OAuth server, fix with `gridctl auth login <name>`; for a raw 401 from a server with no `auth:` block, add `auth: {type: oauth}` or the correct static credentials to that server in stack.yaml), configuration errors (fix stack.yaml and reload), and container HTTP/SSE servers whose container was removed after the readiness timeout (fix with `gridctl reload` after a config change, or re-apply).
 
@@ -1042,11 +1042,7 @@ wrong passphrase or corrupted vault
    ls -la ~/.gridctl/vault/
    ```
 
-3. As a last resort, delete the store and recreate variables:
-   ```bash
-   rm -rf ~/.gridctl/vault
-   gridctl var set <KEY>   # the store is recreated on first write
-   ```
+3. If recovery fails, stop gateways using this store. Move the vault directory to a private backup location before recreating variables. The first `gridctl var set` creates a new store. Repeat for each key using the original values from your source of record.
 
    If more than the vault is wedged, prefer `gridctl reset` over hand-run
    `rm -rf`: it removes only what gridctl created (projections, wiring
@@ -1300,8 +1296,8 @@ See [gateway configuration](config-schema.md#gateway).
 Reset the server's authorization state, which deletes both the stored grant and the cached client registration, then log in again:
 
 ```bash
-gridctl auth reset <name>
-gridctl auth login <name>
+gridctl auth reset "${SERVER:?Set the server name}"
+gridctl auth login "$SERVER"
 ```
 
 The next login re-discovers the authorization server and registers a fresh client. Plain `gridctl auth logout <name>` only removes the grant and keeps the (stale) client, so `reset` is the right tool here.
@@ -1339,8 +1335,6 @@ Pin drift means the fragment (or `AGENTS.md`, when fragments mode is off) change
 
 ```bash
 gridctl ctx pins diff style
-gridctl ctx pins approve style --expect <composite_hash>
-gridctl ctx pins reset style
 ```
 
 `diff` prints the byte-count summary and the exact approve line, including `--expect`. Pass `--reason` when the fragment carries advisory findings. Repeat `--evidence` with an opaque reference. A credential-shaped reference is refused and nothing is written.
@@ -1405,12 +1399,12 @@ the lockfile is gone. Clear them with `gridctl pack add`, then
 `gridctl skill project unsync --kind hook --all`.
 
 ```bash
-gridctl apply <stack.yaml>           # stacks you applied yourself
-gridctl pack add <repo>              # skills, agents, rules, wiring, and a pinned stack checkout
-gridctl pack apply <name>            # project the pack, and start a carried stack
+gridctl apply "${STACK_FILE:?Set the stack path}"
+gridctl pack add "${PACK_REPO:?Set the pack repository URL}"
+gridctl pack apply "${PACK:?Set the pack name}"
 gridctl skill project sync --kind hook  # re-project imported hooks
-gridctl skill add <repo>             # individually imported skills
-gridctl link <client>                # gateway entries in client configs
+gridctl skill add "${SKILL_REPO:?Set the skill repository URL}"
+gridctl link "${CLIENT:?Set the client slug}"
 ```
 
 Manual fallback: extract the archive from the home directory it was

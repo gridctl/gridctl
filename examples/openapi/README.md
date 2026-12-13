@@ -106,7 +106,7 @@ openapi:
     passwordEnv: API_PASSWORD
 ```
 
-**mTLS** - the `tls:` block is transport-layer and combines with any auth type:
+**mTLS** - the `tls:` block combines with any auth type. Replace the paths below with absolute paths to the client certificate, matching private key, and CA certificate on the gateway host. The gateway opens these paths literally, without expanding `~`.
 
 ```yaml
 openapi:
@@ -115,9 +115,9 @@ openapi:
     type: bearer
     tokenEnv: SECURE_API_TOKEN
   tls:
-    certFile: ~/.gridctl/certs/client.pem
-    keyFile: ~/.gridctl/certs/client-key.pem
-    caFile: ~/.gridctl/certs/ca.pem
+    certFile: /etc/gridctl/certs/client.pem
+    keyFile: /etc/gridctl/certs/client-key.pem
+    caFile: /etc/gridctl/certs/ca.pem
 ```
 
 All patterns are exercised in `openapi-auth.yaml`; see [`docs/config-schema.md`](../../docs/config-schema.md) for the full field reference.

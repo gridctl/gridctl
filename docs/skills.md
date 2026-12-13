@@ -1,8 +1,19 @@
 # Skills
 
-Gridctl ships with a skill registry that delivers active [`SKILL.md`](https://agentskills.io/specification) documents to clients through MCP prompts, the Skills over MCP extension, and opt-in file projection via `gridctl skill project`. The Library workspace in the web UI is the authoring surface. Terms used here are defined in [Concepts](concepts.md).
+To import a single skill, start at the root of a team repository containing `skills/incident-triage/SKILL.md`. Review the instructions and supporting files first. `gridctl init` doesn't create this directory.
 
-Skills are prose. Author them as markdown with agentskills.io-compliant frontmatter and store them in the registry directory. Which channel reaches a given client depends on the client: prompt-rendering clients (Gemini CLI, Cursor, Windsurf) see skills as invocable prompts, file-based clients (Antigravity, Grok Build) only see projected files, and several clients support both. See the per-client matrix below.
+```bash
+gridctl skill add ./skills/incident-triage
+gridctl skill list
+```
+
+In a Gridctl checkout, substitute `./examples/portable-pack/skills/incident-triage` for the directory above. Importing that skill alone doesn't install its `block-force-push` hook. Projection and status report `requires hook block-force-push: not enforced` without changing the exit code. See [hook requirements](hooks.md#requireshooks).
+
+`gridctl skill project sync incident-triage --clients claude-code` installs just that skill for Claude Code. `pack apply` handles the pack's full selection. To undo the standalone installation, run `gridctl skill project unsync incident-triage` to withdraw its projections across clients, then `gridctl skill remove incident-triage` to remove the registry entry.
+
+Check the state. A fresh import normally activates the skill. For a draft, review the body and run `gridctl activate incident-triage` with the gateway running. Activation makes it eligible for exposure. Linking a client only sets up the connection. Check the [channel matrix](#how-skills-reach-the-model) before choosing MCP delivery or a local file.
+
+For shared distribution see [Packs](packs.md). For instructions that apply across projects check [global context coverage](global-context.md#write-strategies).
 
 ## What a skill looks like
 
@@ -32,11 +43,11 @@ Frontmatter keys gridctl does not model (client extensions like `argument-hint` 
 
 Three channels, complementary and per-client.
 
-**MCP prompts (always on).** The registry implements the MCP `prompts/list` and `prompts/get` endpoints. A connected client that renders prompts sees every active skill as a prompt the user can invoke; `prompts/get` returns the post-frontmatter body verbatim. Prompts are user-invoked: the model does not discover them on its own. When the stack declares a `skills:` exposure policy, denied skills are filtered from both prompt and resource surfaces; see [Skill pins and exposure policy](#skill-pins-and-exposure-policy).
+**MCP prompts (always on).** The registry implements the MCP `prompts/list` and `prompts/get` endpoints. A connected client that renders prompts can present each active skill allowed by exposure policy as a prompt the user can invoke; `prompts/get` returns the post-frontmatter body verbatim. Prompts are user-invoked: the model does not discover them on its own. When the stack declares a `skills:` exposure policy, denied skills are filtered from both prompt and resource surfaces; see [Skill pins and exposure policy](#skill-pins-and-exposure-policy).
 
 Downstream MCP servers that declare `prompts` or `resources` are aggregated beside the registry. Their prompts are named `<server>__<prompt>`. A prompt name that matches a registry skill keeps the registry entry and drops the downstream prompt. Resource URIs are not rewritten. Reads of `skills://registry/` and legacy `prompt://` still go to the registry. Client and group scoping apply to downstream servers, not to registry skills.
 
-**File projection (opt-in).** `gridctl skill project sync <skill>` places selected active skills into native client skill directories, where clients that read skills from disk auto-trigger them from the frontmatter description. See [Projecting skills into clients](#projecting-skills-into-clients).
+**File projection (opt-in).** `gridctl skill project sync <skill>` places selected active skills into native client skill directories, where a client can use the description to decide when to load them. See [Projecting skills into clients](#projecting-skills-into-clients).
 
 **Skills over MCP (always on with registry content).** The gateway declares
 `io.modelcontextprotocol/skills` with `directoryRead: true` beside `resources`
@@ -239,13 +250,19 @@ A lockfile that contains a local source is stamped version 6. A lockfile without
 
 ## Projecting skills into clients
 
-`gridctl skill project` syncs selected active skills into native client skill directories, so one managed library works in clients that never fetch MCP prompts and auto-triggers in clients that read skills from disk.
+If `incident-triage` is active and the exposure policy allows it, install it in Claude Code and check the result:
 
-Nothing is projected by default. Unlike `gridctl ctx sync`, which projects one small file to every client, projecting all active skills would flood each client's skill discovery context, so the projection set is an explicit allow-list built by naming skills. `--kind hook` projects imported hooks instead: matcher groups into Claude Code settings, a generated plugin per hook for OpenCode, a generated hook file per hook for Copilot CLI, and one owned key per hook in Antigravity's shared hooks file, each with its own script copy. See [Hooks](hooks.md#projection). Hooks have no adopt.
+```bash
+gridctl skill project sync incident-triage --clients claude-code
+gridctl skill project status
+```
+
+The client decides when to read the files. The examples below are alternatives.
+
+Nothing is projected by default. Name the skills to build an explicit projection set. `--kind hook` projects imported hooks instead: matcher groups into Claude Code settings, a generated plugin per hook for OpenCode, a generated hook file per hook for Copilot CLI, and one owned key per hook in Antigravity's shared hooks file, each with its own script copy. See [Hooks](hooks.md#projection). Hooks have no adopt.
 
 ```bash
 gridctl skill project sync incident-triage                      # every available target
-gridctl skill project sync incident-triage --clients claude-code
 gridctl skill project sync                                      # re-sync the recorded set
 gridctl skill project status                                    # SKILL / CLIENT / CHANNEL / STATE / TARGET
 gridctl skill project unsync incident-triage                    # remove one skill's projections
@@ -296,13 +313,13 @@ Two caveats. Projecting the same skill to both `claude-code` and `agents` makes 
 
 ## Skill pins and exposure policy
 
-Skills are natural-language documents that agents obey, and after import nothing used to watch them: a git sync or an on-disk edit reached every linked client with no consent gate. Skill pins close that gap with the same trust-on-first-use model tool definitions get from [schema pins](./cli-reference.md#pins-tofu-schema-pinning). Skill pin drift is recorded and reported, and it does not stop the skill from being served; hooks are the kind whose changed bytes are held until approved (see [Hooks](hooks.md#re-import-holds-changed-bytes)).
+A skill gives the client instructions. A skill pin reports changed content while serving continues under the exposure policy. A changed hook is [held on re-import](hooks.md#re-import-holds-changed-bytes) until approved.
 
 **Pins.** When the daemon first observes a skill, it silently records per-file SHA-256 digests over the whole document set: the canonical `SKILL.md` (hashed on its parse-rendered form, so frontmatter normalization from imports and editor saves never manufactures drift) plus every supporting file. Any later content change flips the skill to **pin drift**, which persists until a human approves (re-pins) or resets — the daemon never auto-clears it. Pin drift is a different fact from the Library's sync drift (local edits vs the last git import); both can be true at once. Pins live at `~/.gridctl/pins/skills/<stack>.json`, and pinning has no toggle: silent first-pinning is its only effect until something changes.
 
-**Advisory findings.** The poisoning heuristics that scan tool descriptions (P001–P005) also run over skill names, descriptions, and bodies, and persist on the pin record. Findings are advisory, never a gate: heuristic scanners are demonstrably bypassable, so the deterministic content hash is the enforcement mechanism and findings inform the human reviewing it. Prose trips heuristics more often than tool schemas do (a security-tutorial skill legitimately quotes attack phrasing); approving a skill that carries unresolved findings requires a `--reason`, persisted on the record. `--reason` is accepted on every approval, not only over findings. Repeat `--evidence` with an opaque reference (a pull request URL, an issue, a review, a local report path). References are stored as text and never fetched. A credential-shaped reference, reason, or approver name (URL userinfo, or a value that matches a default redaction pattern) is refused before any file write. An approver name longer than 256 bytes is refused the same way. The `gateway.security.schema_pinning.scan` / `scan_ignore` knobs govern this scanner too. In the Library inspector, a Findings row that reports one or more advisory findings includes Review in Pins, which opens `/pins?kind=skill&skill=<name>&view=findings`. The Pin row's Review in Pins link, shown on pin drift, is unchanged and opens `/pins?kind=skill&skill=<name>&view=drift`. That drift review states that pin drift does not stop the skill from being served.
+**Advisory findings.** The poisoning heuristics that scan tool descriptions (P001–P005) also run over skill names, descriptions, and bodies, and persist on the pin record. Findings are advisory, never a gate: heuristic scanners are demonstrably bypassable, so the content hash detects changes and findings inform the human reviewing it. Prose trips heuristics more often than tool schemas do (a security-tutorial skill legitimately quotes attack phrasing); approving a skill that carries unresolved findings requires a `--reason`, persisted on the record. `--reason` is accepted on every approval, not only over findings. Repeat `--evidence` with an opaque reference (a pull request URL, an issue, a review, a local report path). References are stored as text and never fetched. A credential-shaped reference, reason, or approver name (URL userinfo, or a value that matches a default redaction pattern) is refused before any file write. An approver name longer than 256 bytes is refused the same way. The `gateway.security.schema_pinning.scan` / `scan_ignore` knobs govern this scanner too. In the Library inspector, a Findings row that reports one or more advisory findings includes Review in Pins, which opens `/pins?kind=skill&skill=<name>&view=findings`. The Pin row's Review in Pins link, shown on pin drift, is unchanged and opens `/pins?kind=skill&skill=<name>&view=drift`. That drift review states that pin drift does not stop the skill from being served.
 
-Rule fragments use the same consent gate on a stackless store. See [Fragment pins](global-context.md#fragment-pins).
+Context source drift warns and projection proceeds. See [Fragment pins](global-context.md#fragment-pins).
 
 A change can also be staged for review before it lands. `gridctl propose` stores a diff against a skill with its base hash, evidence, and reason, and `gridctl proposals approve` applies it to a locally authored skill and re-pins it in one step, with the proposal cited in the approvals log. See [Proposals](proposals.md).
 

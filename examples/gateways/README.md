@@ -8,6 +8,7 @@ Examples where Gridctl acts as a gateway to existing infrastructure.
 |------|-------------|
 | `gateway-basic.yaml` | Basic gateway to an existing MCP server |
 | `gateway-remote.yaml` | Expose gateway for remote Claude Desktop access |
+| `gateway-oauth.yaml` | Verify issuer-signed access tokens behind an HTTPS proxy |
 
 ## 🔧 Pattern
 

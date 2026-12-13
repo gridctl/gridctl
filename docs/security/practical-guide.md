@@ -77,6 +77,14 @@ Review the server's executable or image, credentials, writable state, network de
 
 A `policy:` block, included in v1.0.0-rc.3, blocks or allows a listed tool by canonical name after the inventory check and before rate limits. It does not hide the tool, and it does not inspect output. `block_destructive` uses the downstream server's own annotations from the last refresh, so a never-started server has none yet. See [Policy](../config-schema.md#policy-per-tool-call-policy).
 
+To let an assistant list Vault paths without reading secrets, give the MCP server a Vault identity with list permission and no read permission. That restriction still applies to direct connections. At the gateway, a name rule can distinguish the two operations only if the server exposes separate tools. It doesn't inspect arguments or returned secrets.
+
+| Symptom | What to check |
+|---|---|
+| One name missing, call reports unknown tool | Check the exact name, server `tools:` list, group, and client scope. For an empty list check the running stack, discovery mode, and hold state. |
+| Name listed, CLI exits 1 with `tool blocked by policy` | Read `policy:` in order. The last matching rule wins. [Try a denial and recovery](../../examples/access-control/README.md#block-one-listed-tool). |
+| All of one server's tools missing, STATE says `held` | Inspect the [server diff](#review-a-changed-server) before deciding whether to trust it. |
+
 Execution profiles are included in v1.0.0-rc.2. Omitting `execution` preserves compatibility behavior. Read the [execution guide](../execution.md) before selecting a profile:
 
 | Server type | Operator choice | What to verify |
@@ -109,11 +117,63 @@ For sharing, use [stack export](../cli-reference.md#export-semantics) or the Sta
 
 ## Review pins, findings, and imported content
 
-Schema pins record trust on first use. Drift handling defaults to `warn`, which logs and keeps serving the changed definitions. `gateway.security.schema_pinning.action: block` withholds the drifted server's tools, prompts, and resources from client-facing lists and refuses its calls until `gridctl pins approve` or `gridctl pins reset`. Re-verification reads the first replica's tools regardless of health, or the cached list at zero replicas. Without either, or if re-verification fails, the server stays held. Check global and per-server enablement rather than assuming a local setting installs a verifier. Each pin kind handles drift differently: tool drift holds the server only with `action: block`, hooks are held on re-import until approved, and skill and context pin drift is recorded and reported while the content keeps being served. See [what a hold looks like](../config-schema.md#what-a-hold-looks-like).
+### Review a changed server
+
+For a rehearsal, use the Gridctl CLI, operator access to a running test gateway, and one ordinary server whose definitions you control. Replace `lab` and `lab__echo` below with your server and tool, and use arguments from its help. If you're investigating an existing hold, start at **Inspect the hold**. You don't need Go or a checkout.
+
+**Establish a baseline.** Pinning is enabled by default. First contact is trusted, so check the source before connecting. The default `warn` logs drift, keeps serving, and pins additions on sight. For this test set the following in the stack before starting, and check that pinning isn't disabled for the server:
+
+```yaml
+gateway:
+  security:
+    schema_pinning:
+      action: block
+```
+
+```bash
+gridctl pins list
+gridctl tools search lab
+gridctl call lab__echo --help
+gridctl call lab__echo '{"message":"hi"}'
+```
+
+Record the list and result. Change only the tool description on the controlled server and reconnect it with the same stack, server name, and Gridctl home. Checks run on events such as reconnects and tool list changes, not continuous polling. Pins cover selected fields including descriptions and input schemas, not every metadata field or the implementation.
+
+**Inspect the hold.** A changed pinned field or a newly listed addition holds the whole server under `block`. A filtered-out addition may never enter the inventory. Removal alone warns. The gateway withholds that server's tools, prompts, and resources from client lists; the operator can still inspect the full inventory. Status counts don't measure client visibility.
+
+```bash
+gridctl status
+gridctl status --json
+gridctl tools search lab
+gridctl call lab__echo '{"message":"hi"}' --format json
+gridctl pins verify
+gridctl pins diff lab
+gridctl pins diff lab --format json
+```
+
+Run these individually. Expect `held` in STATE and `pinHeld: true` in JSON. The call exits 1 with `outcome.reason` set to `schema_pin`. Verification and both diffs exit 1 for drift. Exit 2 on the pin checks means a check failed, not evidence of drift.
+
+In the test stack, changing just the description of `echo` took all four tools out of CLI search. The CLI uses REST. A separate check of the stateless MCP endpoint showed an empty `tools/list` result and `isError: true` for `tools/call`. The test didn't cover prompts, resources, or how a particular client displays a hold.
+
+**Decide and verify.** Compare every change and finding against the intended update. Leave unexplained changes held. Only if the entire server diff is acceptable, substitute that server's `live_server_hash` from `servers[]` in the reviewed JSON below. If the hash no longer matches, review again.
+
+```bash
+gridctl pins approve lab --expect '<live_server_hash>'
+gridctl pins verify
+gridctl status --json
+gridctl tools search lab
+gridctl call lab__echo '{"message":"hi"}'
+```
+
+Check that verification exits 0 and the server no longer reports `pinHeld: true`. Repeat discovery and the call over MCP as well as the CLI. In the test stack, all four tools returned after approval and both calls produced `Echo: hi`.
+
+See the [pin commands](../cli-reference.md#pins-tofu-schema-pinning), [hold status](../config-schema.md#what-a-hold-looks-like), and [autoscale exceptions](../config-schema.md#autoscale). Re-verification uses the first replica's tools regardless of health, or the cached list at zero replicas. Without either, or if re-verification fails, the server stays held.
+
+### Interpret the evidence
 
 Context fragments use the same observation model on a stackless store. `gridctl ctx pins verify` reports pin drift (exit 1) without blocking projection, and `gridctl ctx pins diff <name>` shows the pinned and current documents plus the `composite_hash` an approval must echo. Approving that hash records consent. It does not establish that the fragment is safe to load. See [Fragment pins](../global-context.md#fragment-pins).
 
-Use `gridctl pins verify` to inspect continuity and `gridctl pins diff <server>` to review changes before approval. Compare against the intended upstream update. Resetting or approving a pin accepts a new baseline; it does not establish publisher identity, implementation safety, or trustworthy tool results. An approval may record a reason and opaque evidence references. Those references are not fetched. The recorded approver is attribution, not authentication, and a credential-shaped approver name is refused before it is stored. First contact is trusted. In warn mode, a tool added after the first pin is pinned on sight and stays listed. In block mode an addition to the listed tools, including a rename, is left unpinned and holds the server. Removed tools warn in both modes. See [schema pinning](../config-schema.md#security) for exact behavior.
+Approving a pin accepts a new baseline; it does not establish publisher identity, implementation safety, or trustworthy tool results. An approval may record a reason and opaque evidence references. Those references are not fetched. The recorded approver is attribution, not authentication, and a credential-shaped approver name is refused before it is stored. See [schema pinning](../config-schema.md#security) for exact behavior.
 
 If `pins verify` reports drift but the diff is clean, check the [autoscaler logs](../scaling.md#autoscaling). In block mode, the gateway rejects an extra replica with modified or added tools. Approval cannot accept definitions seen only on that replica. Check which version the new process ran before changing the baseline.
 

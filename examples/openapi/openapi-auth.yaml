@@ -108,9 +108,10 @@ mcp-servers:
         type: bearer
         tokenEnv: SECURE_API_TOKEN
       tls:
-        certFile: ~/.gridctl/certs/client.pem
-        keyFile: ~/.gridctl/certs/client-key.pem
-        caFile: ~/.gridctl/certs/ca.pem
+        # Replace with absolute paths on the gateway host. No ~ expansion.
+        certFile: /etc/gridctl/certs/client.pem
+        keyFile: /etc/gridctl/certs/client-key.pem
+        caFile: /etc/gridctl/certs/ca.pem
 
 # Environment variable reference:
 #

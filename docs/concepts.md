@@ -1,8 +1,8 @@
 # Concepts
 
-Gridctl keeps an agent setup in files you can commit, then runs the gateway and applies the rest to the clients you select. This page defines the words the other guides use. It does not rename them.
+A stack and a skill can live in the same Git repository, but they take different paths to your assistant. `gridctl apply` starts the gateway and connects it to the servers in the stack. A skill goes into the local registry, where you can [choose how to deliver it](skills.md#how-skills-reach-the-model).
 
-A committed stack declares servers. A pack selects skills, agents, hooks, rules, and wiring, and may carry a stack. [`gridctl link`](cli-reference.md#llm-clients) writes the gateway endpoint into a client config and does not install skills, agents, or rules. Those move by [projection](#projection), and only onto clients that can read that resource ([skill channels](skills.md#how-skills-reach-the-model), [context coverage](global-context.md#write-strategies)). Secret values and lockfiles stay on the host. A tool call is not a cross-host reproduction.
+The assistant decides which tools to call. Gridctl checks calls that pass through its gateway.
 
 ## Stack
 
@@ -10,7 +10,7 @@ A stack is the YAML file (`stack.yaml`, or any path you pass to `gridctl apply`)
 
 ## Pack
 
-A pack is a git repository with a `gridctl-pack.yaml` manifest: a versioned selection of skills, agents, hooks, rule fragments, gateway wiring, and an optional stack file, pinned on add at `~/.gridctl/packs/<name>/<commit>/`. `gridctl-pack.lock.yaml`, written by `gridctl pack lock`, pins each external source commit so two machines import the same revisions. `gridctl pack add` imports that selection, and `gridctl pack apply` starts a carried stack from the CLI only, then projects skills, agents, hooks, rules, and wiring. Hook projection writes Claude Code settings and an OpenCode plugin per hook, and reports other clients. REST and the web UI project skills, agents, rules, and wiring. They project, report, and unsync hooks with the same rows as the CLI. They do not start, stop, or reload the daemon ([Packs](packs.md), [Carrying a stack](packs.md#carrying-a-stack), [Lock file](packs.md#lock-file)).
+A pack is a git repository with a `gridctl-pack.yaml` manifest: a versioned selection of skills, agents, hooks, rule fragments, gateway wiring, and an optional stack file, pinned on add at `~/.gridctl/packs/<name>/<commit>/`. `gridctl-pack.lock.yaml`, written by `gridctl pack lock`, records external source commits. A matching lock selects those revisions on import. `gridctl pack add` imports that selection, and `gridctl pack apply` starts a carried stack from the CLI only, then projects skills, agents, hooks, rules, and wiring. Hook targets are Claude Code, OpenCode, Copilot CLI, and Antigravity ([projection formats](hooks.md#projection)). REST and the web UI project skills, agents, rules, and wiring. They project, report, and unsync hooks with the same rows as the CLI. They do not start, stop, or reload the daemon ([Packs](packs.md), [Carrying a stack](packs.md#carrying-a-stack), [Lock file](packs.md#lock-file)).
 
 ## Skill
 
@@ -22,11 +22,11 @@ An agent is an imported definition at `~/.gridctl/registry/agents/<name>/AGENT.m
 
 ## Rule fragment
 
-A rule fragment is one markdown file in the opt-in library at `~/.gridctl/context/fragments/*.md`, and a pack ships the same kind of file from `rules/*.md` or `fragments/*.md`. `gridctl ctx add`, `ctx list`, and `ctx rm` manage the local library ([Rule fragments](global-context.md#rule-fragments-opt-in)). Content pins record a digest of each fragment, or of the single `AGENTS.md` when fragments mode is off, and hold later changes as pin drift until a human approves them ([Fragment pins](global-context.md#fragment-pins)).
+A rule fragment is one markdown file in the opt-in library at `~/.gridctl/context/fragments/*.md`, and a pack ships the same kind of file from `rules/*.md` or `fragments/*.md`. `gridctl ctx add`, `ctx list`, and `ctx rm` manage the local library ([Rule fragments](global-context.md#rule-fragments-opt-in)). Content pins record a digest of each fragment, or of the single `AGENTS.md` when fragments mode is off, and report changes. Source drift warns and projection proceeds. A hand edit at a managed destination is separate: review it before explicitly overwriting it ([Fragment pins](global-context.md#fragment-pins)).
 
 ## Hook
 
-A hook is a directory `hooks/<name>/` in a pack repository, holding `hook.json` and the scripts that file names. `gridctl pack add` imports the names listed under `hooks:` into `~/.gridctl/registry/hooks/<name>/`, scans them, and pins the bytes on first import. A later import with changed bytes is held as pin drift until `gridctl skill pins approve`. `gridctl skill project sync --kind hook` and `gridctl pack apply` copy the scripts per client, patch matcher groups into `~/.claude/settings.json`, and write a generated plugin under `~/.config/opencode/plugins/`. gridctl does not execute a hook ([Hooks](hooks.md)).
+A hook is a directory `hooks/<name>/` in a pack repository, holding `hook.json` and the scripts that file names. `gridctl pack add` imports the names listed under `hooks:` into `~/.gridctl/registry/hooks/<name>/`, scans them, and pins the bytes on first import. A later import with changed bytes is held as pin drift until `gridctl skill pins approve`. `gridctl skill project sync --kind hook` and `gridctl pack apply` copy scripts per client. Claude Code gets matcher groups in settings, OpenCode a plugin, Copilot CLI a hook file, and Antigravity an owned key in its shared hooks file. The client runs the hook. See [formats and paths](hooks.md#projection).
 
 ## Global context
 
@@ -42,7 +42,7 @@ The registry is the local store at `~/.gridctl/registry/` for skills, agents, an
 
 ## Projection
 
-Projection copies skills, agents, hooks, global context, and wiring onto client disks and records each destination in `~/.gridctl/project.lock.yaml`. A rewrite stamps revision 4, which adds hook entries. A higher revision is kept. Named skills use `gridctl skill project`, imported agents use `gridctl skill project sync --kind agent`, imported hooks use `gridctl skill project sync --kind hook` (Claude Code, OpenCode, Copilot CLI, and Antigravity), global context uses `gridctl ctx sync`, and wiring uses `gridctl project sync --kind wiring`. Linking runs none of these commands ([Projecting skills into clients](skills.md#projecting-skills-into-clients), [Hooks](hooks.md#projection)).
+Projection writes or links selected content and wiring on client disks and records each destination in `~/.gridctl/project.lock.yaml`. A rewrite stamps revision 4, which adds hook entries. A higher revision is kept. Named skills use `gridctl skill project`, imported agents use `gridctl skill project sync --kind agent`, imported hooks use `gridctl skill project sync --kind hook` (Claude Code, OpenCode, Copilot CLI, and Antigravity), global context uses `gridctl ctx sync`, and wiring uses `gridctl project sync --kind wiring`. Linking runs none of these commands ([Projecting skills into clients](skills.md#projecting-skills-into-clients), [Hooks](hooks.md#projection)).
 
 ## Group
 
@@ -50,7 +50,7 @@ A group is a named subset of tools under `groups:` in the stack file, served at 
 
 ## Client profile
 
-A client profile is an allow-list under `clients.profiles` in the stack file that limits which servers and tools a connecting client can see. OAuth mode selects the profile using the verified identity claim, with raw subjects mapped through aliases. In other modes, `gridctl link --client-id <id>` embeds a self-declared profile selector on the gateway URL; in OAuth mode it is display-only. With no `clients:` block a connecting client sees every tool ([Clients](config-schema.md#clients-per-client-access-scoping)).
+A client profile is an allow-list under `clients.profiles` in the stack file that limits which servers and tools a connecting client can see. OAuth mode selects the profile using the verified identity claim, with raw subjects mapped through aliases. In other modes, `gridctl link --client-id <id>` embeds a self-declared profile selector on the gateway URL; in OAuth mode it is display-only. Without `clients:`, profile restrictions are absent. Inventory filters, groups, discovery modes, and holds still apply ([Clients](config-schema.md#clients-per-client-access-scoping)).
 
 ## Call policy
 
@@ -64,12 +64,20 @@ Link writes the gateway URL into one installed client's MCP config, with `gridct
 
 A service is a user-scoped supervisor unit written by `gridctl service install`, recorded in `~/.gridctl/project.lock.yaml` as kind `service` before the file is written. It runs `gridctl apply --foreground` and is not created by `gridctl apply` itself. Linux uses a systemd user unit. macOS uses a launch agent that starts at login, not at boot. There is no start or stop API for it. `POST /api/reset` removes installed units with the rest of a reset ([Run as a service](installation.md#run-as-a-service)).
 
+## What goes in Git
+
+| Commit for review | Keep on the host |
+|---|---|
+| Stack YAML with [references to local values](../examples/portable-stack/) | Values, tokens, daemon state, and machine-specific client configs |
+| Skill directories (`SKILL.md` plus required files), agent definitions, rules, and reviewed hook sources | Imported copies, `skills.lock.yaml`, and `project.lock.yaml` |
+| Optional `gridctl-pack.yaml` and, for locked external sources, `gridctl-pack.lock.yaml` | Pin stores and approval logs under `~/.gridctl/pins/` |
+
+The pack lock fixes external commits when honored. It doesn't pin every runtime dependency or transfer approvals. Each host needs a compatible binary, workload runtimes, credentials, and installed clients for the selected resources.
+
 ## How they compose
 
-`gridctl apply` recreates the gateway and its workloads from the stack file. It does not recreate instruction files or variable values, and it does not install a user service. A `link:` block links installed clients. Projection is separate. See [Stack lifecycle](cli-reference.md#stack-lifecycle).
+Run `gridctl apply stack.yaml` to start the [stack](cli-reference.md#stack-lifecycle). Once the gateway is healthy, Gridctl writes its address into the clients listed under `link:`. You can also run `gridctl link` to pick installed clients. To copy files, [project selected skills](skills.md#projecting-skills-into-clients) or [sync global instructions](global-context.md#write-strategies) separately.
 
 `gridctl pack add` imports the manifest's selection and pins a carried stack checkout under `~/.gridctl/packs/<name>/<commit>/`. `gridctl pack apply` starts that stack from the CLI and projects the selected skills, agents, hooks, rules, and wiring. REST and the web UI project those resources, including hooks. They do not start or stop the daemon, and they do not write the pack lock. See [Carrying a stack](packs.md#carrying-a-stack).
 
-What stays on the host: variable values in `~/.gridctl/vault/` (`gridctl var`), tool pins in `~/.gridctl/pins/{stackName}.json`, skill pins in `~/.gridctl/pins/skills/`, and context pins in `~/.gridctl/pins/context/` (`gridctl pins`, `gridctl skill pins`, `gridctl ctx pins`), approval logs in `~/.gridctl/pins/approvals/`, and lockfiles `~/.gridctl/project.lock.yaml` and `~/.gridctl/skills.lock.yaml`. Commit the stack, the pack manifest, `gridctl-pack.lock.yaml` when you run `gridctl pack lock`, and the instruction files. Do not commit those stores. See [Variables](cli-reference.md#variables), [schema pinning](config-schema.md#gateway), and [skill pins](skills.md#skill-pins-and-exposure-policy).
-
-Repeatable setup is those pinned inputs on a host that can run them, not a hermetic rebuild or identical agent behavior. Stability labels are in [Project status](project-status.md).
+For a teammate, follow the [pack handoff](packs.md#install-a-reviewed-pack) and check per-client results.

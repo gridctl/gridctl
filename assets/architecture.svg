@@ -1,0 +1,55 @@
+<svg xmlns="http://www.w3.org/2000/svg" width="880" height="324" viewBox="0 0 880 324" role="img" aria-labelledby="title description">
+  <title id="title">Gridctl tool calls and file distribution</title>
+  <desc id="description">Assistants send tool calls to the gateway, which checks policy and routes allowed requests to local processes, containers, or remote MCP servers. Separately, the local registry distributes instructions from Git to selected assistants.</desc>
+  <defs>
+    <marker id="call" viewBox="0 0 8 8" refX="7" refY="4" markerWidth="5" markerHeight="5" orient="auto">
+      <path d="M0 0 8 4 0 8Z" fill="#fbb443"/>
+    </marker>
+    <marker id="files" viewBox="0 0 8 8" refX="7" refY="4" markerWidth="5" markerHeight="5" orient="auto">
+      <path d="M0 0 8 4 0 8Z" fill="#70dcca"/>
+    </marker>
+    <style>
+      text { text-anchor: middle; font: 16px system-ui, sans-serif; fill: #c7cdd6 }
+      .heading { font-size: 19px; font-weight: 600; fill: #fafafa }
+      .server { font-weight: 500; fill: #f1f3f5 }
+      .label { font: 14px monospace; fill: #fbb443 }
+      .file { fill: #70dcca }
+    </style>
+  </defs>
+  <rect width="880" height="324" rx="14" fill="#111419"/>
+  <g fill="#1c2129" stroke="#3c454f">
+    <rect x="24" y="70" width="188" height="198" rx="10"/>
+    <rect x="330" y="56" width="220" height="112" rx="10" fill="#292218" stroke="#c78726"/>
+    <rect x="658" y="22" width="198" height="48" rx="8"/>
+    <rect x="658" y="88" width="198" height="48" rx="8"/>
+    <rect x="658" y="154" width="198" height="48" rx="8"/>
+    <rect x="330" y="228" width="220" height="72" rx="10"/>
+    <rect x="658" y="228" width="198" height="72" rx="10"/>
+  </g>
+  <g fill="none" stroke="#fbb443" stroke-width="2">
+    <path d="M212 112H328" marker-end="url(#call)"/>
+    <path d="M550 112H656" marker-end="url(#call)"/>
+    <path d="M604 112V56Q604 46 614 46H656" marker-end="url(#call)"/>
+    <path d="M604 112V168Q604 178 614 178H656" marker-end="url(#call)"/>
+  </g>
+  <g fill="none" stroke="#70dcca" stroke-width="2" stroke-dasharray="6 4" marker-end="url(#files)">
+    <path d="M658 264H552"/>
+    <path d="M330 264H279Q269 264 269 254V237Q269 227 259 227H214"/>
+  </g>
+  <text class="heading" x="118" y="118">AI assistants</text>
+  <text x="118" y="158">Claude Code</text>
+  <text x="118" y="186">Cursor</text>
+  <text x="118" y="214">OpenCode</text>
+  <text class="label" x="271" y="98">Tool call</text>
+  <text class="heading" x="440" y="90">Gridctl gateway</text>
+  <text x="440" y="119">Access policies</text>
+  <text x="440" y="143">and rate limits</text>
+  <text class="server" x="757" y="52">Local processes</text>
+  <text class="server" x="757" y="118">Containers</text>
+  <text class="server" x="757" y="184">Remote servers</text>
+  <text class="heading" x="757" y="271">Git repository</text>
+  <text class="label file" x="604" y="249">Import</text>
+  <text class="heading" x="440" y="258">Local registry</text>
+  <text x="440" y="283">Skills and instructions</text>
+  <text class="label file" x="270" y="213">Files</text>
+</svg>

@@ -12,13 +12,15 @@
 # projections from symlink to copy channel (status shows the reason as
 # "copy (model policy)").
 #
-# Usage:
-#   gridctl apply examples/registry/model-preferences.yaml
-#   gridctl skill project sync my-skill --clients claude-code
-#   gridctl skill project status
+# From the repository root, with Claude Code installed, review and import
+# the example skill. Its optional block-force-push hook is not installed.
+#   gridctl skill add ./examples/portable-pack/skills/incident-triage
+#   gridctl skill project sync incident-triage --clients claude-code --stack examples/registry/model-preferences.yaml
+#   gridctl skill project status --stack examples/registry/model-preferences.yaml
+# Check ~/.claude/skills/incident-triage/SKILL.md for model: opus.
 #
-# The daemon applies the policy on every projection reconcile. From the
-# CLI without a daemon, pass the stack explicitly:
+# The daemon uses the loaded policy on reconcile. To refresh existing
+# projections directly from the CLI, pass the stack explicitly:
 #   gridctl skill project sync --stack examples/registry/model-preferences.yaml
 #   gridctl skill project sync --kind agent --stack examples/registry/model-preferences.yaml
 #

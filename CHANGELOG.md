@@ -4,6 +4,13 @@ All notable changes to gridctl will be documented in this file.
 
 ## [Unreleased]
 
+### Documentation
+
+- Corrected the stateless MCP request, REST response examples, readiness and locked-store guidance, autoscaling limits, and configuration examples for TLS and model preferences.
+- The pack guide now walks through sharing a network change checklist in Git, verifying a teammate's installed files, and checking what remains after removal.
+- The README Quick Start now starts with `gridctl init` in an empty directory and leaves cleanup separate. No repository checkout or container engine is required.
+- New guides cover blocking a listed tool, reviewing changed definitions, and sharing stack and instruction files through Git.
+
 ## [1.0.0-rc.11] - 2026-12-12
 
 ### Security
