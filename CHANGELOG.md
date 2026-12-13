@@ -6,7 +6,15 @@ All notable changes to gridctl will be documented in this file.
 
 ### Fixed
 
+- SSH `knownHostsFile` validation now matches stack loading and the documented `~` support. Existing home-relative and stack-relative files pass. A working-directory-only match now fails. Put the file beside the stack or specify the correct home-relative or absolute path.
 - Autoscaling now honors the documented `min + warm_pool` floor during idle reaping. This fixes repeated stops and starts without traffic. A positive buffer can keep more replicas running while idle. To allow scale-down to zero, set `idle_to_zero: true`, `min: 0`, and `warm_pool: 0`.
+
+### Changed
+
+For the next major-version candidate, two new advisories affect CI that requires exit `0`:
+
+- Git sources with an unknown method, `token` without `credential_ref`, or `ssh-key` without `ssh_key_path` now change an otherwise clean `gridctl validate` exit from `0` to `2`. Loading still succeeds. Choose a supported method and supply its required field.
+- Populated OpenAPI auth settings without a `type` now change an otherwise clean `gridctl validate` exit from `0` to `2`. Loading still succeeds. Set `type` to apply the settings or remove them to keep requests unauthenticated.
 
 ### Documentation
 

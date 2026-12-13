@@ -933,7 +933,7 @@ mcp-servers:
       user: deploy
       port: 22
       identityFile: ~/.ssh/id_ed25519
-      knownHostsFile: /etc/gridctl/known_hosts  # enables strict host key checking
+      knownHostsFile: ~/.ssh/gridctl_known_hosts  # enables strict host key checking
       jumpHost: bastion.example.com               # route through a bastion host
     command: ["/usr/local/bin/mcp-server"]
 ```
@@ -1234,7 +1234,7 @@ mcp-servers:
 | `ssh_user` | string | No | `git` | SSH username used with `"ssh-agent"` or `"ssh-key"` |
 | `ssh_key_path` | string | Conditional | - | Path to a private key file. Supports `~` expansion. Required for `"ssh-key"` |
 
-`gridctl validate` does not check the Git authentication method or its required credentials. Specify the method and its credential fields explicitly for private sources. An unknown method fails during clone preparation.
+`gridctl validate` warns about an unknown nonempty Git `method`, `token` without a nonempty `credential_ref`, or `ssh-key` without a nonempty `ssh_key_path`. An omitted or empty method means `none`. These checks include disabled servers and Python Git sources. They do not resolve references, check key files, or contact an SSH agent. Warnings do not block loading. An unknown method still fails during clone preparation.
 
 **Method behavior:**
 
@@ -1262,8 +1262,10 @@ SSH connection parameters for remote MCP servers.
 | `user` | string | **Yes** | - | SSH username |
 | `port` | int | No | `22` | SSH port (0–65535) |
 | `identityFile` | string | No | - | Path to SSH private key. Supports `~` expansion. Falls back to SSH agent |
-| `knownHostsFile` | string | No | - | Enables `StrictHostKeyChecking=yes` instead of TOFU (`accept-new`). Verify host key fingerprints through an independent channel. Use an absolute path: `apply` expands `~` and resolves relative paths beside the stack file, while `validate` checks the literal path from the working directory. |
+| `knownHostsFile` | string | No | - | Enables `StrictHostKeyChecking=yes` instead of TOFU (`accept-new`). Verify host key fingerprints through an independent channel. Both `validate` and `apply` expand `~` using the OS home directory, independent of `GRIDCTL_HOME`, and resolve relative paths beside the stack file. Absolute paths stay absolute. Validation checks file metadata only. |
 | `jumpHost` | string | No | - | Bastion/jump host to route the connection through (`[user@]host[:port]`). Maps to the SSH `-J` flag |
+
+Whole-stack and server previews use the active stack's directory, or the saved-stacks directory when no stack is active. If you create a new stack in the wizard while another is active, the preview can check a relative path in a different directory than the one where you save the new stack.
 
 ### Removed: `a2a`
 
@@ -1287,7 +1289,7 @@ OpenAPI specification configuration for API-backed MCP servers.
 
 **OpenAPI Auth:**
 
-Set `type` explicitly to enable authentication. `gridctl validate` accepts a block without `type`, but credential fields alone do not select an authentication method.
+Set `type` explicitly to enable authentication. An omitted or empty `type` selects no OpenAPI authentication. `gridctl validate` accepts the block but warns once if any recognized setting has content, including a nonempty `scopes` list. Empty blocks produce no warning.
 
 | Field | Type | Required | Default | Description |
 |-------|------|----------|---------|-------------|
