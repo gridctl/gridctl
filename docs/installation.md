@@ -26,7 +26,7 @@ curl -fsSL https://raw.githubusercontent.com/gridctl/gridctl/main/install.sh | l
 
 Check `gridctl version` to see which binary you installed. It doesn't authenticate the download. For covered releases, [verify the archive before installing](release-verification.md#verify-before-installing) and install those exact bytes.
 
-Follow the [Quick Start through teardown](../README.md#-quick-start). Everything runs locally with Node.js 24+ for `npx` and npm registry access on first use. Without a checkout, `gridctl init` writes the starter stack. Go, Task, and the frontend toolchain are for source builds. Docker or Podman is needed for container workloads only.
+Follow the [Quick Start](../README.md#quick-start) in an empty directory. `gridctl init` writes the starter stack. The Everything server runs locally with Node.js 24+, `npx`, and npm registry access on first use. Go, Task, and the frontend toolchain are for source builds. Docker or Podman is needed for container workloads only.
 
 Before the [policy lab](../examples/access-control/README.md#block-one-listed-tool), get a checkout on Linux and check [home isolation](#isolated-and-ci-installs) and [port conflicts](troubleshooting.md#port-conflicts). Quick Start uses 8180 by default. The lab needs 18180 free.
 
@@ -174,6 +174,57 @@ curl -fsSL https://raw.githubusercontent.com/gridctl/gridctl/main/install.sh | s
 brew uninstall gridctl/tap/gridctl
 ```
 
+## Manual MCP configuration
+
+Use `gridctl link` to select installed clients, or add the gateway to an existing client configuration by hand. The examples below use the default local port. Supply any required credentials separately.
+
+For [client-specific links](cli-reference.md#llm-clients), `gridctl link --group <name>` selects a [group endpoint](config-schema.md#groups-tool-bundles). `--discovery deferred` lets a client [search for tools on demand](config-schema.md#tool-discovery). It doesn't restrict access.
+
+### Streamable HTTP
+
+For clients that accept a `url` field, add the following entry under `mcpServers`:
+
+```json
+{
+  "mcpServers": {
+    "gridctl": {
+      "url": "http://localhost:8180/mcp"
+    }
+  }
+}
+```
+
+### Claude Desktop
+
+To connect over stdio, use the `mcp-remote` bridge with `npx`:
+
+```json
+{
+  "mcpServers": {
+    "gridctl": {
+      "command": "npx",
+      "args": ["-y", "mcp-remote@0.14.2", "http://localhost:8180/mcp", "--allow-http"]
+    }
+  }
+}
+```
+
+Restart Claude Desktop after editing its configuration.
+
+### Antigravity
+
+Antigravity uses `serverUrl` for the Streamable HTTP endpoint. The IDE and CLI share `~/.gemini/config/mcp_config.json` in Antigravity 2.0.
+
+```json
+{
+  "mcpServers": {
+    "gridctl": {
+      "serverUrl": "http://localhost:8180/mcp"
+    }
+  }
+}
+```
+
 ## Migrating an existing MCP setup
 
 If your clients (Claude Desktop, Cursor, VS Code, and others) already carry MCP server definitions, you do not need to re-type them into stack.yaml:
@@ -246,7 +297,7 @@ On macOS, gridctl finds the running machine's API socket in the temp directory (
 
 Podman 4.0+ is required for rootless multi-container networking (netavark + aardvark-dns). Podman 4.7+ is recommended for full `host.containers.internal` support. Older versions fall back to the Docker-compatible `host.docker.internal` alias. SELinux volume labels (`:Z`) are applied automatically when Podman is running on an SELinux-enforcing system. Gridctl does not look for netavark or aardvark-dns on the host for a Podman machine, because those binaries are not observable there. The 4.0 version warning still applies.
 
-Next: [make your first call](../README.md#-quick-start).
+Next: [make your first call](../README.md#quick-start).
 
 ---
 

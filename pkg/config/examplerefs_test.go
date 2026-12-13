@@ -222,17 +222,17 @@ func TestMaintenanceRefFinding(t *testing.T) {
 	}
 }
 
-func TestREADMESetupSnippet_PinsMCPRemote(t *testing.T) {
-	data, err := os.ReadFile(filepath.Join(repoRoot(t), "README.md"))
+func TestInstallationSetupSnippet_PinsMCPRemote(t *testing.T) {
+	data, err := os.ReadFile(filepath.Join(repoRoot(t), "docs", "installation.md"))
 	if err != nil {
 		t.Fatal(err)
 	}
 	text := string(data)
 	if !strings.Contains(text, "mcp-remote@0.14.2") {
-		t.Fatal("README Claude Desktop setup must pin mcp-remote to the reviewed release")
+		t.Fatal("Claude Desktop setup must pin mcp-remote to the reviewed release")
 	}
 	if strings.Contains(text, `"args": ["-y", "mcp-remote",`) {
-		t.Fatal("README still has an unpinned mcp-remote selector")
+		t.Fatal("installation guide has an unpinned mcp-remote selector")
 	}
 }
 

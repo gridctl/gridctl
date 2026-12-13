@@ -4,7 +4,7 @@ Choose a live exercise to test calls, or a configuration sketch to review before
 
 ## 🚀 Quick Start
 
-Follow the [first call through teardown](../README.md#-quick-start) with Node.js 24+, `npx`, and npm access. Then [block one listed tool](access-control/README.md#block-one-listed-tool) from a Linux checkout. Both exercises use a live local process without a container engine.
+Follow the [Quick Start](../README.md#quick-start) with Node.js 24+, `npx`, and npm access. Then [block one listed tool](access-control/README.md#block-one-listed-tool) from a Linux checkout. Both exercises use a live local process without a container engine.
 
 ## 📁 Categories
 
@@ -36,7 +36,7 @@ Follow the [first call through teardown](../README.md#-quick-start) with Node.js
 
 ## 🎬 Recommended Path
 
-1. [Call Everything and destroy the stack](../README.md#-quick-start). The pinned server exposes two tools.
+1. [Call Everything and stop the stack](../README.md#quick-start). The pinned server exposes two tools.
 2. [Keep both names visible and refuse one call](access-control/README.md#block-one-listed-tool). The separate Alpine YAML sketches sleep and serve no tools.
 3. [Review a changed definition](../docs/security/practical-guide.md#review-a-changed-server) on a controlled test server with blocking pins. For an existing hold, start at status.
 4. [Share just a stack](portable-stack/) with values supplied locally. Replace the private images before deploying.

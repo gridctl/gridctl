@@ -46,17 +46,16 @@ func TestQuickStart_ReadmeCommands(t *testing.T) {
 		t.Fatal(err)
 	}
 	doc := string(readme)
-	stackLine, _ := quickStartBlock(t, doc, "<!-- quick-start:stack ")
-	stackRel := strings.TrimSpace(strings.TrimSuffix(strings.TrimPrefix(stackLine, "<!-- quick-start:stack "), "-->"))
-	_, commandBlock := quickStartBlock(t, doc, "<!-- quick-start:commands -->")
-	_, statusBlock := quickStartBlock(t, doc, "<!-- quick-start:status-output -->")
-	_, searchBlock := quickStartBlock(t, doc, "<!-- quick-start:search-output -->")
-	_, callBlock := quickStartBlock(t, doc, "<!-- quick-start:call-output -->")
-	_, pinsBlock := quickStartBlock(t, doc, "<!-- quick-start:pins-output -->")
-	commands := strings.Split(strings.TrimSpace(commandBlock), "\n")
-	destroyLine := commands[len(commands)-1]
-	if !strings.HasPrefix(destroyLine, "gridctl destroy ") {
-		t.Fatalf("last README command is not a destroy: %q", destroyLine)
+	commandBlock := quickStartBlock(t, doc, "<!-- quick-start:commands -->")
+	toolsBlock := quickStartBlock(t, doc, "<!-- quick-start:tools -->")
+	cleanupBlock := quickStartBlock(t, doc, "<!-- quick-start:cleanup -->")
+	statusBlock := quickStartBlock(t, doc, "<!-- quick-start:status-output -->")
+	callBlock := quickStartBlock(t, doc, "<!-- quick-start:call-output -->")
+	pinsBlock := quickStartBlock(t, doc, "<!-- quick-start:pins-output -->")
+	commands := strings.Split(strings.TrimSpace(commandBlock+toolsBlock), "\n")
+	destroyLine := strings.TrimSpace(cleanupBlock)
+	if commands[0] != "gridctl init" || destroyLine != "gridctl destroy stack.yaml" {
+		t.Fatal("expected a standalone init and cleanup of the generated stack")
 	}
 
 	// Build before redirecting HOME so `go build` uses the real module cache.
@@ -81,17 +80,11 @@ func TestQuickStart_ReadmeCommands(t *testing.T) {
 	}
 	t.Setenv("PATH", shim+string(os.PathListSeparator)+os.Getenv("PATH"))
 
-	// Reachability probe and cache warm-up. npx keys its cache by package
-	// spec under $HOME/.npm, and HOME is already the test home, so this
-	// fetches the same package the stack's npx command runs. A registry
-	// outage skips here only; after this, every failure is fatal.
-	version := quickStartServerVersion(t, filepath.Join(root, filepath.FromSlash(stackRel)))
-	warmCtx, cancelWarm := context.WithTimeout(context.Background(), 2*time.Minute)
-	defer cancelWarm()
-	warm := exec.CommandContext(warmCtx, "npx", "-y", "-p", "@modelcontextprotocol/server-everything@"+version, "node", "-e", "")
-	warm.Dir = root
-	if out, err := warm.CombinedOutput(); err != nil {
-		t.Skipf("npm registry not reachable for server-everything@%s: %v\n%s", version, err, out)
+	// Use an empty working directory with a unique stack name, just as a
+	// binary-only install would. Never resolve paths against the checkout.
+	work := filepath.Join(dir, fmt.Sprintf("gridctl-demo-%d", port))
+	if err := os.Mkdir(work, 0o700); err != nil {
+		t.Fatal(err)
 	}
 
 	// The status --json line is not logged: its execution report lists
@@ -101,7 +94,7 @@ func TestQuickStart_ReadmeCommands(t *testing.T) {
 		ctx, cancel := context.WithTimeout(context.Background(), timeout)
 		defer cancel()
 		cmd := exec.CommandContext(ctx, "sh", "-c", line)
-		cmd.Dir = root
+		cmd.Dir = work
 		var stdout, stderr bytes.Buffer
 		cmd.Stdout = &stdout
 		cmd.Stderr = &stderr
@@ -119,6 +112,19 @@ func TestQuickStart_ReadmeCommands(t *testing.T) {
 		return stdout.String(), stderr.String()
 	}
 
+	run(commands[0], 45*time.Second)
+
+	// Warm the isolated npx cache with the generated stack's pinned version.
+	// A registry outage skips here only; after this, every failure is fatal.
+	version := quickStartServerVersion(t, filepath.Join(work, "stack.yaml"))
+	warmCtx, cancelWarm := context.WithTimeout(context.Background(), 2*time.Minute)
+	defer cancelWarm()
+	warm := exec.CommandContext(warmCtx, "npx", "-y", "-p", "@modelcontextprotocol/server-everything@"+version, "node", "-e", "")
+	warm.Dir = work
+	if out, err := warm.CombinedOutput(); err != nil {
+		t.Skipf("npm registry not reachable for server-everything@%s: %v\n%s", version, err, out)
+	}
+
 	destroyed := false
 	t.Cleanup(func() {
 		if destroyed {
@@ -127,23 +133,23 @@ func TestQuickStart_ReadmeCommands(t *testing.T) {
 		ctx, cancel := context.WithTimeout(context.Background(), 45*time.Second)
 		defer cancel()
 		cmd := exec.CommandContext(ctx, "sh", "-c", destroyLine)
-		cmd.Dir = root
+		cmd.Dir = work
 		_ = cmd.Run()
 	})
 
-	for _, line := range commands {
+	for _, line := range commands[1:] {
 		switch {
 		case strings.HasPrefix(line, "gridctl apply "):
 			stdout, stderr := run(line, 3*time.Minute)
-			assertQuickStartApplyQuiet(t, stdout+stderr, root, home)
+			assertQuickStartApplyQuiet(t, stdout+stderr, dir, home)
 		case line == "gridctl status":
 			stdout, _ := run(line, 45*time.Second)
 			assertContainsLines(t, "status", stdout, statusBlock, false)
 			assertQuickStartLocalProcess(t, run)
 		case strings.HasPrefix(line, "gridctl tools search "):
 			stdout, _ := run(line, 45*time.Second)
-			if got, want := strings.TrimSpace(stdout), strings.TrimSpace(searchBlock); got != want {
-				t.Errorf("tools search output differs from README:\ngot:\n%s\nwant:\n%s", got, want)
+			if !strings.Contains(stdout, "1 matched, 1 shown") || !strings.Contains(stdout, "everything__echo") {
+				t.Errorf("expected the echo tool in search results, got:\n%s", stdout)
 			}
 		case strings.HasPrefix(line, "gridctl call "):
 			stdout, _ := run(line, 45*time.Second)
@@ -153,16 +159,12 @@ func TestQuickStart_ReadmeCommands(t *testing.T) {
 		case line == "gridctl pins list":
 			stdout, _ := run(line, 45*time.Second)
 			assertContainsLines(t, "pins list", stdout, pinsBlock, true)
-		case strings.HasPrefix(line, "gridctl destroy "):
-			run(line, 45*time.Second)
-			destroyed = true
 		default:
 			t.Fatalf("README command %q has no assertion in this test; add one", line)
 		}
 	}
-	if !destroyed {
-		t.Fatal("README commands did not destroy the stack")
-	}
+	run(destroyLine, 45*time.Second)
+	destroyed = true
 }
 
 var (
@@ -173,7 +175,7 @@ var (
 )
 
 // assertQuickStartApplyQuiet checks that apply printed no WARN or ERROR line
-// and did not mention a container engine. The repository root and the test
+// and did not mention a container engine. The temporary directory and the test
 // home are replaced first: they are host paths that apply echoes and are
 // not output about an engine.
 func assertQuickStartApplyQuiet(t *testing.T, out, root, home string) {
@@ -268,15 +270,14 @@ func assertQuickStartLocalProcess(t *testing.T, run func(string, time.Duration) 
 	t.Fatal("status --json has no everything server")
 }
 
-// quickStartBlock returns the README line starting with marker and the body
-// of the fenced block on the following line.
-func quickStartBlock(t *testing.T, readme, marker string) (string, string) {
+// quickStartBlock returns the fenced block following a README marker.
+func quickStartBlock(t *testing.T, readme, marker string) string {
 	t.Helper()
 	start := strings.Index(readme, marker)
 	if start < 0 {
 		t.Fatalf("README marker %q not found", marker)
 	}
-	markerLine, rest, _ := strings.Cut(readme[start:], "\n")
+	_, rest, _ := strings.Cut(readme[start:], "\n")
 	fence, rest, ok := strings.Cut(rest, "\n")
 	if !ok || !strings.HasPrefix(fence, "```") {
 		t.Fatalf("README marker %q is not followed by a fenced block", marker)
@@ -285,11 +286,11 @@ func quickStartBlock(t *testing.T, readme, marker string) (string, string) {
 	if end < 0 {
 		t.Fatalf("README block after %q is not closed", marker)
 	}
-	return markerLine, rest[:end+1]
+	return rest[:end+1]
 }
 
 // quickStartServerVersion reads the server-everything version pinned in
-// the example's npx command.
+// the generated stack's npx command.
 func quickStartServerVersion(t *testing.T, path string) string {
 	t.Helper()
 	data, err := os.ReadFile(path)

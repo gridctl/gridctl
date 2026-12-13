@@ -82,11 +82,9 @@ the gateway remain manual acceptance.
 README Quick Start, `examples/getting-started/quick-start.yaml`, or `gridctl init` template changes
 also require `go test ./cmd/gridctl -run 'QuickStart|InitScaffold|ReadmeHeadline'` and
 `go test -race -tags=integration -run '^TestQuickStart_' -count=1 -timeout 8m ./tests/integration`
-(Node 22 or later and npm registry access; no container runtime). For #1816, the six commands
-were run by hand on Linux with no engine binary and no socket (`node:24-slim` and
-`node:22-alpine`). No automated test repeats that run. Two manual acceptance checks remain
-untested: the Quick Start on macOS with no engine and `gridctl init` followed by `gridctl apply`
-with only a release binary.
+(Node 22 or later and npm registry access; no container runtime). The README recommends Node 24+.
+The integration test runs `gridctl init` in an empty directory. It substitutes a free gateway port
+and uses a race-built binary. A published binary and a host without an engine are separate manual checks.
 
 Lint:
 
@@ -338,7 +336,7 @@ examples/           Example stack YAMLs grouped by surface (getting-started, tra
                     portable-pack, python-sources, python-runtime, execution, security-evidence, stack-configs, stack-declaration-policy, runs).
                     examples/portable-pack ships hooks/block-force-push (hook.json and a PreToolUse script) with requires.gridctl >=1.0.0-rc.5.
                     examples/_mock-servers/ is the source for `task mock:servers`.
-                    The README Quick Start copies examples/getting-started/quick-start.yaml under `<!-- quick-start:... -->` markers that cmd/gridctl/quickstart_test.go and tests/integration/quick_start_test.go read; edit the file, the README blocks, and the `init` template together.
+                    The README Quick Start uses `gridctl init`. Keep the example's gateway and server settings in sync with the `init` template. The `<!-- quick-start:... -->` markers identify the README commands, expected results, and separate cleanup block for cmd/gridctl/quickstart_test.go and tests/integration/quick_start_test.go.
 scripts/            Build/test helpers and release tooling: release.py owns gate, inventory, verification, draft/public,
                     and tap policy; release-tools.py pins executables and the SPDX schema; check_goreleaser_cask.py runs
                     the explicit production-derived cask generator regression, while validate_generated_cask.py owns its

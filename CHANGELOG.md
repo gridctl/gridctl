@@ -6,7 +6,8 @@ All notable changes to gridctl will be documented in this file.
 
 ### Documentation
 
-- Follow the first tool call with a no-container policy denial and recovery exercise, review changed definitions, and share stack and instruction files through Git.
+- The README Quick Start now starts with `gridctl init` in an empty directory and leaves cleanup separate. No repository checkout or container engine is required.
+- New guides cover blocking a listed tool, reviewing changed definitions, and sharing stack and instruction files through Git.
 
 ## [1.0.0-rc.11] - 2026-12-12
 
