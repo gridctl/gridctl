@@ -1348,9 +1348,9 @@ mcp-servers:
 | `max` | int | **Yes** | - | Ceiling on the replica count. Must be `>= 1`, `<= 32`, and `>= min` |
 | `target_in_flight` | int | **Yes** | - | Target per-replica in-flight request count. The scaler holds the rolling median at or below this. Must be `>= 1` |
 | `scale_up_after` | duration | No | `30s` | Window the rolling median must stay above `target_in_flight` before spawning. After a schema-pin rejection, delays tick retries for extra replicas, including the warm pool. An empty set can still seed its first replica. Minimum `10s` |
-| `scale_down_after` | duration | No | `5m` | Window the rolling median must stay below half the target before reaping. Minimum `1m` |
-| `warm_pool` | int | No | `0` | Extra replicas above the load-derived target. Ordinary scale-down stops at `min + warm_pool`, which must not exceed `max`. Idle-to-zero can drain the pool. |
-| `idle_to_zero` | bool | No | `false` | Required for `min: 0`. Use `warm_pool: 0` to stay at zero after sustained idle. With [enough retained samples](scaling.md#cold-start-penalty), a nonzero pool can repeatedly drain and refill without traffic. |
+| `scale_down_after` | duration | No | `5m` | Lookback for available scale-down samples and cooldown between successful reaps. Minimum `1m` |
+| `warm_pool` | int | No | `0` | Extra replicas above the load-derived target. Scale-down stops at `min + warm_pool`, which must not exceed `max`. A positive buffer can keep more replicas running while idle. |
+| `idle_to_zero` | bool | No | `false` | Permits `min: 0`. [Scale-down to zero](scaling.md#cold-start-penalty) requires `idle_to_zero: true`, `min: 0`, and `warm_pool: 0`. |
 
 Full decision-rule walkthrough, cold-start trade-offs, and observability details live in [docs/scaling.md#autoscaling](scaling.md#autoscaling). Live state is exposed via `/api/status` and `/api/mcp-servers` (see [api-reference.md](api-reference.md#get-apistatus)) and the `AUTOSCALE` column of `gridctl status --replicas`.
 
