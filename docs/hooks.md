@@ -329,9 +329,15 @@ Each record carries `definition_hash` (SHA-256 of `hook.json`), per-file digests
 gridctl skill pins list --kind hook
 gridctl skill pins verify --kind hook
 gridctl skill pins diff block-force-push --kind hook
-gridctl skill pins approve block-force-push --kind hook --expect <composite_hash> --reason "reviewed the script"
-gridctl skill pins reset block-force-push --kind hook
 ```
+
+After reviewing the diff, set `REVIEWED_HASH` to its `composite_hash` and approve those bytes:
+
+```bash
+gridctl skill pins approve block-force-push --kind hook --expect "${REVIEWED_HASH:?Set the reviewed hash}" --reason "reviewed the script"
+```
+
+To delete the pin instead, use `gridctl skill pins reset block-force-push --kind hook`.
 
 `list` prints HOOK, STATUS, SOURCE, FILES, FINDINGS, and LAST VERIFIED. An empty store prints `No hook pins found.`, including on a machine with no deployed stack. `--format json` is an object with `schema_version` and `hooks`. Each record includes `composite_hash`, and `approvals` when any exist.
 

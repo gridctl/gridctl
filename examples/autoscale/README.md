@@ -25,11 +25,10 @@ replicas and decides:
   the full `scale_up_after` window, spawn enough replicas to drive the median
   back under target. Clamped at `max`.
 - **Scale down** - when the rolling median stays below half the target for
-  the full `scale_down_after` window, reap one replica per tick, floored at
-  `min + warm_pool`.
-- **Cold start** - a tool call that arrives while `current == 0` (only
-  possible under `idle_to_zero: true, min: 0`) synchronously spawns the first
-  replica before the call returns.
+  the full `scale_down_after` window, reap at most one replica per `scale_down_after` interval, floored at
+  `min + warm_pool` unless idle-to-zero takes precedence.
+- **Cold start** - a tool call arriving with no healthy replicas can
+  trigger a synchronous spawn.
 
 Every decision emits one structured log line you can grep for:
 
@@ -56,18 +55,18 @@ scale events.
   runtimes and three sets of imported libraries. Keep `max` close to the
   peak-demand replica count; a very high `max` is rarely useful and makes
   capacity planning harder.
-- **Cold-start latency.** When `idle_to_zero: true`, the first tool call
-  after an idle period pays the full transport-specific start cost (container
-  boot or process spawn + MCP handshake). See the "Cold start penalty" section
-  below; increase client timeouts when running cold.
-- **WarmPool is the always-on buffer.** `min + warm_pool` is the floor the
-  scaler refuses to cross on scale-down. Use it to absorb brief traffic
-  spikes without paying scale-up cooldown each time.
+- **Cold-start latency.** A call that starts a replica waits for container
+  boot or process startup and the MCP handshake. Allow for this in client
+  timeouts.
+- **Warm pool.** Extra replicas absorb brief traffic spikes. Ordinary
+  scale-down stops at `min + warm_pool`.
 
 ## Cold start penalty
 
-`idle_to_zero: true` reaps every replica after `scale_down_after` of idle
-time. The first tool call after that adds:
+With `idle_to_zero: true` and `min: 0`, draining an idle warm pool requires
+[enough retained samples](../../docs/scaling.md#cold-start-penalty) to cover
+`scale_down_after`. The default timings do not meet that condition.
+A call at zero replicas can add:
 
 | Transport | Cold-start cost (rough) |
 |-----------|-------------------------|
@@ -82,9 +81,10 @@ local/SSH but may be tight for container cold starts. When you enable
 `idle_to_zero` for a container-backed server, raise the client's tool-call
 timeout to **60s minimum** (or disable idle-to-zero for that server).
 
-You can also use `warm_pool: 1` with `min: 0, idle_to_zero: true` to keep
-one replica permanently warm - trading a small amount of idle memory for a
-zero-cold-start guarantee.
+To keep a target of at least one replica, use `min: 1` and
+`idle_to_zero: false`. To stay at zero during idle periods, set `min: 0`,
+`idle_to_zero: true`, and `warm_pool: 0`. A nonzero warm pool can cause
+repeated stops and starts without traffic.
 
 ## Mutually exclusive with `replicas: N`
 

@@ -260,7 +260,7 @@ Gridctl auto-detects your runtime by probing sockets in this order:
 4. `/var/run/docker.sock` (Docker)
 5. `$TMPDIR/podman/*-api.sock` (Podman machine, macOS only)
 6. `/run/podman/podman.sock` (Podman rootful)
-7. `$XDG_RUNTIME_DIR/podman/podman.sock` (Podman rootless)
+7. `$XDG_RUNTIME_DIR/podman/podman.sock` (Podman rootless), or `/run/user/<uid>/podman/podman.sock` if `XDG_RUNTIME_DIR` is unset
 
 Step three mirrors the Docker CLI's own resolution, so context-based setups like OrbStack, Colima, and Rancher Desktop work without exporting `DOCKER_HOST`.
 

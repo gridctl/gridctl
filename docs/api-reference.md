@@ -21,15 +21,15 @@ Send the credential on every operational request, including initialization, disc
 
 **Bearer token:**
 ```bash
-curl -H "Authorization: Bearer ${GATEWAY_TOKEN}" http://localhost:8180/api/status
+curl -H "Authorization: Bearer $TOKEN" http://localhost:8180/api/status
 ```
 
 **API key** (with `gateway.auth.type: api_key` and `gateway.auth.header: X-API-Key`):
 ```bash
-curl -H "X-API-Key: ${GATEWAY_TOKEN}" http://localhost:8180/api/status
+curl -H "X-API-Key: $TOKEN" http://localhost:8180/api/status
 ```
 
-Supply `GATEWAY_TOKEN` in the shell environment. API-key mode sends the raw token, without a `Bearer ` prefix; its default header is `Authorization` when no custom header is set. Token comparison uses constant-time equality to prevent timing attacks. Throughout this reference, **Auth: Yes** means required when `gateway.auth` is configured.
+Set `TOKEN` in the shell running these curl examples. For API-key mode, replace the bearer header throughout with the raw token in your configured header (default `Authorization`). The CLI reads `GRIDCTL_GATEWAY_TOKEN` separately. Throughout this reference, **Auth: Yes** means required when `gateway.auth` is configured.
 
 The authentication middleware marks its own credential denials with `Gridctl-Auth-Rejected: 1`, retaining the plain-text 401 body. Downstream 401 responses do not carry this marker. Browser verification uses protected `/api/status`; a current-credential gateway rejection pauses protected requests for re-entry. Other failures do not erase usable credentials, and mutations are not automatically replayed. This marker identifies rejection provenance; it is not authentication discovery or a login protocol.
 
@@ -80,7 +80,7 @@ OK
 
 #### `GET /ready`
 
-Readiness check. Returns `200 OK` only when all MCP servers are connected and initialized. Returns `503 Service Unavailable` in two cases: any MCP server is not yet ready, or the daemon is running in stackless mode (no stack loaded yet - use `POST /api/stack/initialize` or the wizard to load one). A declared server that is still spawning or completing its handshake counts as not ready, and a server with a recorded registration failure does not block readiness.
+Returns `503 Service Unavailable` while no stack is loaded, a server is awaiting registration, or a registered server is still initializing. Two cases do not block readiness: an autoscaled server with zero replicas and a server with a recorded registration failure. A `200 OK` response therefore does not guarantee every server is usable. Check [`GET /api/status`](#get-apistatus) for individual failures.
 
 **Auth:** No
 
@@ -141,12 +141,9 @@ curl -H "Authorization: Bearer $TOKEN" http://localhost:8180/api/status
       "external": false,
       "localProcess": false,
       "ssh": false,
-      "sshHost": "",
       "openapi": false,
-      "openapiSpec": "",
       "healthy": true,
       "lastCheck": "2025-01-15T10:30:00Z",
-      "healthError": "",
       "autoscale": {
         "min": 1,
         "max": 8,
@@ -210,6 +207,8 @@ curl -H "Authorization: Bearer $TOKEN" http://localhost:8180/api/status
 | `tool_discovery` | string | Deferred tool discovery (`deferred`). Omitted when full |
 | `token_usage` | object | Token usage metrics (omitted if no metrics accumulator) |
 
+Server entries can include `containerId` for a managed container, `toolWhitelist` for the server's configured tool names, and `authIssuer` and `authExpiry` for downstream authorization. Empty `sshHost`, `openapiSpec`, and `healthError` strings are omitted.
+
 **Token usage fields:**
 
 | Field | Type | Description |
@@ -250,7 +249,7 @@ Each registered server also reports `pinHeld` (`true`) while block mode is withh
 
 Each registered server with a live client also reports `notCarried` when the gateway does not carry a known protocol feature for that server. The field is omitted when empty, including for OpenAPI adapters, unresolved servers, and servers with no live client. Each item has `id`, `label`, and `basis` (`declared`, `generation`, `protocol`, or `stripped`). An `extension` item with a printable identifier also has `extension`. An identifier is included only when it is one to 128 characters of ASCII letters, digits, `.`, `_`, `/`, and `-`. No instruction text is included. The list covers known gaps and is not exhaustive. It is present on `GET /api/mcp-servers` and `GET /api/status`.
 
-A registration-failed row (`registrationFailed: true`, `healthy: false`, no replicas) carries the same kind fields as a needs-auth row when a registration record was retained: `external`, `localProcess`, `ssh`, `openAPI`, `transport`, and `endpoint`. A failure before that record is written leaves those fields empty. `gridctl status` shows that kind in Type, and a dash only when the row has no kind flag and an empty transport.
+A registration-failed row (`registrationFailed: true`, `healthy: false`, no replicas) carries the same kind fields as a needs-auth row when a registration record was retained: `external`, `localProcess`, `ssh`, `openapi`, `transport`, and `endpoint`. A failure before that record is written leaves those fields empty. `gridctl status` shows that kind in Type, and a dash only when the row has no kind flag and an empty transport.
 
 **Experimental flag fields** appear at the top level when any experimental flag is enabled (via the stack's `experimental:` block or a `GRIDCTL_EXPERIMENTAL_*` env override), and are omitted otherwise:
 
@@ -563,7 +562,7 @@ curl -H "Authorization: Bearer $TOKEN" http://localhost:8180/api/clients
     "slug": "claude",
     "detected": true,
     "linked": true,
-    "transport": "sse",
+    "transport": "mcp-remote bridge",
     "configPath": "/Users/user/Library/Application Support/Claude/claude_desktop_config.json",
     "effectiveScope": {
       "configured": true,
@@ -2664,7 +2663,8 @@ its value:
 }
 ```
 
-When the vault is locked, all endpoints except `status`, `unlock`, `lock`, and `relock` return `423 Locked`:
+Status and lock management remain available while locked. `GET /api/var/usage`, `GET /api/var/drift`, and `GET /api/secrets` can report references without reading secret values. Operations that need an unlocked store return `423 Locked`:
+
 ```json
 {
   "error": "vault is locked",
@@ -2960,11 +2960,13 @@ Registry skill responses (`GET /api/registry/skills`, `GET /api/registry/skills/
 Registry skill and agent responses also carry a `modelPreference` object when the item declares a model preference or a `model_preferences:` policy resolves one (absent otherwise, so older frontends see nothing new):
 
 ```json
-"modelPreference": {
-  "declared": { "value": "opus", "sourceKey": "model" },
-  "resolved": { "value": "sonnet", "resolution": "override" },
-  "clients": { "opencode": { "value": "anthropic/claude-sonnet-5-5", "resolution": "default" } },
-  "honor": { "claude-code": "honored", "opencode": "dropped-on-render" }
+{
+  "modelPreference": {
+    "declared": { "value": "opus", "sourceKey": "model" },
+    "resolved": { "value": "sonnet", "resolution": "override" },
+    "clients": { "opencode": { "value": "anthropic/claude-sonnet-5-5", "resolution": "default" } },
+    "honor": { "claude-code": "honored", "opencode": "dropped-on-render" }
+  }
 }
 ```
 
@@ -3606,13 +3608,19 @@ curl -X POST -H "Authorization: Bearer $TOKEN" http://localhost:8180/api/registr
   -d '{"skill": {"name": "test", "description": "Trigger when user mentions: deploy", "state": "draft", "body": "# Test Skill", "acceptanceCriteria": ["PASS: output is valid JSON"]}}'
 ```
 
-**Response** (both examples):
+**Response** (first example):
 ```json
 {
   "valid": true,
   "errors": null,
   "warnings": null,
-  "parsed": { ... }
+  "parsed": {
+    "name": "test",
+    "description": "A test skill",
+    "state": "draft",
+    "body": "# Test Skill",
+    "fileCount": 0
+  }
 }
 ```
 
@@ -3795,7 +3803,7 @@ Removes an agent from the canonical store, including its origin sidecar and lock
 
 ### Agent Projection
 
-Per-client projection of imported agents: the REST face of `gridctl skill project --kind agent`, backed by the same engine and lockfile (`~/.gridctl/project.lock.yaml`). States use the shared projection vocabulary: `in-sync`, `stale`, `drifted`, `target-missing`. Each row carries `render` (`identity`: canonical bytes copied verbatim, currently Claude Code; `lossy`: client-dialect render that drops unmappable keys, currently OpenCode, Copilot, and Gemini CLI).
+Per-client projection of imported agents: the REST face of `gridctl skill project sync --kind agent`, backed by the same engine and lockfile (`~/.gridctl/project.lock.yaml`). States use the shared projection vocabulary: `in-sync`, `stale`, `drifted`, `target-missing`. Each row carries `render` (`identity`: canonical bytes copied verbatim, currently Claude Code; `lossy`: client-dialect render that drops unmappable keys, currently OpenCode, Copilot, and Gemini CLI).
 
 #### `GET /api/project/agents/status`
 
@@ -3938,7 +3946,7 @@ Retires projections first, then removes the registry directory, the lock entry, 
 
 ### Hook Projection
 
-Per-client projection of imported hooks: the REST face of `gridctl skill project --kind hook`. Responses are the engine rows, not the CLI document. They do not add `kind` or wrap sync and unsync in `{schema_version, results}`. `POST /api/project/hooks/adopt` is not registered (`404`). When the projection manager cannot be built, status, sync, and unsync return `503` (`Hook projection not available: <err>`).
+Per-client projection of imported hooks: the REST face of `gridctl skill project sync --kind hook`. Responses are the engine rows, not the CLI document. They do not add `kind` or wrap sync and unsync in `{schema_version, results}`. `POST /api/project/hooks/adopt` is not registered (`404`). When the projection manager cannot be built, status, sync, and unsync return `503` (`Hook projection not available: <err>`).
 
 #### `GET /api/project/hooks/status`
 
@@ -4286,9 +4294,11 @@ per request:
   Every request carries `_meta` with `io.modelcontextprotocol/protocolVersion`
   and `io.modelcontextprotocol/clientCapabilities` (`clientInfo` is optional),
   plus a matching `MCP-Protocol-Version` header and an `Mcp-Method` header
-  mirroring the body method (`Mcp-Name` mirrors `params.name`/`params.uri`
-  where present, and `params.taskId` on `tasks/get`, `tasks/update`, and
-  `tasks/cancel`, plain or base64-sentinel encoded). Identity derives per
+  mirroring the body method. `Mcp-Name` mirrors `params.name` for `tools/call`
+  and `prompts/get`, `params.uri` for `resources/read`, and `params.taskId`
+  for `tasks/get`, `tasks/update`, and `tasks/cancel` (plain or base64-sentinel
+  encoded). Other methods, including `resources/directory/read`, do not
+  require `Mcp-Name`. Identity derives per
   request from the verified OAuth claim, or in other modes from `_meta`
   `clientInfo`, the `client` query parameter, or the `X-Gridctl-Client-Id`
   header. Rejections are typed at HTTP 400: missing or
@@ -4375,23 +4385,41 @@ JSON-RPC 2.0 endpoint for MCP protocol operations.
 | `ping` | Connectivity check (handshake generation only) |
 | `notifications/initialized` | Client initialization notification (handshake generation only) |
 
+List tools without opening a session using the stateless protocol:
+
 ```bash
 curl -X POST -H "Authorization: Bearer $TOKEN" http://localhost:8180/mcp \
-  -H "Content-Type: application/json" \
-  -d '{"jsonrpc": "2.0", "id": 1, "method": "tools/list"}'
+  -H 'Content-Type: application/json' \
+  -H 'Accept: application/json, text/event-stream' \
+  -H 'MCP-Protocol-Version: 2026-07-28' \
+  -H 'Mcp-Method: tools/list' \
+  -d '{"jsonrpc":"2.0","id":1,"method":"tools/list","params":{"_meta":{"io.modelcontextprotocol/protocolVersion":"2026-07-28","io.modelcontextprotocol/clientCapabilities":{}}}}'
 ```
 
-**Response:**
+**Example response:** `ttlMs` and `cacheScope` depend on the downstream servers and request scope. This example includes a handshake server.
+
 ```json
 {
   "jsonrpc": "2.0",
   "id": 1,
   "result": {
+    "resultType": "complete",
+    "ttlMs": 0,
+    "cacheScope": "private",
     "tools": [
       {
         "name": "github__get_file_contents",
+        "title": "github__get_file_contents",
         "description": "Get file contents from a repository",
-        "inputSchema": { ... }
+        "inputSchema": {
+          "type": "object",
+          "properties": {
+            "owner": {"type": "string"},
+            "repo": {"type": "string"},
+            "path": {"type": "string"}
+          },
+          "required": ["owner", "repo", "path"]
+        }
       }
     ]
   }

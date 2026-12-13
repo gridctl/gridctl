@@ -206,8 +206,8 @@ pkg/project/        Unified projection engine: one lockfile (~/.gridctl/project.
                     wiring, and service.
 pkg/skillsync/      Projects active registry skills into native client skill directories (`gridctl skill project`).
 pkg/agentsync/      Projects imported agents to clients: identity copy for Claude Code, rendered dialects for
-                    OpenCode, Copilot, and Gemini CLI (`gridctl skill project --kind agent`).
-pkg/hooksync/       Projects imported hooks to client targets (`gridctl skill project --kind hook`). Claude Code is
+                    OpenCode, Copilot, and Gemini CLI (`gridctl skill project sync --kind agent`).
+pkg/hooksync/       Projects imported hooks to client targets (`gridctl skill project sync --kind hook`). Claude Code is
                     merge-key: matcher groups are an RFC 6902 patch of ~/.claude/settings.json. OpenCode is
                     dedicated-file: render_opencode.go renders a versioned plugin that spawns the pinned script.
                     Copilot CLI is dedicated-file: render_copilot.go renders a version 1 hook file in exec form.

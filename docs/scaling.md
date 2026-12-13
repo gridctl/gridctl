@@ -262,8 +262,9 @@ at least 30s long, and decides:
    count (ties broken by oldest). Floored at `min + warm_pool`. Cooldown is
    tracked separately from scale-up.
 4. **Idle-to-zero reap** - when `idle_to_zero: true` and `min: 0` and the
-   rolling window has been zero for the full `scale_down_after`, reap every
-   remaining replica through the same drain protocol.
+   rolling window has been zero for the full `scale_down_after`, the scaler
+   can reap at most one replica per `scale_down_after` interval, down to zero. This check runs
+   before ordinary target comparison and overrides the warm-pool floor.
 5. **Cold start** - when there are no healthy replicas, a tool call can
    trigger a synchronous spawn without waiting for the scaler's retry
    cooldown. If an unhealthy replica remains, the new one counts as an
@@ -288,20 +289,28 @@ triggering a cold start that could release the restored replica's hold.
   runtimes and three sets of imported libraries. Right-size `max` to your
   peak-demand replica count; a very high `max` is almost always a config
   error (the validator caps it at 32 as a sanity check).
-- **Cold-start latency.** When `idle_to_zero: true`, the first tool call
-  after an idle period pays the full transport-specific start cost (see the
-  Cold Start Penalty section below).
-- **WarmPool is an always-on buffer.** `min + warm_pool` is the floor the
-  scaler refuses to cross on scale-down. Useful to absorb brief spikes
-  without paying the scale-up cooldown every time.
+- **Cold-start latency.** A tool call that triggers a spawn at zero replicas
+  waits for the server to start and complete its MCP handshake.
+- **Warm pool.** Extra replicas absorb brief spikes. To stay at zero while
+  idle, use `min: 0`, `idle_to_zero: true`, and `warm_pool: 0`. With a
+  nonzero pool, the scaler can reap the last replica, try to refill the pool
+  on the next tick, and repeat the cycle without any incoming calls.
 - **Shared upstream resources stay bottlenecked.** If the server pool shares
   a single DB connection or API token, adding replicas distributes stdio
   pipes but doesn't speed up serialisation at the bottleneck.
 
 ### Cold Start Penalty
 
-`idle_to_zero: true, min: 0` reaps every replica after `scale_down_after`
-of zero traffic. The next tool call pays the full cold-start cost:
+The idle-to-zero check needs a full `scale_down_after` window of retained
+samples. Gridctl retains the greater of 30s and half of `scale_up_after`.
+At the default timings, 30s of history cannot satisfy the 5m idle check.
+With `scale_up_after: 3m` and `scale_down_after: 1m`, the 90s history
+can satisfy it. This limitation applies to the idle check, not ordinary
+load-based scale-down.
+
+With `idle_to_zero: true` and `min: 0`, the scaler can begin draining
+replicas after `scale_down_after` of zero traffic. Budget for these
+startup costs if a call arrives while the pool is empty:
 
 | Transport | Rough cold-start cost |
 |-----------|-----------------------|
@@ -314,7 +323,8 @@ of zero traffic. The next tool call pays the full cold-start cost:
 (Claude Desktop, Cursor, Windsurf) default to 30–60s tool-call timeouts,
 which may be tight for container cold starts. When enabling `idle_to_zero`
 for a container-backed server, raise the client's tool-call timeout to at
-least **60s** or keep a permanent warm replica (`min: 0, warm_pool: 1`).
+least **60s**. To keep a target of at least one replica instead, set
+`min: 1` and `idle_to_zero: false`.
 
 ### Hot reload
 

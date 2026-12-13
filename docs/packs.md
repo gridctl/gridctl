@@ -400,8 +400,8 @@ Pack boosters were removed in `v1.0.0-rc.11`. A manifest that declares `stack.ex
 A pack imported as a booster by an earlier release keeps its record. `pack status` shows a `stale` stack row on it and a `stale` `fragment` row on its base, each with `gridctl pack remove <booster>`. `pack apply <booster>` exits 1 and projects nothing. `pack apply <base>` reports the stack row as `error` and does not touch the daemon until every such record is gone. The base daemon keeps running the composed file until then. Clear it with:
 
 ```bash
-gridctl pack remove <booster>
-gridctl pack apply <base>
+gridctl pack remove "${BOOSTER:?Set BOOSTER to the old booster name}"
+gridctl pack apply "${BASE:?Set BASE to the base pack name}"
 ```
 
 `pack remove <booster>` never stops or restarts a daemon. It deletes the booster's checkout and, once nothing uses it, `~/.gridctl/packs/<base>/composed/`. `pack apply <base>` then replaces the daemon onto the pinned stack.
