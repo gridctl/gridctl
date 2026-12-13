@@ -1,9 +1,11 @@
 package mcp
 
 import (
+	"bytes"
 	"context"
 	"errors"
 	"log/slog"
+	"strings"
 	"sync"
 	"sync/atomic"
 	"testing"
@@ -356,30 +358,95 @@ func TestAutoscaler_WarmPool_KeepsAboveLoadTarget(t *testing.T) {
 	}
 }
 
-func TestAutoscaler_IdleToZero_ReapsToZero(t *testing.T) {
-	policy := AutoscalePolicy{Min: 0, Max: 2, TargetInFlight: 3, IdleToZero: true, ScaleUpAfter: 30 * time.Second, ScaleDownAfter: 60 * time.Second}
-	a, set, sp := newTestAutoscaler(t, policy, 1)
+func checkIdleTick(t *testing.T, a *Autoscaler, sp *fakeSpawner, at time.Time, want Decision, floor, spawns, reaps int) {
+	t.Helper()
+	d, err := a.Tick(t.Context(), at)
+	if err != nil {
+		t.Fatalf("tick at %v: %v", at, err)
+	}
+	st := a.Status()
+	if d != want || st.Current != floor || st.Target != floor || sp.CountSpawn() != spawns || sp.CountReap() != reaps {
+		t.Fatalf("at %v: decision=%v current/target=%d/%d spawns/reaps=%d/%d, want %v %d/%d %d/%d",
+			at, d, st.Current, st.Target, sp.CountSpawn(), sp.CountReap(), want, floor, floor, spawns, reaps)
+	}
+}
 
-	// Sustained idle across the full ScaleDownAfter window.
-	now := time.Now()
-	for offset := 120 * time.Second; offset >= 0; offset -= 5 * time.Second {
+func TestAutoscaler_IdleToZero_Floor(t *testing.T) {
+	for _, tc := range []struct {
+		name            string
+		min, pool, want int
+	}{
+		{"warm pool", 0, 1, 1},
+		{"positive minimum", 1, 0, 1},
+		{"empty", 0, 0, 0},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			policy := AutoscalePolicy{Min: tc.min, Max: 1, WarmPool: tc.pool, IdleToZero: true, TargetInFlight: 3, ScaleUpAfter: 3 * time.Minute, ScaleDownAfter: time.Minute}
+			a, _, sp := newTestAutoscaler(t, policy, 0)
+			base := time.Unix(1000, 0)
+			for offset := time.Duration(0); offset <= 190*time.Second; offset += 10 * time.Second {
+				want := DecisionNoop
+				if offset == 0 && tc.want > 0 {
+					want = DecisionScaleUp
+				}
+				checkIdleTick(t, a, sp, base.Add(offset), want, tc.want, tc.want, 0)
+			}
+		})
+	}
+}
+
+func TestAutoscaler_IdleToZero_UpdateWarmPool(t *testing.T) {
+	policy := AutoscalePolicy{Max: 2, WarmPool: 1, IdleToZero: true, TargetInFlight: 3, ScaleUpAfter: 3 * time.Minute, ScaleDownAfter: time.Minute}
+	a, _, sp := newTestAutoscaler(t, policy, 0)
+	base := time.Unix(1000, 0)
+	checkIdleTick(t, a, sp, base, DecisionScaleUp, 1, 1, 0)
+	for sec := 10; sec <= 60; sec += 10 {
+		checkIdleTick(t, a, sp, base.Add(time.Duration(sec)*time.Second), DecisionNoop, 1, 1, 0)
+	}
+
+	// The idle history spans the down window, but the up cooldown is still active.
+	policy.WarmPool = 2
+	a.UpdatePolicy(policy)
+	checkIdleTick(t, a, sp, base.Add(70*time.Second), DecisionScaleUp, 2, 2, 0)
+	policy.WarmPool = 1
+	a.UpdatePolicy(policy)
+	checkIdleTick(t, a, sp, base.Add(80*time.Second), DecisionScaleDown, 1, 2, 1)
+	for sec := 90; sec <= 150; sec += 10 {
+		checkIdleTick(t, a, sp, base.Add(time.Duration(sec)*time.Second), DecisionNoop, 1, 2, 1)
+	}
+}
+
+func TestAutoscaler_IdleToZero_ReapsToZero(t *testing.T) {
+	policy := AutoscalePolicy{Max: 2, TargetInFlight: 3, IdleToZero: true, ScaleUpAfter: 3 * time.Minute, ScaleDownAfter: time.Minute}
+	set := NewReplicaSet("junos", ReplicaPolicyRoundRobin, nil)
+	sp := newFakeSpawner(t)
+	setInitialReplicas(t, set, sp, 1)
+	var buf bytes.Buffer
+	a := NewAutoscaler("junos", set, sp, policy, slog.New(slog.NewTextHandler(&buf, nil)))
+
+	// Retain enough zero samples to qualify for the special idle decision.
+	now := time.Unix(1000, 0)
+	for offset := 70 * time.Second; offset > 0; offset -= 10 * time.Second {
 		a.window.Add(now.Add(-offset), 0)
 	}
-
-	// First tick reaps one (the only remaining replica). The idle_to_zero path
-	// drains aggressively past the normal warm-pool floor.
-	d, err := a.Tick(context.Background(), now)
-	if err != nil {
-		t.Fatalf("Tick: %v", err)
+	checkIdleTick(t, a, sp, now, DecisionScaleDown, 0, 1, 1)
+	if oldest := a.window.oldestAt(); oldest.IsZero() || oldest.After(now.Add(-policy.ScaleDownAfter)) {
+		t.Fatalf("idle history starts too late: %v", oldest)
 	}
-	if d != DecisionScaleDown {
-		t.Fatalf("decision = %v, want ScaleDown", d)
+	found := false
+	for line := range strings.Lines(buf.String()) {
+		if strings.Contains(line, "autoscale decision") && strings.Contains(line, "direction=down ") && strings.Contains(line, "reason=idle_to_zero") {
+			found = true
+		}
+	}
+	if !found {
+		t.Fatalf("missing idle-to-zero down decision: %s", buf.String())
+	}
+	for sec := 10; sec <= 70; sec += 10 {
+		checkIdleTick(t, a, sp, now.Add(time.Duration(sec)*time.Second), DecisionNoop, 0, 1, 1)
 	}
 	if set.Size() != 0 {
 		t.Errorf("size = %d, want 0 after idle-to-zero reap", set.Size())
-	}
-	if sp.CountReap() != 1 {
-		t.Errorf("reap count = %d, want 1", sp.CountReap())
 	}
 }
 

@@ -21,19 +21,20 @@ mcp-servers:
 Every 10s the scaler samples the median in-flight request count across healthy
 replicas and decides:
 
-- **Scale up** - when the rolling median stays above `target_in_flight` for
-  the full `scale_up_after` window, spawn enough replicas to drive the median
-  back under target. Clamped at `max`.
-- **Scale down** - when the rolling median stays below half the target for
-  the full `scale_down_after` window, reap at most one replica per `scale_down_after` interval, floored at
-  `min + warm_pool` unless idle-to-zero takes precedence.
+- **Scale up** - below `min + warm_pool`, try to refill the pool without
+  waiting for load. Otherwise, scaling up requires a higher replica target,
+  a median of available samples at least as high as `target_in_flight`,
+  and an expired scale-up cooldown.
+- **Scale down** - when the target falls below the healthy count and the
+  median of available samples is at most half `target_in_flight`, reap at
+  most one replica per `scale_down_after` interval. Stop at `min + warm_pool`.
 - **Cold start** - a tool call arriving with no healthy replicas can
   trigger a synchronous spawn.
 
-Every decision emits one structured log line you can grep for:
+Look for structured decision logs like this:
 
 ```
-level=INFO msg="autoscale decision" server=junos direction=up current=1 target=3 median_in_flight=9 reason=load
+level=INFO msg="autoscale decision" server=junos direction=up current=3 target=3 median_in_flight=9 reason=load spawned=2
 ```
 
 Scale actions also produce trace spans (`mcp.autoscale.spawn`, `mcp.autoscale.reap`)
@@ -46,7 +47,7 @@ scale events.
 |---------|-----------------|
 | `gridctl status --replicas` | New `AUTOSCALE` column: `min/current/max (target=N)` |
 | `/api/mcp-servers` | `autoscale` object per server with current / target / median |
-| Logs | One `"autoscale decision"` line per tick (INFO); spawn/reap failures at WARN |
+| Logs | `"autoscale decision"` (INFO); spawn/reap failures at WARN |
 | Traces | Spans under `gridctl.autoscaler` and `mcp.autoscale.*` |
 
 ## Operator trade-offs
@@ -58,14 +59,16 @@ scale events.
 - **Cold-start latency.** A call that starts a replica waits for container
   boot or process startup and the MCP handshake. Allow for this in client
   timeouts.
-- **Warm pool.** Extra replicas absorb brief traffic spikes. Ordinary
-  scale-down stops at `min + warm_pool`.
+- **Warm pool.** Extra replicas absorb brief traffic spikes but can keep
+  more processes or containers running while idle.
 
 ## Cold start penalty
 
-With `idle_to_zero: true` and `min: 0`, draining an idle warm pool requires
-[enough retained samples](../../docs/scaling.md#cold-start-penalty) to cover
-`scale_down_after`. The default timings do not meet that condition.
+`idle_to_zero: true` permits `min: 0`. To allow scale-down to zero, set
+both `min` and `warm_pool` to zero with that flag enabled. Ordinary
+scale-down can reach zero before the scaler has
+[enough retained samples](../../docs/scaling.md#cold-start-penalty) for
+the `idle_to_zero` decision reason.
 A call at zero replicas can add:
 
 | Transport | Cold-start cost (rough) |
@@ -77,14 +80,13 @@ A call at zero replicas can add:
 
 **Configure client timeouts to tolerate this.** Claude Desktop, Cursor, and
 most MCP clients default to a 30–60s tool-call timeout; that's enough for
-local/SSH but may be tight for container cold starts. When you enable
-`idle_to_zero` for a container-backed server, raise the client's tool-call
-timeout to **60s minimum** (or disable idle-to-zero for that server).
+local/SSH but may be tight for container cold starts. If a container-backed
+server can scale down to zero, raise the client's tool-call timeout to
+**60s minimum**.
 
-To keep a target of at least one replica, use `min: 1` and
-`idle_to_zero: false`. To stay at zero during idle periods, set `min: 0`,
-`idle_to_zero: true`, and `warm_pool: 0`. A nonzero warm pool can cause
-repeated stops and starts without traffic.
+With `idle_to_zero: true` and `min: 0`, set `warm_pool: 1` to protect
+one replica from scale-down. A crash or a rejected spawn can still leave
+the server without a healthy replica.
 
 ## Mutually exclusive with `replicas: N`
 

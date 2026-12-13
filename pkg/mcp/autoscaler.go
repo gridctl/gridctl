@@ -27,9 +27,9 @@ type AutoscalePolicy struct {
 	Max            int           // Upper bound on replica count (>= 1).
 	TargetInFlight int           // Per-replica in-flight request the scaler holds the median at or below.
 	ScaleUpAfter   time.Duration // Window median must exceed target for at least this long.
-	ScaleDownAfter time.Duration // Window median must be below the target for at least this long.
-	WarmPool       int           // Extra replicas kept above the load-derived target.
-	IdleToZero     bool          // When true, Min may be 0; zero-scale reaps happen after ScaleDownAfter of no traffic.
+	ScaleDownAfter time.Duration // Scale-down lookback and cooldown between successful reaps.
+	WarmPool       int           // Extra replicas above the load target; scale-down stops at Min + WarmPool.
+	IdleToZero     bool          // Allows Min = 0. Scaling to zero also requires WarmPool = 0.
 }
 
 // DefaultAutoscalerInterval is the tick cadence Gateway.StartAutoscaler uses
@@ -326,7 +326,7 @@ func (a *Autoscaler) UpdatePolicy(p AutoscalePolicy) {
 	)
 }
 
-// Status returns a snapshot of scaler state for the /api/stack/health payload.
+// Status returns a snapshot of scaler state for /api/status and /api/mcp-servers.
 // Returns zeroed timestamps until the corresponding action has occurred.
 func (a *Autoscaler) Status() AutoscaleStatus {
 	p := a.Policy()
@@ -391,12 +391,9 @@ func (a *Autoscaler) Tick(ctx context.Context, now time.Time) (Decision, error) 
 	// 2. Determine raw target and apply warm pool + clamps.
 	target := a.computeTarget(current, median, p)
 
-	// 3. Handle idle-to-zero path first: aggressive reap only after
-	//    ScaleDownAfter of sustained zero-traffic windows.
-	if p.IdleToZero && p.Min == 0 && current > 0 {
+	// Only the idle_to_zero reason requires a full window of zero samples.
+	if p.IdleToZero && p.Min == 0 && p.WarmPool == 0 && current > 0 {
 		sinceWindow := now.Add(-p.ScaleDownAfter)
-		// Require the rolling window to cover the full cooldown — otherwise
-		// a freshly-started scaler would scale to zero on its first tick.
 		if oldest := a.window.oldestAt(); !oldest.IsZero() && !oldest.After(sinceWindow) && a.window.allSamplesZeroSince(sinceWindow) {
 			return a.scaleDown(ctx, now, current, target, p, "idle_to_zero")
 		}
@@ -497,8 +494,7 @@ func (a *Autoscaler) TriggerColdStart(ctx context.Context) error {
 // computeTarget returns the clamped replica target for the current sample.
 // The load-derived figure is floored at Min, then WarmPool is added on top
 // so the warm pool always sits above the load floor (not merely above Min).
-// current == 0 under idle-to-zero bypasses load-derived math (the scaler is
-// driven by the cold-start trigger in that state).
+// With no healthy replicas, the target is Min + WarmPool.
 func (a *Autoscaler) computeTarget(current int, median float64, p AutoscalePolicy) int {
 	loadTarget := 0
 	if current > 0 && p.TargetInFlight > 0 {
@@ -628,11 +624,7 @@ func (a *Autoscaler) scaleDown(ctx context.Context, now time.Time, current, targ
 	median := a.window.Latest()
 
 	// Refuse to cross floor even if target says we should.
-	floor := p.Min + p.WarmPool
-	if p.IdleToZero && reason == "idle_to_zero" {
-		floor = 0
-	}
-	if current <= floor {
+	if current <= p.Min+p.WarmPool {
 		a.logDecision("down-noop", current, target, median, "at_floor")
 		return a.recordDecision(DecisionNoop)
 	}

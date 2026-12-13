@@ -879,14 +879,14 @@ type AutoscaleConfig struct {
 	// ScaleUpAfter is how long the window median must exceed the target
 	// before spawning a replica. Default 30s. Minimum 10s.
 	ScaleUpAfter string `yaml:"scale_up_after,omitempty" json:"scale_up_after,omitempty"`
-	// ScaleDownAfter is how long the window median must be below the target
-	// before reaping a replica. Default 5m. Minimum 1m.
+	// ScaleDownAfter sets the scale-down lookback and cooldown between
+	// successful reaps. Default 5m. Minimum 1m.
 	ScaleDownAfter string `yaml:"scale_down_after,omitempty" json:"scale_down_after,omitempty"`
-	// WarmPool keeps this many extra idle-ready replicas above the load-derived
-	// target at all times. Default 0. Must satisfy Min + WarmPool <= Max.
+	// WarmPool adds extra replicas to the load-derived target. Scale-down
+	// stops at Min + WarmPool, which must not exceed Max. Default 0.
 	WarmPool int `yaml:"warm_pool,omitempty" json:"warm_pool,omitempty"`
-	// IdleToZero allows the scaler to reap every replica after a sustained
-	// idle. Min may be 0 only when IdleToZero is true. Default false.
+	// IdleToZero permits Min to be zero. Scaling to zero requires both
+	// Min and WarmPool to be zero. Default false.
 	IdleToZero bool `yaml:"idle_to_zero,omitempty" json:"idle_to_zero,omitempty"`
 }
 

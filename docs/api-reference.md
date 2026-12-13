@@ -145,14 +145,16 @@ curl -H "Authorization: Bearer $TOKEN" http://localhost:8180/api/status
       "healthy": true,
       "lastCheck": "2025-01-15T10:30:00Z",
       "autoscale": {
-        "min": 1,
+        "min": 0,
         "max": 8,
-        "current": 2,
-        "target": 3,
+        "current": 1,
+        "target": 1,
         "targetInFlight": 3,
-        "medianInFlight": 9,
+        "medianInFlight": 0,
         "lastScaleUpAt": "2025-01-15T10:29:12Z",
-        "lastDecision": "up"
+        "lastDecision": "noop",
+        "warmPool": 1,
+        "idleToZero": true
       }
     }
   ],
@@ -328,17 +330,17 @@ curl -H "Authorization: Bearer $TOKEN" http://localhost:8180/api/mcp-servers
 
 | Field | Type | Description |
 |-------|------|-------------|
-| `min` | int | Configured floor |
+| `min` | int | Configured minimum before adding `warmPool` |
 | `max` | int | Configured ceiling |
-| `current` | int | Running replica count at the last controller tick |
-| `target` | int | Desired replica count at the last controller tick |
+| `current` | int | Healthy replica count at the time of the status check |
+| `target` | int | Desired count at the current load, including `warmPool` and capped at `max` |
 | `targetInFlight` | int | Configured per-replica in-flight target |
-| `medianInFlight` | int | Rolling median in-flight request count across healthy replicas |
+| `medianInFlight` | int | Current median in-flight request count across healthy replicas, rounded to an integer |
 | `lastScaleUpAt` | string | RFC3339 timestamp of the most recent scale-up (omitted when none) |
 | `lastScaleDownAt` | string | RFC3339 timestamp of the most recent scale-down (omitted when none) |
 | `lastDecision` | string | `"up"`, `"down"`, or `"noop"` - what the controller just decided |
-| `warmPool` | int | Configured warm-pool (omitted when 0) |
-| `idleToZero` | bool | Configured scale-to-zero (omitted when false) |
+| `warmPool` | int | Extra replicas above the load target. Scale-down stops at `min + warmPool` (omitted when `warmPool` is 0) |
+| `idleToZero` | bool | Permits a zero `min`. Scale-down to zero also requires both `min` and `warmPool` to be zero (omitted when false) |
 
 Replica objects on this response match `/api/status`. `exit` and server-level `stderrTail` are described with the [server status fields](#get-apistatus).
 

@@ -234,7 +234,7 @@ mcp-servers:
       scale_up_after: 30s       # min 10s; default 30s
       scale_down_after: 5m      # min 1m; default 5m
       warm_pool: 0              # extra idle replicas kept above the load floor
-      idle_to_zero: false       # when true, min may be 0 (scale-to-zero)
+      idle_to_zero: false       # when true, min may be 0
 ```
 
 `autoscale` and `replicas` are **mutually exclusive** on the same server.
@@ -247,32 +247,31 @@ Every 10s the scaler samples the median in-flight request count across the
 server's currently-healthy replicas, appends the sample to a rolling window
 at least 30s long, and decides:
 
-1. **Noop** - target is within the current set and no cooldown is pending.
-2. **Scale up** - target > current AND the rolling median has exceeded
-   `target_in_flight` for the full `scale_up_after` window. Spawns enough
-   replicas in one tick to reach target, clamped at `max`. Cooldown: no
-   further scale-up until `scale_up_after` has elapsed since the last one.
-   *Exception:* if `current < min + warm_pool`, the cooldown is skipped so
-   the warm pool recovers eagerly after a crash. A schema-pin rejection
-   delays retries for extra replicas by `scale_up_after`, even for the
+1. **Noop** - the target equals the healthy replica count.
+2. **Scale up** - when target > current and the median of available samples
+   over `scale_up_after` is at least `target_in_flight`, try to reach the
+   target in one tick, capped at `max`. Below `min + warm_pool`, the scaler
+   skips both the load check and the usual `scale_up_after` cooldown.
+   A schema-pin rejection delays retries for extra replicas by
+   `scale_up_after`, even for the
    warm pool. An empty set can still start its first replica immediately.
-3. **Scale down** - target < current AND the rolling median has been below
-   half the target for the full `scale_down_after` window. Reaps **at most
-   one replica per tick**, preferring the replica with the lowest in-flight
-   count (ties broken by oldest). Floored at `min + warm_pool`. Cooldown is
-   tracked separately from scale-up.
-4. **Idle-to-zero reap** - when `idle_to_zero: true` and `min: 0` and the
-   rolling window has been zero for the full `scale_down_after`, the scaler
-   can reap at most one replica per `scale_down_after` interval, down to zero. This check runs
-   before ordinary target comparison and overrides the warm-pool floor.
+3. **Scale down** - when target < current and the median of available samples
+   over `scale_down_after` is at most half `target_in_flight`, reap at most
+   one replica per tick. Prefer the lowest in-flight count (oldest on ties).
+   Scale-down stops at `min + warm_pool`. Successful reaps are at least
+   `scale_down_after` apart, independent of the scale-up cooldown.
+4. **Idle-to-zero reap** - `idle_to_zero: true` permits `min: 0`. Only when
+   both `min` and `warm_pool` are zero does the scaler check for a full
+   `scale_down_after` of zero samples before comparing targets. A match
+   uses the `idle_to_zero` reason and the same scale-down cooldown.
 5. **Cold start** - when there are no healthy replicas, a tool call can
    trigger a synchronous spawn without waiting for the scaler's retry
    cooldown. If an unhealthy replica remains, the new one counts as an
    extra for pin verification. A rejection fails the cold start.
 
-Every decision emits exactly one structured log line with `direction`
-(up/down/noop), `current`, `target`, `median_in_flight`, and `reason`
-(`load` / `warm_pool` / `idle_to_zero` / `cooldown` / `cold_start`). Scale
+The `autoscale decision` log records `direction`, `current`, `target`,
+`median_in_flight`, and `reason`. For example, a refill below the floor
+uses `warm_pool`, while an ordinary surplus reap uses `load`. Scale
 actions also produce trace spans (`mcp.autoscale.spawn` and `mcp.autoscale.reap`).
 
 Drain protocol: when a replica is picked for reap, it's removed from
@@ -291,26 +290,29 @@ triggering a cold start that could release the restored replica's hold.
   error (the validator caps it at 32 as a sanity check).
 - **Cold-start latency.** A tool call that triggers a spawn at zero replicas
   waits for the server to start and complete its MCP handshake.
-- **Warm pool.** Extra replicas absorb brief spikes. To stay at zero while
-  idle, use `min: 0`, `idle_to_zero: true`, and `warm_pool: 0`. With a
-  nonzero pool, the scaler can reap the last replica, try to refill the pool
-  on the next tick, and repeat the cycle without any incoming calls.
+- **Warm pool.** Extra replicas absorb brief spikes but can keep more
+  processes or containers running while idle. With `idle_to_zero: true`,
+  `min: 0`, and `warm_pool: 1`, the scaler won't reap the last healthy
+  replica. A crash or a failed or rejected start can still leave the
+  pool below its floor.
 - **Shared upstream resources stay bottlenecked.** If the server pool shares
   a single DB connection or API token, adding replicas distributes stdio
   pipes but doesn't speed up serialisation at the bottleneck.
 
 ### Cold Start Penalty
 
-The idle-to-zero check needs a full `scale_down_after` window of retained
+To allow scale-down to zero, set `idle_to_zero: true`, `min: 0`, and
+`warm_pool: 0`. Ordinary load-based scale-down can reach zero before a
+full idle interval has elapsed.
+
+The `idle_to_zero` decision reason needs a full `scale_down_after` window of retained
 samples. Gridctl retains the greater of 30s and half of `scale_up_after`.
 At the default timings, 30s of history cannot satisfy the 5m idle check.
 With `scale_up_after: 3m` and `scale_down_after: 1m`, the 90s history
 can satisfy it. This limitation applies to the idle check, not ordinary
 load-based scale-down.
 
-With `idle_to_zero: true` and `min: 0`, the scaler can begin draining
-replicas after `scale_down_after` of zero traffic. Budget for these
-startup costs if a call arrives while the pool is empty:
+Budget for these startup costs if a call arrives while the pool is empty:
 
 | Transport | Rough cold-start cost |
 |-----------|-----------------------|
@@ -321,16 +323,16 @@ startup costs if a call arrives while the pool is empty:
 
 **Configure client-side timeouts to tolerate this.** Most MCP clients
 (Claude Desktop, Cursor, Windsurf) default to 30–60s tool-call timeouts,
-which may be tight for container cold starts. When enabling `idle_to_zero`
-for a container-backed server, raise the client's tool-call timeout to at
-least **60s**. To keep a target of at least one replica instead, set
-`min: 1` and `idle_to_zero: false`.
+which may be tight for container cold starts. If a container-backed server
+can scale down to zero, raise the client's tool-call timeout to at least
+**60s**. To protect one replica from scale-down with `min: 0`, set
+`warm_pool: 1`.
 
 ### Hot reload
 
-- Changes *inside* an existing `autoscale` block are applied as a policy
-  update - the scaler swaps the policy atomically on the next tick and no
-  in-flight tool calls are disrupted.
+- A policy-only reload updates the existing scaler in place. If the new
+  `min + warm_pool` exceeds the healthy count, the scaler tries to catch up
+  on the next tick. Lowering the floor allows ordinary scale-down.
 - Switching between `replicas: N` and `autoscale:` (or vice versa) is a
   full server restart, same as any other structural change.
 - Simultaneous execution and pool edits require recreation rather than an in-place policy update. Execution-only recreation preserves schema pins. Retirement cancels obsolete scaling operations and cleans up late spawns; a failed accepted replacement does not resume weaker replicas.
@@ -349,7 +351,7 @@ At idle-to-zero there is no current active container evidence. The next spawn mu
   `mcp.autoscale.direction` attribute for UI filtering.
 - **CLI** - `gridctl status --replicas` shows an `AUTOSCALE` column rendering
   `min/current/max (target=N)` for autoscaled servers; blank for static ones.
-- **REST** - `/api/mcp-servers` and the `/api/stack/health` payload include
-  an `autoscale` object per server: `{min, max, current, target, targetInFlight,
-  medianInFlight, lastDecision, lastScaleUpAt, lastScaleDownAt, warmPool,
-  idleToZero}`.
+- **REST** - `/api/mcp-servers` and `/api/status` include an
+  [`autoscale` object](api-reference.md#get-apimcp-servers) for each
+  autoscaled server. At zero load, `target` is `min + warmPool`, even
+  if `current` is lower after a failed spawn.

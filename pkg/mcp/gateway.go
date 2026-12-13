@@ -1699,10 +1699,9 @@ func (g *Gateway) RegisterMCPServer(ctx context.Context, cfg MCPServerConfig) er
 
 // RegisterAutoscaler registers an autoscaled replica set for an MCP server.
 // The Spawner owns replica provisioning; the gateway only stores metadata and
-// wires the scaler into the router. One synchronous Tick is executed before
-// returning so Min (and WarmPool) replicas are available before the caller's
-// first tool call — except when IdleToZero=true and Min=0, in which case the
-// first tool call triggers a cold-start spawn instead.
+// wires the scaler into the router. A synchronous Tick tries to seed Min +
+// WarmPool replicas before returning. When IdleToZero is enabled and both
+// Min and WarmPool are zero, the first tool call triggers a cold start instead.
 func (g *Gateway) RegisterAutoscaler(ctx context.Context, template MCPServerConfig, policy string, spawner Spawner, autoscale AutoscalePolicy) error {
 	if template.Name == "" {
 		return fmt.Errorf("register autoscaler: empty name")

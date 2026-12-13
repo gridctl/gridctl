@@ -1782,7 +1782,7 @@ function AutoscaleFields({
           />
           <FieldError id={`${uid}-scale-down-error`} error={errors?.['autoscale.scale_down_after']} />
           <p className="text-3xs text-text-muted mt-1">
-            Wait this long while below target before reaping a replica (min 1m).
+            Time between scale-downs (min 1m). The first scale-down can happen sooner.
           </p>
         </div>
       </div>
@@ -1825,7 +1825,8 @@ function AutoscaleFields({
             Scale to zero when idle
           </label>
           <p className="text-3xs text-text-muted mt-0.5">
-            Allow reaping every replica after sustained idle. First request after idle may be slower.
+            Allows Min replicas to be zero. To scale to zero, set both Min replicas and Warm pool to zero.
+            The next request may be slower while a replica starts.
           </p>
         </div>
       </div>
