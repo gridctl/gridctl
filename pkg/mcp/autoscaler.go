@@ -326,7 +326,7 @@ func (a *Autoscaler) UpdatePolicy(p AutoscalePolicy) {
 	)
 }
 
-// Status returns a snapshot of scaler state for the /api/stack/health payload.
+// Status returns a snapshot of scaler state for /api/status and /api/mcp-servers.
 // Returns zeroed timestamps until the corresponding action has occurred.
 func (a *Autoscaler) Status() AutoscaleStatus {
 	p := a.Policy()
