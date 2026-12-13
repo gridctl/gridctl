@@ -58,6 +58,13 @@ func (s *Server) stacksDirPath() string {
 	return dir
 }
 
+func (s *Server) stackPreviewDir() string {
+	if s.stackFile != "" {
+		return filepath.Dir(s.stackFile)
+	}
+	return s.stacksDirPath()
+}
+
 // handleStacksList lists all saved stacks in ~/.gridctl/stacks/.
 // GET /api/stacks
 func (s *Server) handleStacksList(w http.ResponseWriter, r *http.Request) {
@@ -264,7 +271,7 @@ func (s *Server) handleStackValidate(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	stack.SetDefaults()
-	result := config.ValidateWithIssues(stack)
+	result := config.ValidateWithIssuesInDir(stack, s.stackPreviewDir())
 	writeJSON(w, result)
 }
 
@@ -716,7 +723,7 @@ func (s *Server) prepareStackAppend(w http.ResponseWriter, req stackAppendReques
 		return nil, nil, false
 	}
 	stack.SetDefaults()
-	if result := config.ValidateWithIssues(stack); !result.Valid {
+	if result := config.ValidateWithIssuesInDir(stack, filepath.Dir(s.stackFile)); !result.Valid {
 		w.Header().Set("Content-Type", "application/json")
 		w.WriteHeader(http.StatusUnprocessableEntity)
 		_ = json.NewEncoder(w).Encode(map[string]any{

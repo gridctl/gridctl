@@ -4,6 +4,7 @@ import (
 	"fmt"
 	"maps"
 	"os"
+	"path/filepath"
 	"regexp"
 	"slices"
 	"sort"
@@ -101,12 +102,22 @@ type DependencyStatus struct {
 }
 
 // ValidateWithIssues runs full validation and returns structured issues with severity.
-// This wraps the existing Validate() and adds warning-level checks.
 func ValidateWithIssues(s *Stack) *ValidationResult {
+	return validateWithIssues(s, nil)
+}
+
+// ValidateWithIssuesInDir resolves SSH known-hosts lookups against the entry
+// stack directory without changing the stack. An empty directory means the
+// destination is unknown, so relative lookups fail.
+func ValidateWithIssuesInDir(s *Stack, stackDir string) *ValidationResult {
+	return validateWithIssues(s, &stackDir)
+}
+
+func validateWithIssues(s *Stack, stackDir *string) *ValidationResult {
 	result := &ValidationResult{Valid: true}
 
 	// Run existing validation to get errors
-	if err := Validate(s); err != nil {
+	if err := validateStack(s, stackDir); err != nil {
 		result.Valid = false
 		if ve, ok := err.(ValidationErrors); ok {
 			for _, e := range ve {
@@ -203,6 +214,45 @@ func (r *ValidationResult) addWarnings(s *Stack) {
 	r.addSkillsPolicyIssues(s)
 	r.addPolicyApprovalWarnings(s)
 	r.addModelPreferencesIssues(s)
+	r.addServerAuthWarnings(s)
+}
+
+func (r *ValidationResult) addServerAuthWarnings(s *Stack) {
+	for i, srv := range s.MCPServers {
+		warn := func(field, message string) {
+			r.Issues = append(r.Issues, ValidationIssue{
+				Field:    fmt.Sprintf("mcp-servers[%d].%s", i, field),
+				Message:  message,
+				Severity: SeverityWarning,
+			})
+			r.WarningCount++
+		}
+		if src := srv.Source; src != nil && src.Type == "git" && src.Auth != nil {
+			switch src.Auth.Method {
+			case "", "none", "ssh-agent":
+			case "token":
+				if src.Auth.CredentialRef == "" {
+					warn("source.auth.credential_ref", "required for Git token authentication")
+				}
+			case "ssh-key":
+				if src.Auth.SSHKeyPath == "" {
+					warn("source.auth.ssh_key_path", "required for Git ssh-key authentication")
+				}
+			default:
+				warn("source.auth.method", "unknown Git authentication method; use none, token, ssh-agent, or ssh-key")
+			}
+		}
+		if srv.OpenAPI != nil && hasUntypedAuthSettings(srv.OpenAPI.Auth) {
+			warn("openapi.auth.type", "type is required to apply OpenAPI authentication settings")
+		}
+	}
+}
+
+func hasUntypedAuthSettings(a *OpenAPIAuth) bool {
+	return a != nil && a.Type == "" && (a.TokenEnv != "" || a.Header != "" ||
+		a.ValueEnv != "" || a.ParamName != "" || a.ClientIdEnv != "" ||
+		a.ClientSecretEnv != "" || a.TokenUrl != "" || len(a.Scopes) > 0 ||
+		a.UsernameEnv != "" || a.PasswordEnv != "")
 }
 
 // addPolicyApprovalWarnings warns for every require_approval rule. The
@@ -497,7 +547,7 @@ func ValidateStackFile(path string, opts ...LoadOption) (*Stack, *ValidationResu
 	stack.SetDefaults()
 
 	// Validate with severity. Disabled servers stay in scope.
-	result := ValidateWithIssues(stack)
+	result := ValidateWithIssuesInDir(stack, filepath.Dir(path))
 	for _, warning := range stack.overrideWarnings {
 		result.Issues = append(result.Issues, ValidationIssue{
 			Field:    "override",

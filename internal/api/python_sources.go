@@ -153,7 +153,7 @@ func (s *Server) handleStackResourceValidate(w http.ResponseWriter, r *http.Requ
 		return
 	}
 	stack.SetDefaults()
-	result := config.ValidateWithIssues(&stack)
+	result := config.ValidateWithIssuesInDir(&stack, s.stackPreviewDir())
 	trimValidationIssuePrefix(result, req.ResourceType)
 	writeJSON(w, result)
 }

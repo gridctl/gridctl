@@ -275,7 +275,7 @@ func writeEnabled(stackFile, targetPath, kind, server string, enabled bool) (*en
 		return report, nil
 	}
 	if kind == "stack" {
-		if err := validateEditedStack(updated); err != nil {
+		if err := validateEditedStack(stackFile, updated); err != nil {
 			return nil, fmt.Errorf("%w: %s", errEnableRefused, err.Error())
 		}
 	} else if err := validateEditedOverride(stackFile, updated, targetPath); err != nil {
@@ -377,7 +377,7 @@ func stackNameOf(path string) string {
 	return stack.Name
 }
 
-func validateEditedStack(data []byte) error {
+func validateEditedStack(stackFile string, data []byte) error {
 	stack, err := config.DecodeStack(data)
 	if err != nil {
 		return fmt.Errorf("post-edit stack does not parse: %w", err)
@@ -386,7 +386,7 @@ func validateEditedStack(data []byte) error {
 		return fmt.Errorf("post-edit stack variable resolution failed; nothing written: %w", err)
 	}
 	stack.SetDefaults()
-	result := config.ValidateWithIssues(stack)
+	result := config.ValidateWithIssuesInDir(stack, filepath.Dir(stackFile))
 	if result.Valid {
 		return nil
 	}
@@ -410,7 +410,7 @@ func validateEditedOverride(stackFile string, overrideData []byte, overridePath 
 		return err
 	}
 	stack.SetDefaults()
-	result := config.ValidateWithIssues(stack)
+	result := config.ValidateWithIssuesInDir(stack, filepath.Dir(stackFile))
 	if !result.Valid {
 		return fmt.Errorf("merged stack fails validation; nothing written: %s", result.Issues[0].Message)
 	}

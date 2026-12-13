@@ -1171,6 +1171,8 @@ Stack-wide coordinated wipe. Works whether or not recording is enabled, includin
 
 Writes enablement, `omit_labels`, and retention into the live stack YAML and reloads.
 
+This endpoint and both telemetry PATCH endpoints validate the entire proposed stack before writing. They check relative `ssh.knownHostsFile` paths beside the active stack and expand `~/` using the daemon user's OS home. A missing file returns `422` and leaves the stack unchanged.
+
 ```bash
 curl -X PATCH -H "Authorization: Bearer $TOKEN" \
   -H "Content-Type: application/json" \
@@ -1304,7 +1306,9 @@ Endpoints for validating, inspecting, and editing the active stack spec. Most wr
 
 #### `POST /api/stack/validate`
 
-Validates a stack YAML body without saving. Matches default `gridctl validate` semantics (env expansion, defaults, full rule set). The CLI-only `--check-mutable-refs` diagnostic is not applied here.
+Validates the submitted YAML without saving. The endpoint expands environment variables, applies defaults, and runs structured validation, including the [Git and OpenAPI auth warnings](cli-reference.md#offline-stack-validation). Warnings alone leave `valid: true`. The CLI-only `--check-mutable-refs` diagnostic is not applied here.
+
+Both validation endpoints check relative `ssh.knownHostsFile` paths beside the active stack, even when the wizard is previewing a new stack that will be saved elsewhere. With no active stack, they use the saved-stacks directory. If that directory cannot be determined, relative lookups fail. `~/` uses the daemon user's OS home directory. Neither request selects a destination directory.
 
 **Auth:** Yes
 
@@ -1326,7 +1330,7 @@ Validates one resource without requiring a complete stack. `resourceType` must b
 ```bash
 curl -X POST -H "Authorization: Bearer $TOKEN" \
   -H "Content-Type: application/json" \
-  -d '{"resourceType":"mcp-server","yaml":"name: fetch\nsource:\n  type: pypi\n  package: mcp-server-fetch\n  ref: 0.6.0\n"}' \
+  -d '{"resourceType":"mcp-server","yaml":"name: demo\nopenapi: {spec: https://example.org/spec.json, auth: {tokenEnv: API_TOKEN}}"}' \
   http://localhost:8180/api/stack/resource/validate
 ```
 
@@ -1335,10 +1339,18 @@ curl -X POST -H "Authorization: Bearer $TOKEN" \
 {
   "valid": true,
   "errorCount": 0,
-  "warningCount": 0,
-  "issues": []
+  "warningCount": 1,
+  "issues": [
+    {
+      "field": "openapi.auth.type",
+      "message": "type is required to apply OpenAPI authentication settings",
+      "severity": "warning"
+    }
+  ]
 }
 ```
+
+Server issues omit the full-stack `mcp-servers[0].` prefix. In this example, set `type: bearer` alongside `tokenEnv` to enable bearer authentication. Validation does not fetch the spec or look up the token.
 
 Invalid YAML, unresolved variables, and invalid resource field values also return `200` with `valid: false` and one or more `{field, message, severity}` issues. An issue may include `line` when the failure names a source line. An unknown or mistyped key in the resource block returns `400` with the same validation result body (`valid: false` and its issues), not an `error` string. Malformed JSON, an oversized body, or an unsupported `resourceType` returns `400` with `{error}`.
 
@@ -1481,6 +1493,8 @@ curl -H "Authorization: Bearer $TOKEN" http://localhost:8180/api/stack/health
 }
 ```
 
+Validation counts include Git and OpenAPI auth warnings. Relative `ssh.knownHostsFile` paths are checked beside the stack file, even when the override is elsewhere.
+
 Optional `override` is the override file active for this check, omitted when none. `validation.status` is `valid`, `warnings`, or `errors`. `drift.status` is `in-sync`, `drifted`, or `unknown`. Replica entries here do not include `exit` or server `stderrTail`. Those fields are on [`/api/mcp-servers`](#get-apimcp-servers) and [`/api/status`](#get-apistatus). Multi-replica entries do include `restartPolicy`, `restartExhausted`, and `containerRestarts` when set, with the same meaning as on `/api/mcp-servers`. An autoscaled server omits `restartPolicy`.
 
 #### `GET /api/stack/spec`
@@ -1554,7 +1568,7 @@ curl -H "Authorization: Bearer $TOKEN" "http://localhost:8180/api/catalog?q=post
 
 #### `POST /api/stack/append`
 
-Appends an `mcp-server` or `resource` snippet to the live `stack.yaml`. The snippet is validated before write; comments and key ordering elsewhere in the file are preserved.
+Appends an `mcp-server` or `resource` snippet to the live `stack.yaml`. Both preview and write validate the entire proposed stack, including existing SSH servers. If a relative `ssh.knownHostsFile` path does not resolve beside the stack, both return `422` without writing. Warnings alone do not block the append. Comments and key ordering elsewhere in the file are preserved.
 
 **Auth:** Yes
 
