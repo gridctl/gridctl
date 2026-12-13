@@ -68,6 +68,8 @@ See [Removed: `a2a`](config-schema.md#removed-a2a).
 
 `gridctl validate` checks SSH `knownHostsFile` relative to the entry stack's directory, even with an override elsewhere. `~/` uses the OS home directory. A file found only in the working directory cannot satisfy a missing stack-relative path.
 
+`enable` and `disable` use the same lookup when validating a base or override edit, as do `add` and `import` when appending servers. A missing file on an existing SSH server can prevent an unrelated edit. Fix the path before retrying.
+
 Validation warns about an unknown Git auth method, a missing `credential_ref` for `token`, a missing `ssh_key_path` for `ssh-key`, or populated OpenAPI auth settings without a `type`. These checks include disabled servers. They do not test credentials or contact the server. Set the required fields or remove unused settings. For example, pair `tokenEnv` with `type: bearer`.
 
 Warnings alone give `valid: true` and exit `2`. Errors take precedence (exit `1`). CI that accepts warnings should distinguish `2` from `1`. The separate `--policy` evaluator does not run these checks.

@@ -138,8 +138,11 @@ pkg/config/         stack.yaml schema, defaults and validation, variable/env exp
                     sensitive-literal rejection and source ancestry for CLI destination checks. A discovered
                     sibling override is named, not merged, unless the caller passes an override path.
                     override.go owns the allowlisted merge, after extends and before expansion. Runtime loaders stay separate.
-                    mutablerefs.go is the CLI-only advisory path for literal image and npx/uvx selectors; default
-                    ValidateWithIssues is unchanged.
+                    health.go adds Git source and OpenAPI auth warnings in structured validation, including
+                    disabled servers. ValidateStackFile, CLI toggles, and server appends pass the entry directory
+                    to ValidateWithIssuesInDir only for the SSH knownHostsFile stat. REST previews use the active stack or saved-stacks
+                    directory. Validate and ValidateWithIssues take paths as supplied; load resolves paths first.
+                    mutablerefs.go is the separate CLI-only advisory path for literal image and npx/uvx selectors.
 pkg/depcheck/       Pure literal image and npx/uvx classifier used by advisory mutable-ref diagnostics. No I/O,
                     expansion, secret substitution, or rewriting.
 pkg/stackpolicy/    Offline declaration-policy evaluator for `gridctl validate --policy`. Strict versioned policy
