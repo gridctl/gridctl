@@ -6,6 +6,7 @@ All notable changes to gridctl will be documented in this file.
 
 ### Documentation
 
+- The pack guide now walks through sharing a network change checklist in Git, verifying a teammate's installed files, and checking what remains after removal.
 - The README Quick Start now starts with `gridctl init` in an empty directory and leaves cleanup separate. No repository checkout or container engine is required.
 - New guides cover blocking a listed tool, reviewing changed definitions, and sharing stack and instruction files through Git.
 

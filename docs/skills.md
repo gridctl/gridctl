@@ -1,11 +1,15 @@
 # Skills
 
-Suppose your team keeps its incident triage procedure in `skills/incident-triage/SKILL.md`. Review the instructions and any supporting files, then import the directory into the local registry:
+To import a single skill, start at the root of a team repository containing `skills/incident-triage/SKILL.md`. Review the instructions and supporting files first. `gridctl init` doesn't create this directory.
 
 ```bash
 gridctl skill add ./skills/incident-triage
 gridctl skill list
 ```
+
+In a Gridctl checkout, substitute `./examples/portable-pack/skills/incident-triage` for the directory above. Importing that skill alone doesn't install its `block-force-push` hook. Projection and status report `requires hook block-force-push: not enforced` without changing the exit code. See [hook requirements](hooks.md#requireshooks).
+
+`gridctl skill project sync incident-triage --clients claude-code` installs just that skill for Claude Code. `pack apply` handles the pack's full selection. To undo the standalone installation, run `gridctl skill project unsync incident-triage` to withdraw its projections across clients, then `gridctl skill remove incident-triage` to remove the registry entry.
 
 Check the state. A fresh import normally activates the skill. For a draft, review the body and run `gridctl activate incident-triage` with the gateway running. Activation makes it eligible for exposure. Linking a client only sets up the connection. Check the [channel matrix](#how-skills-reach-the-model) before choosing MCP delivery or a local file.
 

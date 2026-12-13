@@ -2,6 +2,183 @@
 
 Share a [stack](config-schema.md#stack) when teammates need the same servers and call policy. Use a pack when they also need files such as a troubleshooting skill or a set of review rules. You can import the pack and inspect it before applying it to your clients.
 
+## Try a change review pack
+
+Consider this change plan:
+
+> NET-42: Change the description of one uplink on `sfo-leaf-01` from `spare` to `transit` during a 30-minute window. Rollback: restore `spare`.
+
+The plan describes rollback but gives no evidence that anyone tested it.
+
+Put the review checklist, reviewer, and naming rule in one Git commit. Then switch roles and check which files a teammate gets. This exercise needs Gridctl, Git 2.28 or later, and a POSIX shell with `mktemp`. It needs no Gridctl checkout, gateway, credentials, or installed assistant.
+
+### Open a disposable shell
+
+Run the blocks in order, one at a time. The first starts a clean shell with system Git and your installed binary. If a command fails, stop. The shell exits on error. In your file manager, inspect the exact `/tmp/gridctl-review.XXXXXXXX` directory printed at setup, save any edits you need, and delete only that directory. Start over in a fresh shell.
+
+<!-- change-review:setup:start -->
+```sh
+case "$(command -v gridctl)" in
+  /*) env -i PATH=/usr/bin:/bin TERM=dumb REVIEW_BIN="$(command -v gridctl)" GIT_CONFIG_NOSYSTEM=1 /bin/sh -eu ;;
+  *) echo "Put the installed gridctl binary on an absolute PATH first" >&2 ;;
+esac
+```
+<!-- change-review:setup:end -->
+
+<!-- change-review:author:start -->
+```sh
+if [ -n "${REVIEW_BIN:-}" ]; then
+lab=$(mktemp -d /tmp/gridctl-review.XXXXXXXX)
+readonly lab
+echo "$lab"
+repo="$lab/origin"
+mkdir "$lab/author" "$lab/teammate" "$repo"
+export HOME="$lab/author" GRIDCTL_HOME="$lab/author"
+gridctl() { "$REVIEW_BIN" "$@" </dev/null; }
+cd "$repo"
+gridctl version
+git init -b main
+mkdir -p skills/change-check agents rules
+cat >gridctl-pack.yaml <<'EOF'
+apiVersion: gridctl.dev/v1
+kind: Pack
+name: change-review
+skills: [change-check]
+agents: [neteng-reviewer]
+rules: [network-style]
+wiring: false
+EOF
+cat >skills/change-check/SKILL.md <<'EOF'
+---
+name: change-check
+description: Check a written network change plan before approval
+---
+Identify the blast radius. Does the window cover the change and recovery?
+Ask for rollback test evidence before recommending approval.
+EOF
+cat >agents/neteng-reviewer.md <<'EOF'
+---
+name: neteng-reviewer
+description: Review a written network change plan
+tools: Read, Grep
+---
+Use the change-check checklist. Cite missing evidence in the plan.
+Do not edit files or contact devices.
+EOF
+cat >rules/network-style.md <<'EOF'
+Use a NET-number ticket and name devices <site>-<role>-<index>, as in sfo-leaf-01.
+EOF
+git add gridctl-pack.yaml skills/change-check/SKILL.md agents/neteng-reviewer.md rules/network-style.md
+git -c user.name=Fixture -c user.email=fixture@example.invalid -c commit.gpgsign=false commit -m "Add change checklist"
+rev=$(git rev-parse HEAD)
+echo "$rev"
+fi
+```
+<!-- change-review:author:end -->
+
+### Import the reviewed commit
+
+Switch to the teammate's empty home. Creating `.claude` simulates client detection. It doesn't install Claude Code. The preview can cache a clone. Check for exactly one skill, one agent, and one rule.
+
+<!-- change-review:preview:start -->
+```sh
+if [ -n "${REVIEW_BIN:-}" ]; then
+cd "${lab:?}/teammate"
+export HOME="$PWD" GRIDCTL_HOME="$PWD"
+mkdir .claude
+echo unrelated >.claude/notes
+gridctl pack add "$repo" --ref "$rev" --dry-run
+fi
+```
+<!-- change-review:preview:end -->
+
+Review the files yourself. Trust is local, and preview can miss scan findings. A real import can partially succeed. The first rule can [back up and migrate existing global instructions](global-context.md#rule-fragments-opt-in) before you apply anything. Stop on findings, skips, or unexpected names. In this single-origin home, compare the recorded commit with the author's SHA.
+
+<!-- change-review:import:start -->
+```sh
+if [ -n "${REVIEW_BIN:-}" ]; then
+cd "${lab:?}/teammate"
+gridctl pack add "$repo" --ref "$rev"
+gridctl skill list
+grep 'commit_sha:' .gridctl/skills.lock.yaml
+test "$(awk '$1 == "commit_sha:" {print $2; exit}' .gridctl/skills.lock.yaml)" = "$rev"
+gridctl pack apply change-review --dry-run
+fi
+```
+<!-- change-review:import:end -->
+
+For a team, use a Git remote your teammate can clone. The exercise uses the current tip of `main`. A fresh shallow clone can fail with `unable to checkout ref` for an older SHA after the branch moves. For repeatable installs, tag the reviewed commit, use the tag as `--ref`, and still compare the imported SHA with the reviewed SHA.
+
+A browser directory URL or an uncommitted folder won't work. `--path` narrows discovery but still requires the manifest at the repository root. [Lock external selections](#lock-external-selections) separately.
+
+### Check the installed instructions
+
+Compare the preview with the actual destinations. `--clients` limits gateway wiring only. Rules compose globally. Here, installing the shared skill creates `.agents` before rule detection, so apply can show a Cline row missing from preview. Clients that read both native and shared skill directories may discover the skill twice.
+
+<!-- change-review:apply:start -->
+```sh
+if [ -n "${REVIEW_BIN:-}" ]; then
+cd "${lab:?}/teammate"
+gridctl pack apply change-review
+gridctl pack status change-review
+gridctl ctx status
+for root in .claude .agents; do
+  grep 'rollback test evidence' "$root/skills/change-check/SKILL.md"
+done
+grep 'missing evidence' .claude/agents/neteng-reviewer.md
+grep 'sfo-leaf-01' .claude/rules/gridctl-network-style.md
+grep 'sfo-leaf-01' .agents/AGENTS.md
+fi
+```
+<!-- change-review:apply:end -->
+
+Look for the naming rule in both files. Pack status tracks tagged projections. Context status also shows compiled instructions such as the managed block in `.agents/AGENTS.md`. On real machines, compare the commit and file contents rather than expecting identical client lists. You can ask a configured assistant to review `NET-42` separately. The assistant decides how to use these instructions. They don't enforce a decision or authorize a tool call.
+
+### Remove the pack
+
+<!-- change-review:preview-remove:start -->
+```sh
+if [ -n "${REVIEW_BIN:-}" ]; then
+cd "${lab:?}/teammate"
+gridctl pack remove change-review --dry-run
+fi
+```
+<!-- change-review:preview-remove:end -->
+
+Stop on kept or partial results and preserve any edits. Otherwise remove the pack and check the remaining state.
+
+<!-- change-review:remove:start -->
+```sh
+if [ -n "${REVIEW_BIN:-}" ]; then
+cd "${lab:?}/teammate"
+gridctl pack remove change-review
+gridctl pack status
+for file in .claude/skills/change-check .agents/skills/change-check \
+  .claude/agents/neteng-reviewer.md .claude/rules/gridctl-network-style.md; do
+  test ! -e "$file" && test ! -L "$file" || exit 1
+done
+grep unrelated .claude/notes
+grep 'sfo-leaf-01' .agents/AGENTS.md
+fi
+```
+<!-- change-review:remove:end -->
+
+`change-review` should be absent from pack status. The unrelated note survives, and so does the compiled rule. In a real home, inspect `gridctl ctx status`. `gridctl ctx sync` refreshes compiled instructions with remaining fragments. When none remain, it reports `fragments mode is active but no fragments exist` and leaves the old text in place.
+
+Use [context removal](global-context.md#removal) with `gridctl ctx unsync cline` only to withdraw all Gridctl-managed context for that client. Pack removal doesn't reverse migration, clear approvals, or undo independent links.
+
+Discard the disposable homes and origin, then return to your original shell:
+
+<!-- change-review:cleanup:start -->
+```sh
+if [ -n "${REVIEW_BIN:-}" ] && [ "$PWD" = "${lab:?}/teammate" ]; then
+cd /
+case "$lab" in /tmp/gridctl-review.????????) rm -rf "$lab" ;; esac
+exit
+fi
+```
+<!-- change-review:cleanup:end -->
+
 ## Prepare a team repository
 
 Use [the portable pack directory](../examples/portable-pack/) as the root of your own Git repository. This is the `network-eng` layout:

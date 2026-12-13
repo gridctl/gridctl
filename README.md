@@ -193,16 +193,9 @@ Compare the diff with the update you expected before [approving the change and v
 
 ## Skills and Agent Configuration
 
-Review the tools and the instructions for using them in the same pull request. The [network engineering pack](examples/portable-pack/) pairs a stack with an incident triage skill, a review agent, and team rules:
+A network change plan can list a rollback procedure without saying whether anyone tested it. Put that check in a skill and review it in Git alongside the reviewer agent and device naming rules.
 
-```text
-gridctl-pack.yaml
-stack.yaml
-skills/incident-triage/SKILL.md
-agents/neteng-reviewer.md
-rules/network-style.md
-hooks/block-force-push/
-```
+[Try a change review pack](docs/packs.md#try-a-change-review-pack). Commit the instructions, then verify which files a teammate gets from that commit. The exercise runs locally without a gateway or an assistant account.
 
 | Commit to Git | Keep on each machine |
 |---|---|
@@ -210,7 +203,7 @@ hooks/block-force-push/
 | Skills, agents, rules, and reviewed hook scripts | Client settings and installed files |
 | Pack manifest and source lock | Pins and approvals |
 
-Use a [pack](docs/packs.md#install-a-reviewed-pack) to distribute those files together. `gridctl-pack.lock.yaml` pins external source commits. Each teammate [manages trust locally](docs/concepts.md#what-goes-in-git).
+Each teammate [manages trust locally](docs/concepts.md#what-goes-in-git). To include hooks and gateway wiring, [prepare a team repository](docs/packs.md#prepare-a-team-repository) using the [full pack template](examples/portable-pack/). Its stack runs `sleep` as a placeholder.
 
 ## Connecting AI Assistants
 
@@ -224,19 +217,7 @@ Gridctl writes the gateway address into each selected client's settings. To link
 
 You can also [declare clients in the stack](docs/config-schema.md#link-declared-clients), [configure a client manually](docs/installation.md#manual-mcp-configuration), or [import existing MCP settings](docs/installation.md#migrating-an-existing-mcp-setup).
 
-Linking doesn't install skills. For example, from a repository containing the reviewed `skills/incident-triage` directory above, import the skill and check its state:
-
-```bash
-gridctl skill add ./skills/incident-triage
-gridctl skill list
-```
-
-Once the skill is [active](docs/skills.md) and allowed by your exposure policy, install it in Claude Code:
-
-```bash
-gridctl skill project sync incident-triage --clients claude-code
-gridctl skill project status
-```
+Linking sets up the MCP connection. To install a local skill file for a specific client, [import the skill](docs/skills.md) and [select the client with `gridctl skill project sync`](docs/skills.md#projecting-skills-into-clients).
 
 Client support varies for [skills](docs/skills.md#how-skills-reach-the-model), [agent definitions](docs/skills.md#agent-definitions), [hooks](docs/hooks.md#projection), and [global instructions](docs/global-context.md#write-strategies).
 
@@ -262,7 +243,7 @@ Client support varies for [skills](docs/skills.md#how-skills-reach-the-model), [
 | [Access control](examples/access-control/README.md#block-one-listed-tool) | Block a tool and restore access from a Linux checkout. |
 | [Python server](examples/python-sources/pypi.yaml) | Build a pinned PyPI package with Docker or Podman. |
 | [Portable stack](examples/portable-stack/) | Template for sharing configuration while keeping values local. |
-| [Portable pack](examples/portable-pack/) | Starter repository for distributing team instructions. Its stack uses a placeholder process. |
+| [Change review pack](docs/packs.md#try-a-change-review-pack) | With Gridctl, Git 2.28+, and a POSIX shell, verify a teammate's installed checklist, reviewer, and naming rule. |
 
 [Browse all examples](examples/README.md)
 

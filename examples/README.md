@@ -28,7 +28,7 @@ Follow the [Quick Start](../README.md#quick-start) with Node.js 24+, `npx`, and 
 | [🔑 secrets-vault/](secrets-vault/) | Encrypted variables, variable sets, and external secret providers |
 | [📈 autoscale/](autoscale/) | Reactive autoscaling of MCP server replicas |
 | [🧳 portable-stack/](portable-stack/) | Configuration sketch with local variable references and private image placeholders |
-| [🎒 portable-pack/](portable-pack/) | Pack layout with a sleeping command and commented external source |
+| [Change review pack](../docs/packs.md#try-a-change-review-pack) | Verify a teammate's installed instructions, then explore the [full template](portable-pack/) with a sleeping stack. |
 | [🔭 tracing/](tracing/) | Distributed tracing, OTLP trace export, and opt-in OTLP metrics |
 | [Run records](runs/) | Included in v1.0.0-rc.2: opt-in metadata-only persisted dispatch records |
 | [📋 registry/](registry/) | Skills and agents registry ([agentskills.io](https://agentskills.io) spec) |
@@ -40,7 +40,7 @@ Follow the [Quick Start](../README.md#quick-start) with Node.js 24+, `npx`, and 
 2. [Keep both names visible and refuse one call](access-control/README.md#block-one-listed-tool). The separate Alpine YAML sketches sleep and serve no tools.
 3. [Review a changed definition](../docs/security/practical-guide.md#review-a-changed-server) on a controlled test server with blocking pins. For an existing hold, start at status.
 4. [Share just a stack](portable-stack/) with values supplied locally. Replace the private images before deploying.
-5. [Prepare a pack](portable-pack/) for [teammates](../docs/packs.md#install-a-reviewed-pack). The example needs `sh` and `sleep`; it won't answer MCP calls.
+5. [Try a change review pack](../docs/packs.md#try-a-change-review-pack) in disposable homes before [preparing a team repository](../docs/packs.md#prepare-a-team-repository).
 6. Optionally [build a Python container](python-sources/pypi.yaml) with Docker or Podman and PyPI access to try a live `fetch` tool.
 
 ## 📊 Feature Matrix
