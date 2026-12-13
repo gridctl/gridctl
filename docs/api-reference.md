@@ -1171,6 +1171,8 @@ Stack-wide coordinated wipe. Works whether or not recording is enabled, includin
 
 Writes enablement, `omit_labels`, and retention into the live stack YAML and reloads.
 
+This endpoint and both telemetry PATCH endpoints validate the entire proposed stack before writing. They check relative `ssh.knownHostsFile` paths beside the active stack and expand `~/` using the daemon user's OS home. A missing file returns `422` and leaves the stack unchanged.
+
 ```bash
 curl -X PATCH -H "Authorization: Bearer $TOKEN" \
   -H "Content-Type: application/json" \

@@ -78,6 +78,33 @@ func TestStackPreviews_OfflineDiagnostics(t *testing.T) {
 	}
 }
 
+func TestStackPatch_KnownHosts(t *testing.T) {
+	t.Chdir(t.TempDir())
+	t.Setenv("GRIDCTL_HOME", t.TempDir())
+	dir := t.TempDir()
+	s := &Server{stackFile: filepath.Join(dir, "stack.yaml"), stackName: "demo"}
+	require.NoError(t, os.WriteFile(filepath.Join(dir, "near"), nil, 0o600))
+	require.NoError(t, os.WriteFile("decoy", nil, 0o600))
+	for _, hosts := range []string{"near", "decoy"} {
+		t.Run(hosts, func(t *testing.T) {
+			body := "name: demo\nmcp-servers:\n  - name: remote\n    command: [test]\n    ssh: {host: example.org, user: deploy, knownHostsFile: " + hosts + "}\n"
+			require.NoError(t, os.WriteFile(s.stackFile, []byte(body), 0o600))
+			w := httptest.NewRecorder()
+			s.handlePatchStackRuns(w, loopbackRequest(http.MethodPatch, "/api/stack/runs", strings.NewReader(`{"enabled":true}`)))
+			got := dirSnapshot(t, dir)["stack.yaml"]
+			if hosts == "decoy" {
+				require.Equal(t, http.StatusUnprocessableEntity, w.Code)
+				require.Contains(t, w.Body.String(), "ssh.knownHostsFile")
+				require.Equal(t, body, got)
+				return
+			}
+			require.Equal(t, http.StatusOK, w.Code, w.Body.String())
+			require.Contains(t, got, "enabled: true")
+			require.Contains(t, got, "knownHostsFile: near")
+		})
+	}
+}
+
 func TestStackHealthAndAppend_KnownHosts(t *testing.T) {
 	t.Chdir(t.TempDir())
 	require.NoError(t, os.WriteFile("decoy", nil, 0o600))

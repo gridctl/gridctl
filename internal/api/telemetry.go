@@ -7,6 +7,7 @@ import (
 	"io"
 	"net/http"
 	"os"
+	"path/filepath"
 
 	"github.com/gridctl/gridctl/pkg/config"
 	"github.com/gridctl/gridctl/pkg/runs"
@@ -323,7 +324,7 @@ func (s *Server) validatePatchedStack(w http.ResponseWriter, updated []byte, lab
 		return err
 	}
 	stack.SetDefaults()
-	if result := config.ValidateWithIssues(stack); !result.Valid {
+	if result := config.ValidateWithIssuesInDir(stack, filepath.Dir(s.stackFile)); !result.Valid {
 		w.Header().Set("Content-Type", "application/json")
 		w.WriteHeader(http.StatusUnprocessableEntity)
 		_ = json.NewEncoder(w).Encode(map[string]any{
