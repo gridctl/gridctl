@@ -2218,7 +2218,34 @@ Both query params are optional; omitting both wipes every server and signal, inc
 
 ### Variables (Secrets & Config)
 
-The variable store holds secrets (encrypted at rest) and plaintext config, organized into variable sets for scoped injection. The canonical route prefix is `/api/var`; `/api/vault/*` remains as a deprecated alias (responses carry `Deprecation` and `Sunset` headers) and is removed at v1.0.
+The variable store holds secrets (encrypted at rest) and plaintext config, organized into variable sets for scoped injection. Use `/api/var` for variable store requests.
+
+#### Migrating from `/api/vault`
+
+Starting in v1.0.0-rc.12, clean requests to `/api/vault`, `/api/vault/`, and
+all descendants that pass the normal middleware return `410 Gone` with
+`Content-Type: application/json` and no redirect:
+
+```json
+{"error":"/api/vault was removed in v1.0.0-rc.12; use /api/var"}
+```
+
+`HEAD` returns the headers without a body. Authentication and `OPTIONS`
+preflight still run before routing.
+
+Before upgrading, check scripts and proxy rules on rc.11:
+
+1. Check for `GET /api/vault/drift` first. It looked up a variable named
+   `drift`. `GET /api/var/drift` returns a report instead. If you read that
+   key through the alias, move it to a noncolliding name and update dependent
+   references on rc.11.
+2. For equivalent operations, replace only the prefix. For example,
+   `GET /api/vault/status` becomes `GET /api/var/status`. Keep the method,
+   encoded suffix, query, authentication, and body. The old `Link` pointed
+   to the collection, so don't follow it for nested requests.
+3. Verify the response status and shape. `POST /api/var/lock` encrypts or
+   re-encrypts the store. `POST /api/var/relock` ends the unlocked session
+   without rewriting the file.
 
 #### `GET /api/var/status`
 
@@ -2304,7 +2331,6 @@ passphrase, use `gridctl var change-passphrase`.
 Ends this daemon's unlocked session on an encrypted store. The daemon drops
 the variables, sets, passphrase, and unlock source from memory and reports the
 store locked; the file on disk is not touched. The request has no body.
-Canonical only: there is no `/api/vault/relock` alias. Additive.
 
 **Auth:** Yes
 
@@ -2596,15 +2622,14 @@ curl -H "Authorization: Bearer $TOKEN" http://localhost:8180/api/var/drift
 ]
 ```
 
-Returns `[]` when no stack is deployed. Canonical path only: this endpoint is
-not mirrored onto the deprecated `/api/vault` surface.
+Returns `[]` when no stack is deployed.
 
 #### `GET /api/secrets`
 
 Lists declared secret providers and `${secret:}` references for the loaded
 stack. Values, token-file contents, and provider stdout are not included.
-Does not require the variable store to be unlocked. Not a `/api/var` route
-and not mirrored onto `/api/vault`.
+Does not require the variable store to be unlocked. This route is separate
+from `/api/var`.
 
 **Auth:** Yes
 

@@ -4,6 +4,11 @@ All notable changes to gridctl will be documented in this file.
 
 ## [Unreleased]
 
+### Removed
+
+- **Breaking:** Starting in v1.0.0-rc.12, `/api/vault` and its subtree return `410 Gone` after middleware checks, with the JSON error `{"error":"/api/vault was removed in v1.0.0-rc.12; use /api/var"}` (`HEAD` has no body). This ships in the next 1.0.0 release candidate under Article VIII.
+  Before upgrading, check scripts and proxy rules on rc.11. `GET /api/vault/drift` read a key named `drift`; `GET /api/var/drift` returns a report. If you read that key through the alias, move it to a noncolliding name and update dependent references on rc.11. For equivalent requests, change only the prefix (for example, `GET /api/vault/status` becomes `GET /api/var/status`) and verify the response status and shape. See the [migration steps](docs/api-reference.md#migrating-from-apivault).
+
 ### Fixed
 
 - SSH `knownHostsFile` validation now matches stack loading and the documented `~` support. Existing home-relative and stack-relative files pass. A working-directory-only match now fails. Put the file beside the stack or specify the correct home-relative or absolute path.
