@@ -22,7 +22,7 @@ func TestHandleVault_List_Empty(t *testing.T) {
 	server, _ := setupVaultServer(t)
 	handler := server.Handler()
 
-	req := loopbackRequest(http.MethodGet, "/api/vault", nil)
+	req := loopbackRequest(http.MethodGet, "/api/var", nil)
 	w := httptest.NewRecorder()
 	handler.ServeHTTP(w, req)
 
@@ -43,7 +43,7 @@ func TestHandleVault_CreateAndGet(t *testing.T) {
 
 	// Create
 	body := `{"key":"API_KEY","value":"secret123"}`
-	req := loopbackRequest(http.MethodPost, "/api/vault", bytes.NewBufferString(body))
+	req := loopbackRequest(http.MethodPost, "/api/var", bytes.NewBufferString(body))
 	w := httptest.NewRecorder()
 	handler.ServeHTTP(w, req)
 
@@ -52,7 +52,7 @@ func TestHandleVault_CreateAndGet(t *testing.T) {
 	}
 
 	// Get
-	req = loopbackRequest(http.MethodGet, "/api/vault/API_KEY", nil)
+	req = loopbackRequest(http.MethodGet, "/api/var/API_KEY", nil)
 	w = httptest.NewRecorder()
 	handler.ServeHTTP(w, req)
 
@@ -72,7 +72,7 @@ func TestHandleVault_List_NoValues(t *testing.T) {
 	_ = store.Set("SECRET", "hidden-value")
 	handler := server.Handler()
 
-	req := loopbackRequest(http.MethodGet, "/api/vault", nil)
+	req := loopbackRequest(http.MethodGet, "/api/var", nil)
 	w := httptest.NewRecorder()
 	handler.ServeHTTP(w, req)
 
@@ -91,7 +91,7 @@ func TestHandleVault_Delete(t *testing.T) {
 	_ = store.Set("TO_DELETE", "value")
 	handler := server.Handler()
 
-	req := loopbackRequest(http.MethodDelete, "/api/vault/TO_DELETE", nil)
+	req := loopbackRequest(http.MethodDelete, "/api/var/TO_DELETE", nil)
 	w := httptest.NewRecorder()
 	handler.ServeHTTP(w, req)
 
@@ -108,7 +108,7 @@ func TestHandleVault_NotFound(t *testing.T) {
 	server, _ := setupVaultServer(t)
 	handler := server.Handler()
 
-	req := loopbackRequest(http.MethodGet, "/api/vault/MISSING", nil)
+	req := loopbackRequest(http.MethodGet, "/api/var/MISSING", nil)
 	w := httptest.NewRecorder()
 	handler.ServeHTTP(w, req)
 
@@ -122,7 +122,7 @@ func TestHandleVault_Import(t *testing.T) {
 	handler := server.Handler()
 
 	body := `{"secrets":{"KEY1":"val1","KEY2":"val2"}}`
-	req := loopbackRequest(http.MethodPost, "/api/vault/import", bytes.NewBufferString(body))
+	req := loopbackRequest(http.MethodPost, "/api/var/import", bytes.NewBufferString(body))
 	w := httptest.NewRecorder()
 	handler.ServeHTTP(w, req)
 
@@ -188,7 +188,7 @@ func TestHandleVault_NotAvailable(t *testing.T) {
 	server := &Server{} // no vault store
 	handler := server.Handler()
 
-	req := loopbackRequest(http.MethodGet, "/api/vault", nil)
+	req := loopbackRequest(http.MethodGet, "/api/var", nil)
 	w := httptest.NewRecorder()
 	handler.ServeHTTP(w, req)
 
@@ -199,11 +199,13 @@ func TestHandleVault_NotAvailable(t *testing.T) {
 
 func TestHandleVault_Update(t *testing.T) {
 	server, store := setupVaultServer(t)
-	_ = store.Set("KEY", "old")
+	if err := store.SetVariable(vault.Variable{Key: "KEY", Value: "old", Description: "keep"}); err != nil {
+		t.Fatal(err)
+	}
 	handler := server.Handler()
 
 	body := `{"value":"new"}`
-	req := loopbackRequest(http.MethodPut, "/api/vault/KEY", bytes.NewBufferString(body))
+	req := loopbackRequest(http.MethodPut, "/api/var/KEY", bytes.NewBufferString(body))
 	w := httptest.NewRecorder()
 	handler.ServeHTTP(w, req)
 
@@ -215,6 +217,9 @@ func TestHandleVault_Update(t *testing.T) {
 	if got != "new" {
 		t.Errorf("value = %q, want %q", got, "new")
 	}
+	if v, _ := store.GetVariable("KEY"); v.Description != "keep" {
+		t.Error("partial update lost description")
+	}
 }
 
 func TestHandleVault_CreateMissingKey(t *testing.T) {
@@ -222,7 +227,7 @@ func TestHandleVault_CreateMissingKey(t *testing.T) {
 	handler := server.Handler()
 
 	body := `{"value":"val"}`
-	req := loopbackRequest(http.MethodPost, "/api/vault", bytes.NewBufferString(body))
+	req := loopbackRequest(http.MethodPost, "/api/var", bytes.NewBufferString(body))
 	w := httptest.NewRecorder()
 	handler.ServeHTTP(w, req)
 
@@ -237,7 +242,7 @@ func TestHandleVault_ListSets_Empty(t *testing.T) {
 	server, _ := setupVaultServer(t)
 	handler := server.Handler()
 
-	req := loopbackRequest(http.MethodGet, "/api/vault/sets", nil)
+	req := loopbackRequest(http.MethodGet, "/api/var/sets", nil)
 	w := httptest.NewRecorder()
 	handler.ServeHTTP(w, req)
 
@@ -257,7 +262,7 @@ func TestHandleVault_CreateSet(t *testing.T) {
 	handler := server.Handler()
 
 	body := `{"name":"github"}`
-	req := loopbackRequest(http.MethodPost, "/api/vault/sets", bytes.NewBufferString(body))
+	req := loopbackRequest(http.MethodPost, "/api/var/sets", bytes.NewBufferString(body))
 	w := httptest.NewRecorder()
 	handler.ServeHTTP(w, req)
 
@@ -266,7 +271,7 @@ func TestHandleVault_CreateSet(t *testing.T) {
 	}
 
 	// Verify set exists
-	req = loopbackRequest(http.MethodGet, "/api/vault/sets", nil)
+	req = loopbackRequest(http.MethodGet, "/api/var/sets", nil)
 	w = httptest.NewRecorder()
 	handler.ServeHTTP(w, req)
 
@@ -285,7 +290,7 @@ func TestHandleVault_DeleteSet(t *testing.T) {
 	_ = store.CreateSet("temp")
 	handler := server.Handler()
 
-	req := loopbackRequest(http.MethodDelete, "/api/vault/sets/temp", nil)
+	req := loopbackRequest(http.MethodDelete, "/api/var/sets/temp", nil)
 	w := httptest.NewRecorder()
 	handler.ServeHTTP(w, req)
 
@@ -301,7 +306,7 @@ func TestHandleVault_AssignSet(t *testing.T) {
 	handler := server.Handler()
 
 	body := `{"set":"group"}`
-	req := loopbackRequest(http.MethodPut, "/api/vault/KEY/set", bytes.NewBufferString(body))
+	req := loopbackRequest(http.MethodPut, "/api/var/KEY/set", bytes.NewBufferString(body))
 	w := httptest.NewRecorder()
 	handler.ServeHTTP(w, req)
 
@@ -322,7 +327,7 @@ func TestHandleVault_CreateWithSet(t *testing.T) {
 	handler := server.Handler()
 
 	body := `{"key":"NEW_KEY","value":"val","set":"mygroup"}`
-	req := loopbackRequest(http.MethodPost, "/api/vault", bytes.NewBufferString(body))
+	req := loopbackRequest(http.MethodPost, "/api/var", bytes.NewBufferString(body))
 	w := httptest.NewRecorder()
 	handler.ServeHTTP(w, req)
 
@@ -341,7 +346,7 @@ func TestHandleVault_ListIncludesSet(t *testing.T) {
 	_ = store.SetWithSet("TOKEN", "secret", "github")
 	handler := server.Handler()
 
-	req := loopbackRequest(http.MethodGet, "/api/vault", nil)
+	req := loopbackRequest(http.MethodGet, "/api/var", nil)
 	w := httptest.NewRecorder()
 	handler.ServeHTTP(w, req)
 
@@ -362,7 +367,7 @@ func TestHandleVault_Status_Unlocked(t *testing.T) {
 	_ = store.Set("KEY", "val")
 	handler := server.Handler()
 
-	req := loopbackRequest(http.MethodGet, "/api/vault/status", nil)
+	req := loopbackRequest(http.MethodGet, "/api/var/status", nil)
 	w := httptest.NewRecorder()
 	handler.ServeHTTP(w, req)
 
@@ -389,7 +394,7 @@ func TestHandleVault_Lock(t *testing.T) {
 	handler := server.Handler()
 
 	body := `{"passphrase":"testpass"}`
-	req := loopbackRequest(http.MethodPost, "/api/vault/lock", bytes.NewBufferString(body))
+	req := loopbackRequest(http.MethodPost, "/api/var/lock", bytes.NewBufferString(body))
 	w := httptest.NewRecorder()
 	handler.ServeHTTP(w, req)
 
@@ -411,7 +416,7 @@ func TestHandleVault_LockAndUnlock(t *testing.T) {
 
 	// Lock
 	body := `{"passphrase":"testpass"}`
-	req := loopbackRequest(http.MethodPost, "/api/vault/lock", bytes.NewBufferString(body))
+	req := loopbackRequest(http.MethodPost, "/api/var/lock", bytes.NewBufferString(body))
 	w := httptest.NewRecorder()
 	handler.ServeHTTP(w, req)
 
@@ -423,7 +428,7 @@ func TestHandleVault_LockAndUnlock(t *testing.T) {
 	_ = store.Load()
 
 	// Verify locked status
-	req = loopbackRequest(http.MethodGet, "/api/vault/status", nil)
+	req = loopbackRequest(http.MethodGet, "/api/var/status", nil)
 	w = httptest.NewRecorder()
 	handler.ServeHTTP(w, req)
 
@@ -435,7 +440,7 @@ func TestHandleVault_LockAndUnlock(t *testing.T) {
 
 	// Unlock
 	body = `{"passphrase":"testpass"}`
-	req = loopbackRequest(http.MethodPost, "/api/vault/unlock", bytes.NewBufferString(body))
+	req = loopbackRequest(http.MethodPost, "/api/var/unlock", bytes.NewBufferString(body))
 	w = httptest.NewRecorder()
 	handler.ServeHTTP(w, req)
 
@@ -444,7 +449,7 @@ func TestHandleVault_LockAndUnlock(t *testing.T) {
 	}
 
 	// Verify unlocked
-	req = loopbackRequest(http.MethodGet, "/api/vault/status", nil)
+	req = loopbackRequest(http.MethodGet, "/api/var/status", nil)
 	w = httptest.NewRecorder()
 	handler.ServeHTTP(w, req)
 
@@ -462,7 +467,7 @@ func TestHandleVault_Unlock_WrongPassphrase(t *testing.T) {
 	handler := server.Handler()
 
 	body := `{"passphrase":"wrong"}`
-	req := loopbackRequest(http.MethodPost, "/api/vault/unlock", bytes.NewBufferString(body))
+	req := loopbackRequest(http.MethodPost, "/api/var/unlock", bytes.NewBufferString(body))
 	w := httptest.NewRecorder()
 	handler.ServeHTTP(w, req)
 
@@ -478,8 +483,8 @@ func TestHandleVault_LockedReturns423(t *testing.T) {
 	_ = store.Load() // reload to get locked state
 	handler := server.Handler()
 
-	// GET /api/vault should return 423
-	req := loopbackRequest(http.MethodGet, "/api/vault", nil)
+	// GET /api/var should return 423
+	req := loopbackRequest(http.MethodGet, "/api/var", nil)
 	w := httptest.NewRecorder()
 	handler.ServeHTTP(w, req)
 
@@ -502,7 +507,7 @@ func TestHandleVault_LockedCreateReturns423(t *testing.T) {
 	handler := server.Handler()
 
 	body := `{"key":"NEW","value":"val"}`
-	req := loopbackRequest(http.MethodPost, "/api/vault", bytes.NewBufferString(body))
+	req := loopbackRequest(http.MethodPost, "/api/var", bytes.NewBufferString(body))
 	w := httptest.NewRecorder()
 	handler.ServeHTTP(w, req)
 
@@ -516,7 +521,7 @@ func TestHandleVault_Lock_MissingPassphrase(t *testing.T) {
 	handler := server.Handler()
 
 	body := `{}`
-	req := loopbackRequest(http.MethodPost, "/api/vault/lock", bytes.NewBufferString(body))
+	req := loopbackRequest(http.MethodPost, "/api/var/lock", bytes.NewBufferString(body))
 	w := httptest.NewRecorder()
 	handler.ServeHTTP(w, req)
 
@@ -532,7 +537,7 @@ func TestHandleVault_StatusShowsEncrypted(t *testing.T) {
 	handler := server.Handler()
 
 	// Status should show encrypted=true even when not locked (data in memory)
-	req := loopbackRequest(http.MethodGet, "/api/vault/status", nil)
+	req := loopbackRequest(http.MethodGet, "/api/var/status", nil)
 	w := httptest.NewRecorder()
 	handler.ServeHTTP(w, req)
 
@@ -559,7 +564,7 @@ func TestHandleVault_List_ReflectsExternalWrites(t *testing.T) {
 	handler := server.Handler()
 
 	// First request returns an empty list.
-	req := loopbackRequest(http.MethodGet, "/api/vault", nil)
+	req := loopbackRequest(http.MethodGet, "/api/var", nil)
 	w := httptest.NewRecorder()
 	handler.ServeHTTP(w, req)
 	if w.Code != http.StatusOK {
@@ -581,7 +586,7 @@ func TestHandleVault_List_ReflectsExternalWrites(t *testing.T) {
 	}
 
 	// Server's next request reflects the external writes.
-	req = loopbackRequest(http.MethodGet, "/api/vault", nil)
+	req = loopbackRequest(http.MethodGet, "/api/var", nil)
 	w = httptest.NewRecorder()
 	handler.ServeHTTP(w, req)
 	if w.Code != http.StatusOK {
@@ -606,7 +611,7 @@ func TestHandleVault_List_ReflectsExternalWrites(t *testing.T) {
 	}
 
 	// Single-key Get should also pick up the external write.
-	req = loopbackRequest(http.MethodGet, "/api/vault/API_KEY", nil)
+	req = loopbackRequest(http.MethodGet, "/api/var/API_KEY", nil)
 	w = httptest.NewRecorder()
 	handler.ServeHTTP(w, req)
 	if w.Code != http.StatusOK {
@@ -806,40 +811,16 @@ func TestHandleVar_CreateDefaultsToSecret(t *testing.T) {
 	}
 }
 
-// TestHandleVar_DeprecatedVaultPathAddsHeaders asserts that the legacy
-// /api/vault/* surface continues to work identically but tags every
-// response with the Deprecation/Sunset/Link triple.
-func TestHandleVar_DeprecatedVaultPathAddsHeaders(t *testing.T) {
-	dir := t.TempDir()
-	store := vault.NewStore(dir)
-	if err := store.Load(); err != nil {
-		t.Fatal(err)
-	}
-	server := &Server{vaultStore: store}
+func TestHandleVar_NoLegacyHeaders(t *testing.T) {
+	server, _ := setupVaultServer(t)
 	handler := server.Handler()
-
-	req := loopbackRequest(http.MethodGet, "/api/vault", nil)
-	w := httptest.NewRecorder()
-	handler.ServeHTTP(w, req)
-	if w.Code != http.StatusOK {
-		t.Fatalf("status = %d, want %d", w.Code, http.StatusOK)
-	}
-	if got := w.Header().Get("Deprecation"); got != "true" {
-		t.Errorf("Deprecation header = %q, want %q", got, "true")
-	}
-	if got := w.Header().Get("Sunset"); got == "" {
-		t.Error("Sunset header missing on deprecated /api/vault response")
-	}
-	if got := w.Header().Get("Link"); !strings.Contains(got, "successor-version") {
-		t.Errorf("Link header missing successor-version: %q", got)
-	}
-
-	// Canonical /api/var must NOT carry the deprecation headers.
-	req = loopbackRequest(http.MethodGet, "/api/var", nil)
-	w = httptest.NewRecorder()
-	handler.ServeHTTP(w, req)
-	if got := w.Header().Get("Deprecation"); got != "" {
-		t.Errorf("canonical /api/var has Deprecation header = %q", got)
+	for _, path := range []string{"/api/var", "/api/var/status"} {
+		w := httptest.NewRecorder()
+		handler.ServeHTTP(w, loopbackRequest(http.MethodGet, path, nil))
+		if w.Code != http.StatusOK {
+			t.Errorf("%s: status = %d, want 200", path, w.Code)
+		}
+		checkVaultHeadersAbsent(t, w.Header())
 	}
 }
 

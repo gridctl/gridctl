@@ -36,22 +36,7 @@ func writeLocked(w http.ResponseWriter) {
 	})
 }
 
-// deprecatedVaultHandler wraps a handler so every response carries the
-// standard `Deprecation: true` / `Sunset` / `Link` triple advertising the
-// canonical `/api/var/*` path. The handler itself is unchanged — both
-// surfaces share their backing handler functions.
-func deprecatedVaultHandler(canonical string, next http.HandlerFunc) http.HandlerFunc {
-	return func(w http.ResponseWriter, r *http.Request) {
-		w.Header().Set("Deprecation", "true")
-		w.Header().Set("Sunset", "Wed, 31 Dec 2025 23:59:59 GMT")
-		w.Header().Set("Link", `</api/var>; rel="successor-version"`)
-		_ = canonical // reserved for future per-route Link rewriting
-		next(w, r)
-	}
-}
-
-// handleVaultStatus returns the lock state and counts.
-// GET /api/var/status (canonical) and /api/vault/status (deprecated).
+// handleVaultStatus returns the lock state and counts for GET /api/var/status.
 func (s *Server) handleVaultStatus(w http.ResponseWriter, _ *http.Request) {
 	if s.vaultStore == nil {
 		writeJSONError(w, "Variable store not available", http.StatusServiceUnavailable)
