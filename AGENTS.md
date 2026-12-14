@@ -181,6 +181,11 @@ pkg/mcp/            MCP protocol: gateway (router, tool aggregation, downstream 
                     bounded_read.go limits downstream HTTP and SSE reads in client.go and listen_client.go to 16 MiB plus
                     64 KiB per JSON response or SSE event after decompression, including framing. Non-200 error excerpts
                     are capped at 64 KiB (4 KiB on the listen stream). The wizard probe uses the same HTTP client.
+                    StdioClient and ProcessClient share stdioResponses in stdio.go. The stdout limit is 1 MiB
+                    per line including LF, after container demultiplexing. On reader exit, responsesMu protects
+                    both recording the failure and draining waiters. New requests and notifications are refused
+                    until Connect installs a fresh connection, even if stdin is still writable.
+                    stdio_response_bound_test.go covers a real child process and a framed attach pipe, not a live engine.
                     Container, local-process, and HTTP/SSE readers classify peer requests and notifications before response
                     correlation. Stdio and process replies use the same context-bounded, serialized writer as outbound calls.
                     HTTP and SSE replies are a separate POST that closes the response body without reading it and does not

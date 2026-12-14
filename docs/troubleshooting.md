@@ -789,7 +789,9 @@ timeout waiting for response from container
 
 **Symptoms:**
 
-An in-flight tool call fails with `connection lost` after working initially. Calls after the replica is marked unhealthy fail with `server <name>: no healthy replicas`.
+An in-flight tool call fails with `connection lost` after working initially. If every replica in a static set is unhealthy, calls fail with `server <name>: no healthy replicas`.
+
+For container stdio and local processes, closing stdout can cause `connection lost` even if the server still accepts input. An unexpected read error instead reports `downstream stdout read failed; reconnect`. Check the gateway logs for `downstream stdout scan failed` with `category=read_failed`. For `line_too_long`, see [Downstream response too large](#downstream-response-too-large). Once the reader stops, further calls on that connection fail without a write. Check whether pending calls ran before retrying.
 
 **Causes:**
 

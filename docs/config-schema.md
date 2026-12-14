@@ -130,6 +130,8 @@ gateway:
 | `tracing` | object | No | - | Distributed tracing configuration (see [Tracing](#tracing)). Restart-only. A reload that changes it returns `restart_required` and names `gateway.tracing`. Header values are not printed |
 | `metrics` | object | No | - | Optional OTLP metrics export (see [Metrics](#metrics)). Omitted exports nothing and leaves the in-memory token counters unchanged. Restart-only. A reload that changes it returns `restart_required` and names `gateway.metrics` |
 
+For container stdio and local processes, the [1 MiB stdout line limit](api-reference.md#downstream-response-limits) applies before text truncation. Changing `maxToolResultBytes` cannot make an oversized line fit.
+
 `gridctl plan` reports a live gateway change as `output_format: json → toon`, `maxToolResultBytes changed`, `security.schema_pinning.action: block → warn`, `security.schema_pinning.scan: true → false`, or `security.schema_pinning.scan_ignore changed`. A restart-only field also adds `restart required: gateway.<field>`. Header values, API keys, and URLs with userinfo are not printed. Stackless initialize does not apply these live fields. They take effect on a later reload that changes them, or at the next startup.
 
 Recognizable typed capability strings are redacted from logs, traces, usage, and run records on failed calls. See [Diagnostic redaction](usage-observability.md#diagnostic-redaction).
