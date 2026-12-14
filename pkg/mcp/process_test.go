@@ -20,7 +20,7 @@ import (
 // to test low-level methods (readResponses, readStderr, call) directly.
 func newTestProcessClient(name string, logger *slog.Logger) *ProcessClient {
 	c := &ProcessClient{
-		responses: make(map[int64]chan *jsonrpc.Response),
+		stdioResponses: newStdioResponses(),
 	}
 	c.name = name
 	c.logger = logger
@@ -704,7 +704,7 @@ func TestProcessClient_DrainPendingRequests_Empty(t *testing.T) {
 	client := newTestProcessClient("test-process", logging.NewDiscardLogger())
 
 	// Drain with no pending requests should not panic
-	client.drainPendingRequests()
+	client.drainPendingRequests("connection lost")
 
 	client.responsesMu.Lock()
 	remaining := len(client.responses)
