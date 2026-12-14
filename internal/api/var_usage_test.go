@@ -515,18 +515,11 @@ mcp-servers:
 	}
 }
 
-// TestVariableDriftRoute_NotMirroredOnDeprecatedPath pins the canonical-only
-// decision: the deprecated /api/vault surface is frozen, so "drift" must fall
-// through to the {key} lookup there rather than serving the new endpoint.
-func TestVariableDriftRoute_NotMirroredOnDeprecatedPath(t *testing.T) {
-	t.Setenv("HOME", t.TempDir())
-	server := &Server{stackName: "ghost"}
-
-	req := loopbackRequest(http.MethodGet, "/api/vault/drift", nil)
-	w := httptest.NewRecorder()
-	server.Handler().ServeHTTP(w, req)
-
-	if w.Code == http.StatusOK && strings.HasPrefix(w.Body.String(), "[") {
-		t.Error("/api/vault/drift served the drift list; new endpoints are canonical-only")
+func TestVariableDriftRoute_OverridesStoredKey(t *testing.T) {
+	writeStackWithState(t, "test", driftStackYAML)
+	server := &Server{stackName: "test", vaultStore: newSetVault(t, "drift", "PRESENT_KEY")}
+	code, report := getDrift(t, server)
+	if code != http.StatusOK || len(report) != 1 || report[0].Key != "MISSING_KEY" {
+		t.Error("expected a drift report even when a variable named drift exists")
 	}
 }

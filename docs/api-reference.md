@@ -2218,7 +2218,40 @@ Both query params are optional; omitting both wipes every server and signal, inc
 
 ### Variables (Secrets & Config)
 
-The variable store holds secrets (encrypted at rest) and plaintext config, organized into variable sets for scoped injection. The canonical route prefix is `/api/var`; `/api/vault/*` remains as a deprecated alias (responses carry `Deprecation` and `Sunset` headers) and is removed at v1.0.
+Use `/api/var` to manage secrets and configuration, organized into variable sets for scoped injection. Encryption at rest applies to the whole store and is optional.
+
+#### Migrating from `/api/vault`
+
+Starting in v1.0.0-rc.12, clean requests to `/api/vault`, `/api/vault/`, and
+all descendants that pass the normal middleware return `410 Gone` with
+`Content-Type: application/json` and no redirect:
+
+```json
+{"error":"/api/vault was removed in v1.0.0-rc.12; use /api/var"}
+```
+
+`HEAD` returns the headers without a body. The retirement handler never
+accesses the store or sends the old `Deprecation`, `Sunset`, or `Link`
+headers. Host and authentication checks still apply. `OPTIONS` preflight
+ends in the CORS layer before routing.
+
+This change affects only REST requests. The Variables workspace stays at
+`/vault`, and [stack references](config-schema.md#variable-expansion) such
+as `${vault:KEY}` remain supported through 1.x.
+
+Before upgrading, check scripts and proxy rules on rc.11:
+
+1. Check for `GET /api/vault/drift` first. It looked up a variable named
+   `drift`. `GET /api/var/drift` returns a report instead. If you read that
+   key through the alias, move it to a noncolliding name and update dependent
+   references on rc.11.
+2. For equivalent operations, replace only the prefix. For example,
+   `GET /api/vault/status` becomes `GET /api/var/status`. Keep the method,
+   encoded suffix, query, authentication, and body. The old `Link` pointed
+   to the collection, so don't follow it for nested requests.
+3. Verify the response status and shape. `POST /api/var/lock` encrypts or
+   re-encrypts the store. `POST /api/var/relock` ends the unlocked session
+   without rewriting the file.
 
 #### `GET /api/var/status`
 
@@ -2304,7 +2337,6 @@ passphrase, use `gridctl var change-passphrase`.
 Ends this daemon's unlocked session on an encrypted store. The daemon drops
 the variables, sets, passphrase, and unlock source from memory and reports the
 store locked; the file on disk is not touched. The request has no body.
-Canonical only: there is no `/api/vault/relock` alias. Additive.
 
 **Auth:** Yes
 
@@ -2596,15 +2628,14 @@ curl -H "Authorization: Bearer $TOKEN" http://localhost:8180/api/var/drift
 ]
 ```
 
-Returns `[]` when no stack is deployed. Canonical path only: this endpoint is
-not mirrored onto the deprecated `/api/vault` surface.
+Returns `[]` when no stack is deployed.
 
 #### `GET /api/secrets`
 
 Lists declared secret providers and `${secret:}` references for the loaded
 stack. Values, token-file contents, and provider stdout are not included.
-Does not require the variable store to be unlocked. Not a `/api/var` route
-and not mirrored onto `/api/vault`.
+Does not require the variable store to be unlocked. This route is separate
+from `/api/var`.
 
 **Auth:** Yes
 
@@ -4607,6 +4638,7 @@ HTTP middleware and routing errors can be plain text, including `401 Unauthorize
 | `404` | Resource not found, including exact live-tool lookup of an unknown or hidden target |
 | `405` | HTTP method not allowed |
 | `409` | Resource conflict (e.g., duplicate name), or `restart_required` for gateway security changes or a restart-only gateway field |
+| `410` | Retired endpoint: [variable store aliases](#migrating-from-apivault) or `POST /message` |
 | `413` | Request body exceeds the `/api/tools/call` 2 MiB envelope |
 | `415` | Unsupported content type on `/api/tools/call` (must be `application/json`) |
 | `422` | Well-formed request whose content cannot be processed (an unknown server or tool in a scope, a confirm token, a PyPI project, a pack requirement, or a proposal diff that does not apply) |

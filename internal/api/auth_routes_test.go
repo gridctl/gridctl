@@ -27,8 +27,8 @@ func TestAuthHandler_RegisteredRoutes(t *testing.T) {
 	f, err := parser.ParseFile(token.NewFileSet(), "api.go", nil, 0)
 	require.NoError(t, err)
 	var patterns []string
-	var patternStrings func(ast.Expr, string) string
-	patternStrings = func(expr ast.Expr, prefix string) string {
+	var patternString func(ast.Expr) string
+	patternString = func(expr ast.Expr) string {
 		switch e := expr.(type) {
 		case *ast.BasicLit:
 			s, err := strconv.Unquote(e.Value)
@@ -36,10 +36,7 @@ func TestAuthHandler_RegisteredRoutes(t *testing.T) {
 			return s
 		case *ast.BinaryExpr:
 			require.Equal(t, token.ADD, e.Op)
-			return patternStrings(e.X, prefix) + patternStrings(e.Y, prefix)
-		case *ast.Ident:
-			require.Equal(t, "prefix", e.Name)
-			return prefix
+			return patternString(e.X) + patternString(e.Y)
 		case *ast.SelectorExpr:
 			require.Equal(t, "mcpauth", e.X.(*ast.Ident).Name)
 			require.Equal(t, "CallbackPath", e.Sel.Name)
@@ -49,17 +46,6 @@ func TestAuthHandler_RegisteredRoutes(t *testing.T) {
 			return ""
 		}
 	}
-	var prefixes []string
-	ast.Inspect(f, func(n ast.Node) bool {
-		call, ok := n.(*ast.CallExpr)
-		if ok {
-			if name, ok := call.Fun.(*ast.Ident); ok && name.Name == "registerVarRoutes" {
-				prefixes = append(prefixes, patternStrings(call.Args[0], ""))
-			}
-		}
-		return true
-	})
-	require.NotEmpty(t, prefixes)
 	ast.Inspect(f, func(n ast.Node) bool {
 		call, ok := n.(*ast.CallExpr)
 		if !ok {
@@ -69,9 +55,7 @@ func TestAuthHandler_RegisteredRoutes(t *testing.T) {
 		if !ok || (sel.Sel.Name != "Handle" && sel.Sel.Name != "HandleFunc") {
 			return true
 		}
-		for _, prefix := range prefixes {
-			patterns = append(patterns, patternStrings(call.Args[0], prefix))
-		}
+		patterns = append(patterns, patternString(call.Args[0]))
 		return true
 	})
 	require.NotEmpty(t, patterns)

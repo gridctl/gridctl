@@ -114,12 +114,3 @@ func TestHandleVaultRelock_NilStore(t *testing.T) {
 		t.Fatalf("relock = %d, want 503", w.Code)
 	}
 }
-
-func TestHandleVaultRelock_NotMirroredOnDeprecatedSurface(t *testing.T) {
-	server, _ := lockedVaultServer(t)
-	w := httptest.NewRecorder()
-	server.Handler().ServeHTTP(w, loopbackRequest(http.MethodPost, "/api/vault/relock", nil))
-	if w.Code == http.StatusOK {
-		t.Fatalf("/api/vault/relock answered 200: %s", w.Body.String())
-	}
-}
