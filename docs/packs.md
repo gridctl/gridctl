@@ -12,6 +12,10 @@ The plan describes rollback but gives no evidence that anyone tested it.
 
 Put the review checklist, reviewer, and naming rule in one Git commit. Then switch roles and check which files a teammate gets. This exercise needs Gridctl, Git 2.28 or later, and a POSIX shell with `mktemp`. It needs no Gridctl checkout, gateway, credentials, or installed assistant.
 
+The demo imports a tagged revision and shows which files each client receives. The exercise below uses the commit SHA directly.
+
+![A teammate imports the change-review pack, sees that OpenCode drops the agent's tools field, and checks the projected files with gridctl pack status.](../assets/demos/change-review.gif)
+
 ### Open a disposable shell
 
 Run the blocks in order, one at a time. The first starts a clean shell with system Git and your installed binary. If a command fails, stop. The shell exits on error. In your file manager, inspect the exact `/tmp/gridctl-review.XXXXXXXX` directory printed at setup, save any edits you need, and delete only that directory. Start over in a fresh shell.

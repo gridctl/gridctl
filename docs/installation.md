@@ -20,8 +20,6 @@ curl -fsSL https://raw.githubusercontent.com/gridctl/gridctl/main/install.sh | l
 
 > **Windows**: install [WSL2](https://learn.microsoft.com/en-us/windows/wsl/install), then run the command above inside your Linux distribution.
 
-![Install Gridctl](../assets/install.gif)
-
 ## Make a first call
 
 Check `gridctl version` to see which binary you installed. It doesn't authenticate the download. For covered releases, [verify the archive before installing](release-verification.md#verify-before-installing) and install those exact bytes.

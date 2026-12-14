@@ -119,6 +119,10 @@ For sharing, use [stack export](../cli-reference.md#export-semantics) or the Sta
 
 ### Review a changed server
 
+In `block` mode, adding a tool can put the entire server on hold. This example shows how to review the change and approve the exact definitions you inspected.
+
+![Gridctl blocks inventory after list_devices appears. The operator reviews the diff, approves the matching hash, and calls the new tool.](../../assets/demos/schema-review.gif)
+
 For a rehearsal, use the Gridctl CLI, operator access to a running test gateway, and one ordinary server whose definitions you control. Replace `lab` and `lab__echo` below with your server and tool, and use arguments from its help. If you're investigating an existing hold, start at **Inspect the hold**. You don't need Go or a checkout.
 
 **Establish a baseline.** Pinning is enabled by default. First contact is trusted, so check the source before connecting. The default `warn` logs drift, keeps serving, and pins additions on sight. For this test set the following in the stack before starting, and check that pinning isn't disabled for the server:

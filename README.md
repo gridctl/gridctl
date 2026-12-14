@@ -25,7 +25,7 @@
   <a href="https://devhunt.org/tool/gridctl" title="DevHunt Tool of the Week"><img src="assets/devhunt.svg" width="200" alt="DevHunt #1 Tool of the Week"></a>
 </p>
 
-![Five assistants connected to one Gridctl gateway, with the GitHub server expanded to show its tools](assets/dashboard.png)
+![Claude Code, Antigravity, OpenCode, and Grok Build linked to one Gridctl gateway with GitHub expanded alongside Monday, Playwright, and Zapier](assets/demos/dashboard-dark.png)
 
 ## Why Gridctl?
 
@@ -82,6 +82,10 @@ gridctl call everything__echo '{"message":"hello from gridctl"}'
 Echo: hello from gridctl
 ```
 
+The demo uses `--port` to run on a different port. The commands above use the default, `8180`.
+
+![Gridctl creates stack.yaml, starts the local Everything server, checks its health, and returns the echo message](assets/demos/quick-start.gif)
+
 <details>
 <summary>Expected server status and pins</summary>
 
@@ -127,7 +131,7 @@ The assistant decides which tool to call. The gateway checks access and routes t
 
 If you've used [HashiCorp Terraform](https://developer.hashicorp.com/terraform) or [OpenTofu](https://opentofu.org/), the workflow should look familiar. Describe the desired configuration in a file, review the changes, and apply them.
 
-This `stack.yaml` uses two servers from the dashboard above. Atlassian hosts the server for Jira and Confluence. Playwright runs locally through `npx`.
+This `stack.yaml` combines two servers. Atlassian hosts the server for Jira and Confluence. Playwright runs locally through `npx`.
 
 ```yaml
 version: "1"
@@ -170,6 +174,8 @@ The [last matching rule wins](docs/config-schema.md#policy-per-tool-call-policy)
 Gridctl matches tool names, not arguments. Keep permissions restricted in Vault, too. Calls made outside the gateway bypass its policy.
 
 The [Vault template](examples/access-control/read-only-secrets.yaml) uses a placeholder server. For a working example, [block `get-sum` on the Quick Start server](examples/access-control/README.md#block-one-listed-tool). The tool still appears in search, but the call returns `tool blocked by policy`.
+
+![Search lists both tools. The gateway allows echo and blocks get-sum at call time.](assets/demos/tool-policy.gif)
 
 ## Schema Pinning
 
