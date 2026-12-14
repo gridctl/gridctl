@@ -107,7 +107,10 @@ cmd/gridctl/        Cobra CLI entry points, one file per subcommand (apply, serv
                     approve routes through the running daemon's API. embed.go pulls in cmd/gridctl/web/dist via go:embed under the embed_web build tag.
                     doctor.go is `gridctl doctor`. doctor_not_carried.go lists protocol features each server does not get through the gateway.
 cmd/scenarioverify/ Repository test utility that checks designated Go test identities against a completed `go test -json` capture. Not a gridctl subcommand.
-internal/api/       REST handlers backing the web UI (one file per resource: stack, skills, vault, pins, context_pins, telemetry, traces, runs, tools_call, tools_discover, …).
+internal/api/       REST handlers backing the web UI. Variable store routes use `/api/var` (vault.go and var_usage.go).
+                    Server.Handler registers `/api/vault` and `/api/vault/` behind gateway auth so the retired
+                    collection and subtree return 410 JSON instead of reaching the store or the SPA fallback.
+                    TestRetiredVaultRoutes covers both API-only and embedded UI configurations.
                     hooks.go serves `/api/registry/hooks` and `/api/project/hooks`. hookpins.go serves `/api/hook-pins`.
                     proposals.go serves `/api/proposals` over the live pin stores and refreshes the registry router after
                     a skill apply; it also fills the `proposal.pending` security-report view.
@@ -250,7 +253,9 @@ pkg/secrets/        Host resolution of `${secret:<provider>/<path>}` at apply an
                     stack-authored argv; `onepassword` runs `op read`. Load, validate, plan, and export
                     do not call it. Resolved values stay in memory except the gateway token already stored
                     in the daemon state file.
-pkg/vault/          Encrypted variable store (XChaCha20-Poly1305 + Argon2id). The `gridctl var` CLI. `GRIDCTL_VAULT_PASSPHRASE_FILE` unlocks from a user-owned file; gridctl never creates it.
+pkg/vault/          Variable store with optional encryption (XChaCha20-Poly1305 + Argon2id). The `gridctl var` CLI
+                    in cmd/gridctl/ can use a local store or a running gateway's `/api/var` routes.
+                    `GRIDCTL_VAULT_PASSPHRASE_FILE` unlocks from a user-owned file; gridctl never creates it.
 pkg/varrun/         Explicit stored-variable delivery to child processes, including output redaction and signal forwarding.
 pkg/varscan/        Exact stored-secret scanning for working-tree files and staged Git blobs.
 pkg/pins/           TOFU schema pinning for tool definitions; drift surfaces in pkg/pins + `gridctl pins`. Approval entries are recorded in `pins/approvals/tools/`.

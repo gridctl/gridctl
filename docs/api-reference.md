@@ -2218,7 +2218,7 @@ Both query params are optional; omitting both wipes every server and signal, inc
 
 ### Variables (Secrets & Config)
 
-The variable store holds secrets (encrypted at rest) and plaintext config, organized into variable sets for scoped injection. Use `/api/var` for variable store requests.
+Use `/api/var` to manage secrets and configuration, organized into variable sets for scoped injection. Encryption at rest applies to the whole store and is optional.
 
 #### Migrating from `/api/vault`
 
@@ -2230,8 +2230,14 @@ all descendants that pass the normal middleware return `410 Gone` with
 {"error":"/api/vault was removed in v1.0.0-rc.12; use /api/var"}
 ```
 
-`HEAD` returns the headers without a body. Authentication and `OPTIONS`
-preflight still run before routing.
+`HEAD` returns the headers without a body. The retirement handler never
+accesses the store or sends the old `Deprecation`, `Sunset`, or `Link`
+headers. Host and authentication checks still apply. `OPTIONS` preflight
+ends in the CORS layer before routing.
+
+This change affects only REST requests. The Variables workspace stays at
+`/vault`, and [stack references](config-schema.md#variable-expansion) such
+as `${vault:KEY}` remain supported through 1.x.
 
 Before upgrading, check scripts and proxy rules on rc.11:
 
@@ -4632,6 +4638,7 @@ HTTP middleware and routing errors can be plain text, including `401 Unauthorize
 | `404` | Resource not found, including exact live-tool lookup of an unknown or hidden target |
 | `405` | HTTP method not allowed |
 | `409` | Resource conflict (e.g., duplicate name), or `restart_required` for gateway security changes or a restart-only gateway field |
+| `410` | Retired endpoint: [variable store aliases](#migrating-from-apivault) or `POST /message` |
 | `413` | Request body exceeds the `/api/tools/call` 2 MiB envelope |
 | `415` | Unsupported content type on `/api/tools/call` (must be `application/json`) |
 | `422` | Well-formed request whose content cannot be processed (an unknown server or tool in a scope, a confirm token, a PyPI project, a pack requirement, or a proposal diff that does not apply) |
