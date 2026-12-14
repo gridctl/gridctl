@@ -2,6 +2,7 @@ package mcp
 
 import (
 	"bufio"
+	"bytes"
 	"context"
 	"encoding/json"
 	"errors"
@@ -41,9 +42,7 @@ type StdioClient struct {
 	// Reconnection serialization
 	reconnMu sync.Mutex
 
-	// Response handling
-	responses   map[int64]chan *jsonrpc.Response
-	responsesMu sync.Mutex
+	stdioResponses
 
 	pingTimeout time.Duration // 0 = use DefaultPingTimeout
 }
@@ -62,9 +61,9 @@ func (c *StdioClient) ContainerID() string {
 // NewStdioClient creates a new stdio-based MCP client.
 func NewStdioClient(name, containerID string, cli dockerclient.DockerClient) *StdioClient {
 	c := &StdioClient{
-		containerID: containerID,
-		cli:         cli,
-		responses:   make(map[int64]chan *jsonrpc.Response),
+		containerID:    containerID,
+		cli:            cli,
+		stdioResponses: newStdioResponses(),
 	}
 	initRPCClient(&c.RPCClient, name, c)
 	return c
@@ -110,6 +109,7 @@ func (c *StdioClient) Connect(ctx context.Context) error {
 
 	c.stdin = resp.Conn
 	c.attached = true
+	c.resetReader()
 	c.startStdioReaders(resp.Reader)
 	return nil
 }
@@ -160,12 +160,85 @@ func (c *StdioClient) retire() error {
 // stdout is passed as a parameter to capture the value at goroutine launch
 // time (under connMu), avoiding a data race with Reconnect.
 func (c *StdioClient) readResponses(ctx context.Context, stdout io.Reader) {
-	defer c.drainPendingRequests()
+	c.readStdout(ctx, stdout, &c.RPCClient, c.writeStdioContext)
+}
+
+const maxStdoutLine = 1 << 20
+
+// Reader readiness is independent of process or attachment liveness.
+type stdioResponses struct {
+	responsesMu sync.Mutex
+	responses   map[int64]chan *jsonrpc.Response
+	terminal    string
+}
+
+func newStdioResponses() stdioResponses {
+	return stdioResponses{responses: make(map[int64]chan *jsonrpc.Response)}
+}
+
+func (s *stdioResponses) resetReader() {
+	s.responsesMu.Lock()
+	s.terminal = ""
+	s.responsesMu.Unlock()
+}
+
+func (s *stdioResponses) readerErrorLocked(ctx context.Context) error {
+	if err := ctx.Err(); err != nil {
+		return err
+	}
+	if s.terminal != "" {
+		return &RPCError{Code: jsonrpc.InternalError, Message: s.terminal}
+	}
+	return nil
+}
+
+func (s *stdioResponses) checkReader(ctx context.Context) error {
+	s.responsesMu.Lock()
+	defer s.responsesMu.Unlock()
+	return s.readerErrorLocked(ctx)
+}
+
+func (s *stdioResponses) registerResponse(ctx context.Context, id int64) (<-chan *jsonrpc.Response, error) {
+	s.responsesMu.Lock()
+	defer s.responsesMu.Unlock()
+	if err := s.readerErrorLocked(ctx); err != nil {
+		return nil, err
+	}
+	ch := make(chan *jsonrpc.Response, 1)
+	s.responses[id] = ch
+	return ch, nil
+}
+
+func (s *stdioResponses) readStdout(ctx context.Context, stdout io.Reader, c *RPCClient, write func(context.Context, any) error) {
+	var scanErr error
+	defer func() {
+		switch {
+		case scanErr == nil || ctx.Err() != nil:
+			s.drainPendingRequests("connection lost")
+		case errors.Is(scanErr, bufio.ErrTooLong):
+			s.drainPendingRequests(fmt.Sprintf("downstream stdout line exceeds %d bytes including LF; reduce output and reconnect", maxStdoutLine))
+			c.logger.Warn("downstream stdout scan failed", "server", c.name, "category", "line_too_long", "limit", maxStdoutLine)
+		default:
+			s.drainPendingRequests("downstream stdout read failed; reconnect")
+			c.logger.Warn("downstream stdout scan failed", "server", c.name, "category", "read_failed")
+		}
+	}()
 
 	scanner := bufio.NewScanner(stdout)
-	// Increase buffer size for large responses
-	buf := make([]byte, 0, 64*1024)
-	scanner.Buffer(buf, 1024*1024)
+	scanner.Buffer(make([]byte, 64*1024), maxStdoutLine)
+	scanner.Split(func(data []byte, atEOF bool) (int, []byte, error) {
+		// A read can return complete lines and a failed tail together.
+		// ScanLines treats any read error as EOF and would emit that tail.
+		if atEOF && bytes.IndexByte(data, '\n') < 0 {
+			if scanner.Err() != nil {
+				return 0, nil, nil
+			}
+			if len(data) == maxStdoutLine {
+				return 0, nil, bufio.ErrTooLong
+			}
+		}
+		return bufio.ScanLines(data, atEOF)
+	})
 
 	for scanner.Scan() {
 		select {
@@ -193,7 +266,7 @@ func (c *StdioClient) readResponses(ctx context.Context, stdout io.Reader) {
 		}
 		if message.kind == stdioRequest {
 			logStdioPeer(c.logger, message)
-			if err := c.writeStdioContext(ctx, *message.reply); err != nil {
+			if err := write(ctx, *message.reply); err != nil {
 				c.logger.Warn("server request reply failed", "error", err)
 				return
 			}
@@ -205,15 +278,16 @@ func (c *StdioClient) readResponses(ctx context.Context, stdout io.Reader) {
 		if resp != nil && resp.ID != nil {
 			var id int64
 			if err := json.Unmarshal(*resp.ID, &id); err == nil {
-				c.responsesMu.Lock()
-				if ch, ok := c.responses[id]; ok {
+				s.responsesMu.Lock()
+				if ch, ok := s.responses[id]; ok {
 					ch <- resp
-					delete(c.responses, id)
+					delete(s.responses, id)
 				}
-				c.responsesMu.Unlock()
+				s.responsesMu.Unlock()
 			}
 		}
 	}
+	scanErr = scanner.Err()
 }
 
 const maxStderrLine = 1024 * 1024
@@ -364,17 +438,17 @@ func containerState(info container.InspectResponse) (*container.State, error) {
 	return info.State, nil
 }
 
-// drainPendingRequests sends error responses to all pending callers so they
-// fail immediately instead of waiting for the 30s request timeout.
-func (c *StdioClient) drainPendingRequests() {
+// Close admission and drain outstanding calls in one critical section.
+func (c *stdioResponses) drainPendingRequests(cause string) {
 	c.responsesMu.Lock()
 	defer c.responsesMu.Unlock()
+	c.terminal = cause
 
 	for id, ch := range c.responses {
 		select {
 		case ch <- &jsonrpc.Response{
 			JSONRPC: "2.0",
-			Error:   &jsonrpc.Error{Code: jsonrpc.InternalError, Message: "connection lost"},
+			Error:   &jsonrpc.Error{Code: jsonrpc.InternalError, Message: cause},
 		}:
 		default:
 		}
@@ -403,10 +477,10 @@ func (c *StdioClient) call(ctx context.Context, method string, params any, resul
 	}
 
 	// Create response channel
-	respCh := make(chan *jsonrpc.Response, 1)
-	c.responsesMu.Lock()
-	c.responses[id] = respCh
-	c.responsesMu.Unlock()
+	respCh, err := c.registerResponse(ctx, id)
+	if err != nil {
+		return err
+	}
 
 	c.logger.Debug("sending request", "method", method, "id", id)
 
@@ -472,6 +546,9 @@ func (c *StdioClient) sendStdioContext(ctx context.Context, req jsonrpc.Request)
 func (c *StdioClient) writeStdioContext(ctx context.Context, message any) error {
 	ctx, cancel := context.WithTimeout(ctx, DefaultRequestTimeout)
 	defer cancel()
+	if err := c.checkReader(ctx); err != nil {
+		return err
+	}
 	c.connMu.Lock()
 
 	if !c.attached || c.stdin == nil {
@@ -490,19 +567,19 @@ func (c *StdioClient) writeStdioContext(ctx context.Context, message any) error 
 	go func() {
 		c.writeMu.Lock()
 		defer c.writeMu.Unlock()
-		if err := ctx.Err(); err != nil {
+		if err := c.checkReader(ctx); err != nil {
 			written <- err
 			return
 		}
 		_, err := stdin.Write(append(data, '\n'))
+		if err != nil {
+			err = fmt.Errorf("writing to stdin: %w", err)
+		}
 		written <- err
 	}()
 	select {
 	case err := <-written:
-		if err != nil {
-			return fmt.Errorf("writing to stdin: %w", err)
-		}
-		return nil
+		return err
 	case <-ctx.Done():
 		if err := stdin.Close(); err != nil && !errors.Is(err, net.ErrClosed) {
 			c.logger.Debug("closing interrupted container input failed")

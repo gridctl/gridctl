@@ -54,9 +54,7 @@ type ProcessClient struct {
 	// Reconnection serialization
 	reconnMu sync.Mutex
 
-	// Response handling
-	responses   map[int64]chan *jsonrpc.Response
-	responsesMu sync.Mutex
+	stdioResponses
 
 	pingTimeout time.Duration // 0 = use DefaultPingTimeout
 }
@@ -119,12 +117,12 @@ func newProcessClient(name string, command []string, workDir string, env map[str
 	}
 
 	c := &ProcessClient{
-		envConflict: envConflict,
-		execution:   execution,
-		command:     command,
-		workDir:     workDir,
-		env:         envList,
-		responses:   make(map[int64]chan *jsonrpc.Response),
+		envConflict:    envConflict,
+		execution:      execution,
+		command:        command,
+		workDir:        workDir,
+		env:            envList,
+		stdioResponses: newStdioResponses(),
 	}
 	initRPCClient(&c.RPCClient, name, c)
 	return c
@@ -213,6 +211,7 @@ func (c *ProcessClient) Connect(ctx context.Context) error {
 
 	c.started = true
 	c.exited = false
+	c.resetReader()
 
 	// Start reading responses and stderr with cancellation
 	readerCtx, cancel := context.WithCancel(context.Background())
@@ -292,78 +291,7 @@ func (c *ProcessClient) connectOwned(ctx context.Context) (func() bool, error) {
 // stdout is passed as a parameter to capture the value at goroutine launch
 // time (under procMu), avoiding a data race with Reconnect clearing c.stdout.
 func (c *ProcessClient) readResponses(ctx context.Context, stdout io.Reader) {
-	defer c.drainPendingRequests()
-
-	scanner := bufio.NewScanner(stdout)
-	// Increase buffer size for large responses
-	buf := make([]byte, 0, 64*1024)
-	scanner.Buffer(buf, 1024*1024)
-
-	for scanner.Scan() {
-		select {
-		case <-ctx.Done():
-			return
-		default:
-		}
-
-		line := scanner.Bytes()
-		if len(line) == 0 {
-			continue
-		}
-
-		message, err := classifyPeerMessage(line)
-		if err != nil {
-			c.logger.Info("server output", "msg", string(line))
-			continue
-		}
-		if message.kind == stdioNotification {
-			if c.handlePeerListChanged(message.method) {
-				continue
-			}
-			logStdioPeer(c.logger, message)
-			continue
-		}
-		if message.kind == stdioRequest {
-			logStdioPeer(c.logger, message)
-			if err := c.writeStdioContext(ctx, *message.reply); err != nil {
-				c.logger.Warn("server request reply failed", "error", err)
-				return
-			}
-			continue
-		}
-		resp := message.response
-
-		// Route response to waiting caller
-		if resp != nil && resp.ID != nil {
-			var id int64
-			if err := json.Unmarshal(*resp.ID, &id); err == nil {
-				c.responsesMu.Lock()
-				if ch, ok := c.responses[id]; ok {
-					ch <- resp
-					delete(c.responses, id)
-				}
-				c.responsesMu.Unlock()
-			}
-		}
-	}
-}
-
-// drainPendingRequests sends error responses to all pending callers so they
-// fail immediately instead of waiting for the 30s request timeout.
-func (c *ProcessClient) drainPendingRequests() {
-	c.responsesMu.Lock()
-	defer c.responsesMu.Unlock()
-
-	for id, ch := range c.responses {
-		select {
-		case ch <- &jsonrpc.Response{
-			JSONRPC: "2.0",
-			Error:   &jsonrpc.Error{Code: jsonrpc.InternalError, Message: "connection lost"},
-		}:
-		default:
-		}
-		delete(c.responses, id)
-	}
+	c.readStdout(ctx, stdout, &c.RPCClient, c.writeStdioContext)
 }
 
 // readStderr reads lines from the process stderr and logs them.
@@ -400,10 +328,10 @@ func (c *ProcessClient) call(ctx context.Context, method string, params any, res
 	}
 
 	// Create response channel
-	respCh := make(chan *jsonrpc.Response, 1)
-	c.responsesMu.Lock()
-	c.responses[id] = respCh
-	c.responsesMu.Unlock()
+	respCh, err := c.registerResponse(ctx, id)
+	if err != nil {
+		return err
+	}
 
 	c.logger.Debug("sending request", "method", method, "id", id)
 
@@ -469,6 +397,9 @@ func (c *ProcessClient) sendStdioContext(ctx context.Context, req jsonrpc.Reques
 func (c *ProcessClient) writeStdioContext(ctx context.Context, message any) error {
 	ctx, cancel := context.WithTimeout(ctx, DefaultRequestTimeout)
 	defer cancel()
+	if err := c.checkReader(ctx); err != nil {
+		return err
+	}
 	c.procMu.Lock()
 	if !c.started || c.stdin == nil {
 		c.procMu.Unlock()
@@ -486,19 +417,19 @@ func (c *ProcessClient) writeStdioContext(ctx context.Context, message any) erro
 	go func() {
 		c.writeMu.Lock()
 		defer c.writeMu.Unlock()
-		if err := ctx.Err(); err != nil {
+		if err := c.checkReader(ctx); err != nil {
 			written <- err
 			return
 		}
 		_, err := stdin.Write(append(data, '\n'))
+		if err != nil {
+			err = fmt.Errorf("writing to stdin: %w", err)
+		}
 		written <- err
 	}()
 	select {
 	case err := <-written:
-		if err != nil {
-			return fmt.Errorf("writing to stdin: %w", err)
-		}
-		return nil
+		return err
 	case <-ctx.Done():
 		// A partial JSON frame cannot safely be retried on this stream.
 		if err := stdin.Close(); err != nil && !errors.Is(err, os.ErrClosed) {

@@ -4497,6 +4497,8 @@ The gateway opens one downstream `subscriptions/listen` stream per registered st
 
 #### Downstream response limits
 
+For container stdio and local processes, an earlier limit applies before the 16 MiB tool-result check: each stdout line may contain at most 1 MiB (1,048,576 bytes), including the JSON-RPC envelope and terminating LF but excluding container framing.
+
 For every MCP method over HTTP or SSE, the gateway reads up to 16 MiB plus 64 KiB per JSON response or SSE event after decompression. This includes the JSON-RPC envelope and SSE framing. An oversized JSON `Content-Length` triggers refusal before decoding. The SSE limit resets at each blank line, so a stream can carry any number of smaller events. An oversized `subscriptions/listen` event ends the stream before or after acknowledgement. The gateway logs `listen event too large` with the server and byte limit and reconnects with the backoff described above.
 
 For non-200 errors, the gateway reads only the first 64 KiB of the body (4 KiB for `subscriptions/listen`). A longer error body is truncated rather than treated as an oversized message.

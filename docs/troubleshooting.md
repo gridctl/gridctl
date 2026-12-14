@@ -746,6 +746,10 @@ The suite does not compare key order, whitespace, or the JSON-RPC `id` and `json
 
 ### Downstream response too large
 
+For container stdio and local processes, `downstream stdout line exceeds 1048576 bytes including LF` means the server exceeded the 1 MiB line limit. Look for `downstream stdout scan failed` with `category=line_too_long` in the gateway logs. Reduce the page size or have the server return fewer fields so the JSON-RPC envelope and newline also fit.
+
+The reader stops, pending calls fail, and the gateway refuses further writes on that connection. A tool may already have run. Check for side effects before retrying; the gateway does not replay calls. After a failed health check, the monitor can reconnect an eligible server subject to backoff. Check `gridctl status` for recovery before sending another call.
+
 An MCP tool error beginning with `Error calling tool:` and naming the `16842752-byte limit` means the gateway stopped reading a JSON response or a single SSE event. The same limit applies during registration and probing. On `subscriptions/listen`, look for `listen event too large` in the gateway logs. The gateway reconnects, but the warning can recur if the server sends the same oversized event.
 
 Reduce the page size or request fewer fields where the server supports it. Keep the whole tool result within 16 MiB and allow room for framing under the [message limit](api-reference.md#downstream-response-limits). Compression and `gateway.maxToolResultBytes` cannot raise either limit. If `gridctl call` reports `downstream transport error`, check whether the tool already ran before repeating a call with side effects.

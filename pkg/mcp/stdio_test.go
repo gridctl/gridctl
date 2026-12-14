@@ -16,7 +16,7 @@ import (
 // newTestStdioClient creates a StdioClient for testing with the given name and logger.
 func newTestStdioClient(name string, logger *slog.Logger) *StdioClient {
 	c := &StdioClient{
-		responses: make(map[int64]chan *jsonrpc.Response),
+		stdioResponses: newStdioResponses(),
 	}
 	c.name = name
 	c.logger = logger
@@ -82,7 +82,7 @@ func TestStdioClient_DrainPendingRequests_Empty(t *testing.T) {
 	client := newTestStdioClient("test-stdio", logging.NewDiscardLogger())
 
 	// Drain with no pending requests should not panic
-	client.drainPendingRequests()
+	client.drainPendingRequests("connection lost")
 
 	client.responsesMu.Lock()
 	remaining := len(client.responses)

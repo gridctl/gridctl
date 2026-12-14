@@ -244,7 +244,7 @@ func TestProcessClient_ReadResponses_ScannerLimit(t *testing.T) {
 		fx.write(paddedResultLine(t, 1, maxToken))
 		select {
 		case got := <-fx.respCh:
-			if got.Error == nil || got.Error.Message != "connection lost" {
+			if got.Error == nil || got.Error.Code != jsonrpc.InternalError || got.Error.Message != wantStdoutOverflow {
 				t.Fatalf("over-limit line completed pending request: %+v", got)
 			}
 		case <-watchdog.Done():
