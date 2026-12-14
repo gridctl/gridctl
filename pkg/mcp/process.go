@@ -463,8 +463,8 @@ func (c *ProcessClient) Reconnect(ctx context.Context) (reconnectErr error) {
 	c.logger.Info("reconnecting process")
 
 	// Close existing process (cancels goroutines, sends SIGTERM/SIGKILL).
-	// The deferred drainPendingRequests in readResponses will clear the
-	// response map, so no explicit reset is needed here.
+	// Reader exit drains pending calls and refuses new work until Connect
+	// installs a fresh connection.
 	if err := c.Close(); err != nil {
 		return fmt.Errorf("close previous process: %w", err)
 	}

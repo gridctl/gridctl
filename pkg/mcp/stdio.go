@@ -598,8 +598,8 @@ func (c *StdioClient) Reconnect(ctx context.Context) error {
 	c.logger.Info("reconnecting to container")
 
 	// Close existing connection (cancels goroutines, closes pipes).
-	// The deferred drainPendingRequests in readResponses will clear the
-	// response map, so no explicit reset is needed here.
+	// Reader exit drains pending calls and refuses new work until Connect
+	// installs a fresh connection.
 	if err := c.Close(); err != nil {
 		return fmt.Errorf("closing previous container connection: %w", err)
 	}
