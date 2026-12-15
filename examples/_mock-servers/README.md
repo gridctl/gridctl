@@ -103,9 +103,9 @@ The server can simulate an OAuth 2.1 protected resource for exercising `auth.typ
 | `-oauth` | off | Require OAuth 2.1 authorization |
 | `-oauth-no-dcr` | off | Refuse dynamic client registration (501) |
 | `-oauth-access-ttl` | 3600 | Access token lifetime in seconds |
-
-With `-oauth`, `POST /debug/oauth/invalidate` clears all access tokens without changing refresh tokens or counters. Compare `GET /debug/oauth` before and after the next tool call to check `refreshes`. These unauthenticated endpoints are for isolated test fixtures only.
 | `-base-url` | `http://127.0.0.1:<port>` | Externally visible base URL |
+
+With `-oauth`, `POST /debug/oauth/invalidate` clears all access tokens and returns `204` without changing refresh tokens or counters. After login, read `GET /debug/oauth`, invalidate the access tokens, then call a tool through the gateway. A second `GET /debug/oauth` should show that `refreshes` increased by one. These unauthenticated endpoints are for isolated test fixtures only.
 
 ### Usage
 

@@ -441,13 +441,15 @@ Downstream authorization for external servers declared with `auth: {type: oauth}
 | Command | Purpose |
 |---|---|
 | `gridctl auth login <server>` | Authorize a server in the browser. The `redirect_uri` is `<gateway.public_url>/oauth/callback` when `public_url` is set (path prefix included; a pre-registered `client_id` must allow it), otherwise `http://localhost:<port>/oauth/callback`. Changing `public_url` requires a daemon restart. A reload that changes it returns `restart_required` and leaves the callback on the startup value. `--no-browser` prints the URL (forward the gateway port over SSH first when the callback host is loopback); `--manual` accepts a pasted redirect URL when the browser cannot reach the daemon; `--timeout` bounds the wait (default 5m); `--format json` for machine output. |
-| `gridctl auth status [server]` | Authorization state per server (exit `0` all authorized, `1` needs auth, `2` infrastructure error); `--format json` or `--json` for machine output. |
+| `gridctl auth status [server]` | Authorization state per server (exit `0` all authorized or none configured, `1` needs auth, `2` infrastructure error or unknown server); `--format json` or `--json` for machine output. |
 | `gridctl auth logout [server]` | Revoke (best effort) and delete stored tokens; `--all` for every server. |
 | `gridctl auth reset <server>` | Delete tokens and the cached client registration; the next login starts clean. |
 
 `gridctl auth status` reads stored grants without contacting the downstream server. A refreshable grant can show `authorized` while registration or health checks fail. Check `gridctl status` for the live result.
 
-After a 401, gridctl looks for a different usable stored token or refreshes once. It retries the request only with a different token. Repeated rejection or a temporary refresh failure delays rejection-driven refreshes for one minute, doubling up to 15 minutes. Health checks can still try the current token. For a challenged 403, gridctl checks for a replacement without refreshing or requesting broader access. Check the granted scopes and server permissions. If the grant is missing or the refresh grant was rejected, run `gridctl auth login <server>`.
+After a downstream HTTP 401, gridctl checks for a different usable stored access token before attempting one refresh. A 403 with `WWW-Authenticate` only triggers the store check. Gridctl retries the RPC at most once and only with a different access token. Listen streams and replies to server requests do not trigger this recovery.
+
+After a second 401, a refresh that returns the same access token, or a temporary failure during recovery, gridctl waits one minute before another 401 can trigger a refresh. The delay doubles on successive failures up to 15 minutes. Health checks can still try the current token, and a successful HTTP response to an RPC using it clears the delay. See [Downstream OAuth troubleshooting](troubleshooting.md#downstream-oauth).
 
 ## Traces
 

@@ -830,7 +830,7 @@ The server was unreachable during gridctl's registration attempt. Registration i
    ```bash
    curl -X POST "http://localhost:8180/api/mcp-servers/${SERVER:?Set the server name}/restart"
    ```
-3. Servers whose failure cannot heal on its own are not retried: authorization failures (for a broker-managed OAuth server, fix with `gridctl auth login <name>`; for a raw 401 from a server with no `auth:` block, add `auth: {type: oauth}` or the correct static credentials to that server in stack.yaml), configuration errors (fix stack.yaml and reload), and container HTTP/SSE servers whose container was removed after the readiness timeout (fix with `gridctl reload` after a config change, or re-apply).
+3. The registration loop stops on an unresolved authorization challenge or a missing grant. For a broker-managed server, see [Downstream OAuth](#downstream-oauth). For a raw 401 from a server with no `auth:` block, add `auth: {type: oauth}` or the correct static credentials to that server in stack.yaml. The loop also stops on configuration errors (fix stack.yaml and reload) and for container HTTP/SSE servers whose container was removed after the readiness timeout (reload after a config change or re-apply).
 
 ### OAuth server stays unregistered after login
 
@@ -1270,6 +1270,16 @@ OAuth issuer, audience, JWKS URL, required scopes, and identity claim are restar
 ## Downstream OAuth
 
 A successful login registers an enabled server, including one added, edited, or enabled by hot reload, with no daemon restart and no second reload. A login for a name with no enabled server in the applied stack logs `authorized server is not an enabled server in the applied stack; not registering` and does not register. On v1.0.0-rc.3 through v1.0.0-rc.9, see [OAuth server stays unregistered after login](#oauth-server-stays-unregistered-after-login).
+
+### Authorization shows `authorized` but tools are unavailable
+
+`gridctl auth status <name>` checks the stored grant. Use `gridctl status` to check registration and health. A server can reject an access token before it expires or even when it has no expiry.
+
+- `HTTP 401: access token rejected; check server health and authorization`: check that the provider still allows access to this server. Gridctl [limits repeated refresh attempts](cli-reference.md#server-authorization-oauth). A later health check can succeed without a new login.
+- `HTTP 403: access denied; check granted scopes and permissions`: compare the granted scopes with the server's requirements and check account permissions. Gridctl can use a different stored token but does not refresh or request more access in response to a 403.
+- A token refresh error ending in `retry later` leaves the grant in place. Check the authorization server's availability and retry later.
+
+If gridctl asks for authorization, run `gridctl auth login <name>`. This can happen when there is no refresh token or the provider rejects the refresh with `invalid_grant` or `invalid_client`.
 
 ### Redirect goes to localhost behind a proxy
 

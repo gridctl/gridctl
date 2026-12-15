@@ -2085,7 +2085,7 @@ curl -H "Authorization: Bearer $TOKEN" http://localhost:8180/api/auth/servers
   {
     "server": "notion",
     "resource": "https://mcp.notion.com/mcp",
-    "status": "needs_auth",
+    "status": "authorized",
     "issuer": "https://auth.notion.com",
     "scopes": ["read", "write"],
     "expiry": "2026-07-19T12:00:00Z"
@@ -2093,7 +2093,7 @@ curl -H "Authorization: Bearer $TOKEN" http://localhost:8180/api/auth/servers
 ]
 ```
 
-`status` is `authorized` or `needs_auth`. `issuer`, `scopes`, and `expiry` are present only when a grant is stored.
+`status` is `authorized` when the stored grant has a refresh token or a locally valid access token. Otherwise it is `needs_auth`, and the response omits `issuer`, `scopes`, and `expiry`. This endpoint does not contact the downstream server. A server can remain `authorized` after rejecting a token. Check [`GET /api/status`](#get-apistatus) for registration and health errors.
 
 #### `POST /api/servers/{name}/auth/login`
 

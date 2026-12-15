@@ -204,7 +204,11 @@ pkg/servercard/     SEP-2127 Server Cards and the draft AI Catalog: build, valid
                     that sends no credentials and refuses redirects. Advisory metadata only; not a trust
                     or credential source. The vendored schema and NOTICE live in testdata/.
 pkg/mcpauth/        Downstream OAuth 2.1 brokering for external servers (discovery, dynamic client registration,
-                    token store, callback listener). Backed by `gridctl auth`.
+                    encrypted token store, and callback handling) behind `gridctl auth`. The optional mcp.AttemptSource
+                    binds each HTTP RPC outcome to the token sent. A 401 can trigger a refresh; a challenged 403
+                    only checks storage. Both allow at most one replay with a different token. Listen and reply
+                    POSTs do not report outcomes. The broker coordinates refresh and backoff per canonical resource;
+                    TokenStore.commitRefresh conditionally rotates or retires only the grant exchanged.
 pkg/resourceauth/   Inbound OAuth resource-server JWT verification through go-oidc, MCP SDK issuer discovery,
                     cached JWKS, bounded discovery retries, required scopes, and raw identity claims.
                     Server.Close cancels verifier-owned JWKS work. No token issuance, refresh, or user store.
@@ -327,6 +331,8 @@ tests/integration/  Real-runtime suites (build tag `integration`). `hooks_pack_t
                     oauth_resource_test.go uses real Dex containers for upstream OAuth, raw subject aliases,
                     handshake/stateless/REST scoping, and principal-bound POST/GET/DELETE sessions.
                     oauth_hot_reload_test.go (`integration && !windows`) adds an OAuth server by reload against a race-built daemon with no secret references, completes login on the mock authorization server, and checks that the server registers without a restart.
+                    TestOAuth_RejectedTokenRetry in the same file invalidates the fixture's access tokens before
+                    expiry and checks two successful tool calls with one refresh and no second login. No Docker.
                     server_card_test.go checks the public card and catalog GETs, unlisted-origin CORS, and
                     race-built `gridctl add` consume and refusal paths, without Docker.
                     capability_diagnostics_test.go checks REST log/trace/usage/run observations with a real MCP subprocess.
