@@ -8,6 +8,7 @@
 package mcpauth
 
 import (
+	"context"
 	"encoding/base64"
 	"encoding/json"
 	"fmt"
@@ -185,8 +186,7 @@ func (s *TokenStore) Grant(resource string) (Grant, bool, error) {
 	return g, ok, err
 }
 
-// PutGrant stores (or replaces) the grant for its resource. Called on
-// initial authorization and again on every refresh-token rotation.
+// PutGrant stores (or replaces) the grant on initial authorization.
 func (s *TokenStore) PutGrant(g Grant) error {
 	g.UpdatedAt = time.Now()
 	return state.WithLock(lockName, lockTimeout, func() error {
@@ -197,6 +197,38 @@ func (s *TokenStore) PutGrant(g Grant) error {
 		data.Grants[g.Resource] = g
 		return s.save(data)
 	})
+}
+
+// commitRefresh rotates (or, for nil, retires) only the grant exchanged.
+// A concurrent login, refresh, or logout wins over a late response.
+func (s *TokenStore) commitRefresh(ctx context.Context, old Grant, token *oauth2.Token) (bool, error) {
+	applied := false
+	err := state.WithLock(lockName, lockTimeout, func() error {
+		if err := ctx.Err(); err != nil {
+			return err
+		}
+		data, err := s.load()
+		if err != nil {
+			return err
+		}
+		g, ok := data.Grants[old.Resource]
+		if !ok || g.Token == nil || old.Token == nil || !g.UpdatedAt.Equal(old.UpdatedAt) ||
+			g.Token.AccessToken != old.Token.AccessToken || g.Token.RefreshToken != old.Token.RefreshToken {
+			return nil
+		}
+		if token == nil {
+			delete(data.Grants, old.Resource)
+		} else {
+			g.Token, g.UpdatedAt = token, time.Now()
+			data.Grants[old.Resource] = g
+		}
+		if err := s.save(data); err != nil {
+			return err
+		}
+		applied = true
+		return nil
+	})
+	return applied, err
 }
 
 // DeleteGrant removes the grant for a resource. Missing grants are a no-op.

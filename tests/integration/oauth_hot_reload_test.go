@@ -21,6 +21,42 @@ import (
 // daemon whose stack has no secret references, completes login, and checks
 // the server registers without a restart or a second reload.
 func TestOAuth_HotReloadRegistersAfterLogin(t *testing.T) {
+	authorizedReloadServer(t)
+}
+
+func TestOAuth_RejectedTokenRetry(t *testing.T) {
+	base, resource := authorizedReloadServer(t)
+	before := fetchOAuthDebug(t, resource)
+	if before.TokensIssued != 1 || before.Refreshes != 0 {
+		t.Fatalf("expected one code redemption, got %d issues and %d refreshes", before.TokensIssued, before.Refreshes)
+	}
+	resp, err := http.Post(resource+"/debug/oauth/invalidate", "application/json", nil)
+	if err != nil {
+		t.Fatal(err)
+	}
+	resp.Body.Close()
+	if resp.StatusCode != http.StatusNoContent {
+		t.Fatalf("invalidate: HTTP %d", resp.StatusCode)
+	}
+	for range 2 {
+		resp, err := http.Post(base+"/api/tools/call", "application/json", strings.NewReader(`{"name":"added__echo","arguments":{"message":"recovered"}}`))
+		if err != nil {
+			t.Fatal(err)
+		}
+		body, err := io.ReadAll(resp.Body)
+		resp.Body.Close()
+		if err != nil || resp.StatusCode != 200 || !strings.Contains(string(body), "recovered") {
+			t.Fatalf("echo after rejection: HTTP %d: %s (%v)", resp.StatusCode, body, err)
+		}
+	}
+	after := fetchOAuthDebug(t, resource)
+	if after.Refreshes-before.Refreshes != 1 || after.TokensIssued-before.TokensIssued != 1 {
+		t.Fatalf("got %d issues and %d refreshes after rejection", after.TokensIssued-before.TokensIssued, after.Refreshes-before.Refreshes)
+	}
+}
+
+func authorizedReloadServer(t *testing.T) (string, string) {
+	t.Helper()
 	if testing.Short() {
 		t.Skip("skipping integration test in short mode")
 	}
@@ -43,7 +79,7 @@ func TestOAuth_HotReloadRegistersAfterLogin(t *testing.T) {
 	plainPort := freePort(t)
 	oauthPort := freePort(t)
 	startMockServer(t, mockHTTPServerBin, "-port", strconv.Itoa(plainPort))
-	startMockServer(t, mockHTTPServerBin, "-port", strconv.Itoa(oauthPort), "-oauth")
+	startMockServer(t, mockHTTPServerBin, "-port", strconv.Itoa(oauthPort), "-oauth", "-oauth-access-ttl", "3600")
 	waitForPort(t, ctx, plainPort)
 	waitForPort(t, ctx, oauthPort)
 
@@ -154,6 +190,7 @@ func TestOAuth_HotReloadRegistersAfterLogin(t *testing.T) {
 		case <-time.After(200 * time.Millisecond):
 		}
 	}
+	return base, "http://127.0.0.1:" + strconv.Itoa(oauthPort)
 }
 
 func writeOAuthReloadStack(t *testing.T, path string, plainPort, oauthPort int) {

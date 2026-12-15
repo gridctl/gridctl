@@ -2450,7 +2450,11 @@ func (g *Gateway) RecordRegistrationFailure(name string, err error) {
 	msg := err.Error()
 	var authErr *AuthRequiredError
 	if errors.As(err, &authErr) {
-		msg += "; if this server requires OAuth, add 'auth: {type: oauth}' to it in stack.yaml"
+		if _, managed := g.ServerAuthState(name); managed {
+			msg = managedChallenge(authErr.Status).Error()
+		} else {
+			msg += "; if this server requires OAuth, add 'auth: {type: oauth}' to it in stack.yaml"
+		}
 	}
 	g.regFailMu.Lock()
 	g.registrationFailures[name] = msg
@@ -2805,10 +2809,10 @@ func (g *Gateway) waitForHTTPServer(ctx context.Context, client *Client, timeout
 				g.logger.Debug("MCP server ready", "name", client.Name(), "wait", time.Since(start))
 				return nil
 			}
-			// An auth challenge (or a broker with no grant yet) means the
-			// server is reachable but wants authorization; retrying until
-			// the ready timeout would only mask that. Surface immediately.
-			if isAuthError(err) {
+			// Polling until the ready timeout would mask an auth challenge
+			// or a credential-source failure.
+			var source *AuthSourceError
+			if isAuthError(err) || errors.As(err, &source) {
 				return err
 			}
 		}

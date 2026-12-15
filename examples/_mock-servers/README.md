@@ -105,6 +105,8 @@ The server can simulate an OAuth 2.1 protected resource for exercising `auth.typ
 | `-oauth-access-ttl` | 3600 | Access token lifetime in seconds |
 | `-base-url` | `http://127.0.0.1:<port>` | Externally visible base URL |
 
+With `-oauth`, `POST /debug/oauth/invalidate` clears all access tokens and returns `204` without changing refresh tokens or counters. After login, read `GET /debug/oauth`, invalidate the access tokens, then call a tool through the gateway. A second `GET /debug/oauth` should show that `refreshes` increased by one. These unauthenticated endpoints are for isolated test fixtures only.
+
 ### Usage
 
 Used by `examples/transports/external-mcp.yaml`.

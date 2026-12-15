@@ -905,9 +905,11 @@ second reload. A login for a name with no enabled server in the applied
 stack logs a warning and does not register. The redirect is
 `http://localhost:<port>/oauth/callback` unless [`gateway.public_url`](#gateway)
 is set, in which case it is `<public_url>/oauth/callback`. Changing `public_url` is restart-only: a reload returns `restart_required` and leaves the callback on the startup value until the daemon is restarted. Tokens are stored
-encrypted under `~/.gridctl/oauth/` keyed by the server URL, refresh
-automatically, and survive daemon restarts. This replaces the `npx mcp-remote`
-bridge for OAuth-protected servers. See `gridctl auth --help`.
+encrypted under `~/.gridctl/oauth/` keyed by the server URL and survive
+daemon restarts. Gridctl refreshes access tokens automatically when the
+provider grants a refresh token. If the server rejects a token before expiry,
+gridctl can [retry the RPC](cli-reference.md#server-authorization-oauth)
+with a different token. It never requests broader scopes in response to a 403.
 
 ### Local Process Server
 

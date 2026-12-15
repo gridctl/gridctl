@@ -77,10 +77,12 @@ type Broker struct {
 	onAuthorized func(server string)   // may be nil; called after a successful login
 	redactor     func(values []string) // may be nil; registers token values for log redaction
 
-	mu      sync.Mutex
-	servers map[string]serverConfig // server name -> oauth config
-	pending map[string]*pendingAuth // state -> in-flight flow
-	sources map[string]*grantSource // server name -> live header source
+	mu        sync.Mutex
+	servers   map[string]serverConfig // server name -> oauth config
+	pending   map[string]*pendingAuth // state -> in-flight flow
+	sources   map[string]*grantSource // server name -> live header source
+	resources map[string]*resourceTokens
+	now       func() time.Time
 }
 
 // NewBroker constructs a broker persisting into store, with the given
@@ -97,6 +99,8 @@ func NewBroker(store *TokenStore, redirectURL string, logger *slog.Logger) *Brok
 		servers:     make(map[string]serverConfig),
 		pending:     make(map[string]*pendingAuth),
 		sources:     make(map[string]*grantSource),
+		resources:   make(map[string]*resourceTokens),
+		now:         time.Now,
 	}
 }
 
@@ -165,7 +169,7 @@ func (b *Broker) Deconfigure(server string) {
 }
 
 // HeaderSource returns the live token source for a configured server. The
-// same instance is reused so its cached token survives across requests.
+// same instance is reused; all aliases share the resource's token cache.
 func (b *Broker) HeaderSource(server string) mcp.HeaderSource {
 	b.mu.Lock()
 	defer b.mu.Unlock()
@@ -194,11 +198,6 @@ func (b *Broker) HeaderSourceForResource(serverURL string) mcp.HeaderSource {
 func (b *Broker) configFor(src *grantSource) (serverConfig, bool) {
 	b.mu.Lock()
 	defer b.mu.Unlock()
-	return b.configForLocked(src)
-}
-
-// configForLocked is configFor for callers already holding b.mu.
-func (b *Broker) configForLocked(src *grantSource) (serverConfig, bool) {
 	if src.resourceOverride != "" {
 		return serverConfig{ServerURL: src.resourceOverride, Resource: src.resourceOverride}, true
 	}
@@ -206,23 +205,20 @@ func (b *Broker) configForLocked(src *grantSource) (serverConfig, bool) {
 	return cfg, ok
 }
 
-// dropSourceCaches clears the cached token of every live source bound to
-// resource. The matching sources are snapshotted under b.mu and their
-// caches cleared after it is released: clearing takes each source's own
-// mutex, and a source holding its mutex may itself call back into b.mu
-// (refresh -> clientCredsForGrant), so nesting the locks would deadlock.
-func (b *Broker) dropSourceCaches(resource string) {
+func (b *Broker) tokensFor(resource string) *resourceTokens {
 	b.mu.Lock()
-	matches := make([]*grantSource, 0, len(b.sources))
-	for _, src := range b.sources {
-		if cfg, ok := b.configForLocked(src); ok && cfg.Resource == resource {
-			matches = append(matches, src)
-		}
+	defer b.mu.Unlock()
+	if b.resources[resource] == nil {
+		b.resources[resource] = &resourceTokens{}
 	}
-	b.mu.Unlock()
-	for _, src := range matches {
-		src.clearCache()
-	}
+	return b.resources[resource]
+}
+
+func (b *Broker) dropSourceCaches(resource string) {
+	r := b.tokensFor(resource)
+	r.mu.Lock()
+	r.reset(nil)
+	r.mu.Unlock()
 }
 
 // BeginAuthorization starts the authorization-code flow for a configured
@@ -418,8 +414,7 @@ func (b *Broker) completePending(ctx context.Context, p *pendingAuth, code, iss 
 		return fmt.Errorf("persisting grant: %w", err)
 	}
 
-	// Refresh the live source cache so in-flight clients pick up the new
-	// token without waiting for a store re-read.
+	// Clear any rejection history and force a store read on next use.
 	b.dropSourceCaches(p.disc.Resource)
 	return nil
 }

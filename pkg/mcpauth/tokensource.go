@@ -3,6 +3,7 @@ package mcpauth
 import (
 	"context"
 	"encoding/json"
+	"errors"
 	"fmt"
 	"io"
 	"net/http"
@@ -25,11 +26,7 @@ const refreshTimeout = 30 * time.Second
 // dies mid-request.
 const expirySkew = 30 * time.Second
 
-// grantSource is the live mcp.HeaderSource for one server. It caches the
-// grant's token in memory, refreshes it (persisting rotations) when it
-// nears expiry, and reports mcp.NeedsAuthError when no usable grant
-// exists. It implements mcp.TokenInvalidator so the transport's single
-// 401 retry can force a refresh.
+// grantSource resolves server-specific credentials for a shared resource.
 type grantSource struct {
 	broker *Broker
 	server string
@@ -37,80 +34,219 @@ type grantSource struct {
 	// resourceOverride binds the source to a raw resource instead of a
 	// configured server name (the probe path).
 	resourceOverride string
-
-	mu    sync.Mutex
-	token *oauth2.Token // cached; nil forces a store read
 }
 
-// AuthHeader implements mcp.HeaderSource.
+// Aliases and probes share the cache, exchange, and rejection history.
+// The mutex is released during the exchange so login and logout can win.
+type resourceTokens struct {
+	mu                 sync.Mutex
+	flight             chan struct{}
+	token              *oauth2.Token
+	force              bool
+	delay              time.Duration
+	until              time.Time
+	sequence, observed uint64 // ignore older outcomes after a newer verdict or cache reset
+}
+
+func (r *resourceTokens) reset(tok *oauth2.Token) {
+	r.token, r.force = tok, false
+	r.delay, r.until = 0, time.Time{}
+	r.observed = r.sequence
+}
+
+func (r *resourceTokens) failed(now time.Time) {
+	if !now.Before(r.until) {
+		r.delay = min(15*time.Minute, max(time.Minute, 2*r.delay))
+		r.until = now.Add(r.delay)
+	}
+}
+
 func (s *grantSource) AuthHeader(ctx context.Context) (string, string, error) {
-	tok, err := s.currentToken(ctx)
+	a, err := s.AuthAttempt(ctx)
 	if err != nil {
 		return "", "", err
 	}
-	return "Authorization", "Bearer " + tok.AccessToken, nil
+	return a.Name, a.Value, nil
 }
 
-// InvalidateToken implements mcp.TokenInvalidator: it expires the cached
-// token so the next AuthHeader call refreshes. Returns true only when a
-// refresh path exists, so the transport does not retry hopeless requests.
+// InvalidateToken supports direct callers without falsifying expiry.
 func (s *grantSource) InvalidateToken() bool {
-	s.mu.Lock()
-	defer s.mu.Unlock()
-	if s.token == nil || s.token.RefreshToken == "" {
-		s.token = nil
+	cfg, ok := s.broker.configFor(s)
+	if !ok {
 		return false
 	}
-	s.token.Expiry = time.Now().Add(-time.Minute)
+	r := s.broker.tokensFor(cfg.Resource)
+	r.mu.Lock()
+	defer r.mu.Unlock()
+	if r.token == nil || r.token.RefreshToken == "" {
+		r.reset(nil)
+		return false
+	}
+	r.force = true
 	return true
 }
 
-// clearCache drops the cached token so the next AuthHeader call re-reads
-// the store. Called by the broker after logins and logouts (never while
-// the broker holds its own mutex; see Broker.dropSourceCaches).
-func (s *grantSource) clearCache() {
-	s.mu.Lock()
-	s.token = nil
-	s.mu.Unlock()
-}
-
-// currentToken returns a valid access token, reading the store and
-// refreshing as needed.
-func (s *grantSource) currentToken(ctx context.Context) (*oauth2.Token, error) {
+func (s *grantSource) AuthAttempt(ctx context.Context) (*mcp.AuthAttempt, error) {
 	cfg, ok := s.broker.configFor(s)
 	if !ok {
 		return nil, &mcp.NeedsAuthError{Server: s.server}
 	}
+	return s.selectAttempt(ctx, cfg, nil)
+}
 
-	s.mu.Lock()
-	defer s.mu.Unlock()
+type rejection struct {
+	bearer   string
+	sequence uint64
+	status   int
+	retry    bool
+}
 
-	if s.token != nil && tokenUsable(s.token) {
-		return s.token, nil
+func (s *grantSource) attempt(cfg serverConfig, r *resourceTokens) *mcp.AuthAttempt {
+	r.sequence++
+	seq, bearer := r.sequence, r.token.AccessToken
+	outcome := func(ctx context.Context, status int, retry bool) (*mcp.AuthAttempt, error) {
+		if status/100 == 2 {
+			r.mu.Lock()
+			if seq > r.observed && r.token != nil && r.token.AccessToken == bearer {
+				r.delay, r.until, r.observed = 0, time.Time{}, seq
+			}
+			r.mu.Unlock()
+			return nil, nil
+		}
+		return s.selectAttempt(ctx, cfg, &rejection{bearer, seq, status, retry})
+	}
+	return &mcp.AuthAttempt{Name: "Authorization", Value: "Bearer " + bearer, Outcome: outcome}
+}
+
+func (s *grantSource) selectAttempt(ctx context.Context, cfg serverConfig, rejected *rejection) (*mcp.AuthAttempt, error) {
+	r := s.broker.tokensFor(cfg.Resource)
+	r.mu.Lock()
+	defer r.mu.Unlock()
+	for r.flight != nil {
+		done := r.flight
+		r.mu.Unlock()
+		select {
+		case <-done:
+		case <-ctx.Done():
+		}
+		r.mu.Lock()
+		if err := ctx.Err(); err != nil {
+			return nil, err
+		}
+	}
+	if err := ctx.Err(); err != nil {
+		return nil, err
+	}
+	if rejected == nil && !r.force && tokenUsable(r.token) {
+		return s.attempt(cfg, r), nil
 	}
 
-	// Cache miss or stale: re-read the store (a CLI login in another
-	// process may have written a fresh grant).
+	// Always consult storage after a challenge, even for non-expiring
+	// credentials. Only a different bearer can justify a replay.
 	grant, found, err := s.broker.store.Grant(cfg.Resource)
 	if err != nil || !found || grant.Token == nil {
+		r.reset(nil)
+		if rejected != nil && (!rejected.retry || rejected.status == http.StatusForbidden) {
+			return nil, nil
+		}
 		return nil, &mcp.NeedsAuthError{Server: s.server}
 	}
 	s.broker.redactToken(grant.Token)
-	if tokenUsable(grant.Token) {
-		s.token = grant.Token
-		return s.token, nil
+	if r.token == nil || r.token.AccessToken != grant.Token.AccessToken {
+		r.reset(grant.Token)
+	} else {
+		r.token = grant.Token
+	}
+	if rejected != nil {
+		if rejected.bearer != grant.Token.AccessToken {
+			if rejected.retry && tokenUsable(grant.Token) {
+				return s.attempt(cfg, r), nil
+			}
+			return nil, nil
+		}
+		if rejected.status == http.StatusForbidden || rejected.sequence <= r.observed {
+			return nil, nil
+		}
+		r.observed = rejected.sequence
+		if !rejected.retry {
+			r.failed(s.broker.now())
+			return nil, nil
+		}
+		if s.broker.now().Before(r.until) {
+			return nil, nil
+		}
+	} else if !r.force && tokenUsable(grant.Token) {
+		return s.attempt(cfg, r), nil
 	}
 	if grant.Token.RefreshToken == "" {
-		s.broker.markNeedsAuth(s.server, "access token expired and no refresh token was granted")
+		r.force = true
+		s.broker.markNeedsAuth(s.server, "access token expired or rejected and no refresh token was granted")
 		return nil, &mcp.NeedsAuthError{Server: s.server}
 	}
 
-	tok, err := s.refresh(ctx, cfg, grant)
+	return s.renew(ctx, cfg, r, grant, rejected != nil)
+}
+
+// renew runs with r.mu held except during the detached exchange. Waiters
+// recheck the current bearer after the result has been committed.
+func (s *grantSource) renew(ctx context.Context, cfg serverConfig, r *resourceTokens, grant Grant, replay bool) (*mcp.AuthAttempt, error) {
+	forced := replay || r.force
+	r.force = false
+	r.flight = make(chan struct{})
+	r.mu.Unlock()
+	tok, err := s.refresh(ctx, grant)
+	r.mu.Lock()
+	close(r.flight)
+	r.flight = nil
+	if err == nil || errors.Is(err, errRejectedGrant) {
+		applied, writeErr := s.broker.store.commitRefresh(context.WithoutCancel(ctx), grant, tok)
+		switch {
+		case writeErr != nil:
+			err = errors.New("cannot persist authorization change; retry later")
+		case !applied:
+			// Even a terminal denial applies only to the old grant.
+			r.reset(nil)
+			winner, ok, readErr := s.broker.store.Grant(cfg.Resource)
+			if readErr != nil {
+				return nil, errors.New("cannot reread authorization; retry later")
+			}
+			if !ok || winner.Token == nil {
+				return nil, &mcp.NeedsAuthError{Server: s.server}
+			}
+			s.broker.redactToken(winner.Token)
+			if !tokenUsable(winner.Token) {
+				return nil, errors.New("authorization changed during refresh; retry later")
+			}
+			tok, err = winner.Token, nil
+		case tok == nil:
+			err = &mcp.NeedsAuthError{Server: s.server}
+		}
+	}
 	if err != nil {
+		var needs *mcp.NeedsAuthError
+		if errors.As(err, &needs) {
+			r.reset(nil)
+			s.broker.markNeedsAuth(s.server, "authorization unavailable; run login again")
+		} else if forced && r.token != nil && r.token.AccessToken == grant.Token.AccessToken {
+			r.failed(s.broker.now())
+		}
 		return nil, err
 	}
-	s.token = tok
-	return tok, nil
+	// Carry the delay across our own rotation until the resource accepts
+	// it. Ordinary expiry renewal and external replacements start fresh.
+	delay := r.delay
+	r.reset(tok)
+	if forced {
+		r.delay = delay
+		if tok.AccessToken == grant.Token.AccessToken {
+			r.failed(s.broker.now())
+			if !replay {
+				return nil, errors.New("refresh returned the rejected credential; retry later")
+			}
+			return nil, nil
+		}
+	}
+	return s.attempt(cfg, r), nil
 }
 
 // tokenUsable reports whether a token can be sent now: non-empty and not
@@ -136,20 +272,18 @@ type tokenResponse struct {
 	ErrorDesc    string `json:"error_description"`
 }
 
+var errRejectedGrant = errors.New("refresh grant rejected")
+
 // refresh performs a refresh-token grant by hand. x/oauth2's TokenSource
 // cannot attach per-request parameters, and RFC 8707 requires the resource
-// indicator on token requests too. Rotated refresh tokens are persisted
-// before the new access token is first used; a refresh rejection
-// (invalid_grant / invalid_client) discards the grant once and lands the
-// server in needs-auth with no retry loop.
-func (s *grantSource) refresh(ctx context.Context, cfg serverConfig, grant Grant) (*oauth2.Token, error) {
+// indicator on token requests too. The caller commits the outcome.
+func (s *grantSource) refresh(ctx context.Context, grant Grant) (*oauth2.Token, error) {
 	// Refresh gets its own deadline, detached from the caller's.
 	rctx, cancel := context.WithTimeout(context.WithoutCancel(ctx), refreshTimeout)
 	defer cancel()
 
 	creds := s.broker.clientCredsForGrant(grant, s.server)
 	if creds.ClientID == "" {
-		s.broker.markNeedsAuth(s.server, "no client identity for refresh; run login again")
 		return nil, &mcp.NeedsAuthError{Server: s.server}
 	}
 
@@ -164,7 +298,7 @@ func (s *grantSource) refresh(ctx context.Context, cfg serverConfig, grant Grant
 
 	req, err := http.NewRequestWithContext(rctx, http.MethodPost, grant.TokenEndpoint, strings.NewReader(form.Encode()))
 	if err != nil {
-		return nil, err
+		return nil, errors.New("cannot construct token refresh request")
 	}
 	req.Header.Set("Content-Type", "application/x-www-form-urlencoded")
 	if creds.ClientSecret != "" {
@@ -173,28 +307,27 @@ func (s *grantSource) refresh(ctx context.Context, cfg serverConfig, grant Grant
 
 	resp, err := s.broker.httpClient.Do(req)
 	if err != nil {
-		return nil, fmt.Errorf("refreshing token for %s: %w", s.server, err)
+		return nil, fmt.Errorf("token refresh unavailable for %s; retry later", s.server)
 	}
 	defer resp.Body.Close()
-	body, _ := io.ReadAll(io.LimitReader(resp.Body, 1<<20))
+	body, err := io.ReadAll(io.LimitReader(resp.Body, 1<<20))
+	if err != nil {
+		return nil, errors.New("cannot read token refresh response; retry later")
+	}
 
 	var tr tokenResponse
 	if err := json.Unmarshal(body, &tr); err != nil {
-		return nil, fmt.Errorf("parsing token response for %s: HTTP %d", s.server, resp.StatusCode)
+		return nil, fmt.Errorf("invalid token refresh response for %s: HTTP %d; retry later", s.server, resp.StatusCode)
 	}
 
-	if tr.Error != "" || resp.StatusCode >= 400 {
+	if tr.Error != "" || resp.StatusCode/100 != 2 {
 		if tr.Error == "invalid_grant" || tr.Error == "invalid_client" {
-			// Self-heal: the stored grant is dead. Discard it once so the
-			// next attempt starts clean instead of retry-looping.
-			_ = s.broker.store.DeleteGrant(grant.Resource)
-			s.broker.markNeedsAuth(s.server, "authorization expired (refresh rejected)")
-			return nil, &mcp.NeedsAuthError{Server: s.server}
+			return nil, errRejectedGrant
 		}
-		return nil, fmt.Errorf("token refresh failed for %s: HTTP %d %s", s.server, resp.StatusCode, tr.Error)
+		return nil, fmt.Errorf("token refresh failed for %s: HTTP %d; retry later", s.server, resp.StatusCode)
 	}
 	if tr.AccessToken == "" {
-		return nil, fmt.Errorf("token refresh for %s returned no access token", s.server)
+		return nil, fmt.Errorf("token refresh for %s returned no access token; retry later", s.server)
 	}
 
 	tok := &oauth2.Token{
@@ -211,12 +344,6 @@ func (s *grantSource) refresh(ctx context.Context, cfg serverConfig, grant Grant
 
 	s.broker.redactToken(tok)
 
-	// Persist the rotation before returning: single-use rotating refresh
-	// tokens die permanently if the process exits between use and persist.
-	grant.Token = tok
-	if err := s.broker.store.PutGrant(grant); err != nil {
-		return nil, fmt.Errorf("persisting refreshed token: %w", err)
-	}
 	return tok, nil
 }
 

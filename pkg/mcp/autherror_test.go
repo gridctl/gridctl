@@ -6,9 +6,70 @@ import (
 	"net/http"
 	"net/http/httptest"
 	"strings"
+	"sync/atomic"
 	"testing"
 	"time"
+
+	"github.com/gridctl/gridctl/pkg/jsonrpc"
 )
+
+type observedSource struct {
+	invalidations, outcomes atomic.Int32
+}
+
+func (*observedSource) AuthHeader(context.Context) (string, string, error) {
+	return "Authorization", "Bearer synthetic", nil
+}
+
+func (s *observedSource) InvalidateToken() bool {
+	s.invalidations.Add(1)
+	return true
+}
+
+func (s *observedSource) AuthAttempt(ctx context.Context) (*AuthAttempt, error) {
+	name, value, err := s.AuthHeader(ctx)
+	return &AuthAttempt{Name: name, Value: value, Outcome: func(context.Context, int, bool) (*AuthAttempt, error) {
+		s.outcomes.Add(1)
+		return nil, nil
+	}}, err
+}
+
+func TestAuthOutcomeRPCOnly(t *testing.T) {
+	var posts atomic.Int32
+	server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		if r.Header.Get("Authorization") != "Bearer synthetic" {
+			t.Error("missing authentication")
+		}
+		posts.Add(1)
+		http.Error(w, "synthetic", http.StatusUnauthorized)
+	}))
+	defer server.Close()
+	c := NewClient("s", server.URL)
+	src := &observedSource{}
+	c.SetHeaderSource(src)
+	if err := c.replyToServer(t.Context(), jsonrpc.Response{JSONRPC: "2.0"}); err == nil || strings.Contains(err.Error(), "synthetic") {
+		t.Fatalf("reply: %v", err)
+	}
+	if _, err := c.openListen(t.Context(), listenKinds{}); err == nil || strings.Contains(err.Error(), "synthetic") {
+		t.Fatalf("listen: %v", err)
+	}
+	if posts.Load() != 2 || src.invalidations.Load() != 0 || src.outcomes.Load() != 0 {
+		t.Fatal("listen or reply attempted recovery")
+	}
+	err := c.Ping(t.Context())
+	if err == nil || posts.Load() != 3 || src.outcomes.Load() != 1 || src.invalidations.Load() != 0 {
+		t.Fatal("RPC did not use attempt outcome")
+	}
+	g := NewGateway()
+	g.SetServerAuthState("s", ServerAuthState{Status: AuthStatusAuthorized})
+	g.RecordRegistrationFailure("s", err)
+	for _, st := range g.Status() {
+		if st.Name == "s" && st.RegistrationFailed && strings.Contains(st.HealthError, "401") && !strings.Contains(st.HealthError, "stack.yaml") && !strings.Contains(st.HealthError, "synthetic") {
+			return
+		}
+	}
+	t.Fatalf("missing managed failure: %+v", g.Status())
+}
 
 func newChallengeServer(t *testing.T, status int, challenge string) *httptest.Server {
 	t.Helper()
@@ -56,6 +117,29 @@ func TestSendHTTP_Plain403StaysGeneric(t *testing.T) {
 	var authErr *AuthRequiredError
 	if errors.As(err, &authErr) {
 		t.Fatalf("plain 403 without a challenge must not be an AuthRequiredError: %v", err)
+	}
+}
+
+func TestManagedPlain403(t *testing.T) {
+	var posts atomic.Int32
+	ts := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, _ *http.Request) {
+		posts.Add(1)
+		http.Error(w, `{"jsonrpc":"2.0","id":1,"error":{"code":-32601,"message":"synthetic","data":"synthetic"}}`, http.StatusForbidden)
+	}))
+	defer ts.Close()
+	c := NewClient("test", ts.URL)
+	src := &observedSource{}
+	c.SetHeaderSource(src)
+	err := c.call(t.Context(), "ping", nil, nil)
+	var status *HTTPStatusError
+	var challenge *AuthRequiredError
+	if errors.As(err, &challenge) || !errors.As(err, &status) || status.Status != http.StatusForbidden ||
+		status.RPCErr == nil || status.RPCErr.Code != jsonrpc.MethodNotFound ||
+		strings.Contains(err.Error()+status.RPCErr.Error()+string(status.RPCErr.Data), "synthetic") {
+		t.Fatalf("expected sanitized plain denial with RPC code: %v", err)
+	}
+	if posts.Load() != 1 || src.outcomes.Load() != 0 || src.invalidations.Load() != 0 {
+		t.Fatal("plain denial triggered auth recovery")
 	}
 }
 
