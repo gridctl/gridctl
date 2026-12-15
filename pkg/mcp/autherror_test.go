@@ -120,6 +120,29 @@ func TestSendHTTP_Plain403StaysGeneric(t *testing.T) {
 	}
 }
 
+func TestManagedPlain403(t *testing.T) {
+	var posts atomic.Int32
+	ts := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, _ *http.Request) {
+		posts.Add(1)
+		http.Error(w, `{"jsonrpc":"2.0","id":1,"error":{"code":-32601,"message":"synthetic","data":"synthetic"}}`, http.StatusForbidden)
+	}))
+	defer ts.Close()
+	c := NewClient("test", ts.URL)
+	src := &observedSource{}
+	c.SetHeaderSource(src)
+	err := c.call(t.Context(), "ping", nil, nil)
+	var status *HTTPStatusError
+	var challenge *AuthRequiredError
+	if errors.As(err, &challenge) || !errors.As(err, &status) || status.Status != http.StatusForbidden ||
+		status.RPCErr == nil || status.RPCErr.Code != jsonrpc.MethodNotFound ||
+		strings.Contains(err.Error()+status.RPCErr.Error()+string(status.RPCErr.Data), "synthetic") {
+		t.Fatalf("expected sanitized plain denial with RPC code: %v", err)
+	}
+	if posts.Load() != 1 || src.outcomes.Load() != 0 || src.invalidations.Load() != 0 {
+		t.Fatal("plain denial triggered auth recovery")
+	}
+}
+
 func TestPing_AuthChallengeSurfaces(t *testing.T) {
 	ts := newChallengeServer(t, http.StatusUnauthorized, "Bearer")
 	defer ts.Close()

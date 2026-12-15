@@ -1279,7 +1279,7 @@ A successful login registers an enabled server, including one added, edited, or 
 - `HTTP 403: access denied; check granted scopes and permissions`: compare the granted scopes with the server's requirements and check account permissions. Gridctl can use a different stored token but does not refresh or request more access in response to a 403.
 - A token refresh error ending in `retry later` leaves the grant in place. Check the authorization server's availability and retry later.
 
-If gridctl asks for authorization, run `gridctl auth login <name>`. This can happen when there is no refresh token or the provider rejects the refresh with `invalid_grant` or `invalid_client`.
+If gridctl asks for authorization, run `gridctl auth login <name>`. Without a refresh token or usable replacement, one 401 makes the running gateway stop sending the rejected token. The stored token may still show `authorized` until it expires. A refresh rejected with `invalid_grant` or `invalid_client` also requires a new login.
 
 ### Redirect goes to localhost behind a proxy
 

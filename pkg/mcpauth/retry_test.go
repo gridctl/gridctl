@@ -39,6 +39,16 @@ func requireChallenge(t *testing.T, err error, status int) {
 }
 
 func TestChallengeReplacement(t *testing.T) {
+	t.Run("plain403", func(t *testing.T) {
+		f := retrySetup(t, func(w http.ResponseWriter, _ *http.Request) {
+			http.Error(w, "test-A", http.StatusForbidden)
+		}, issueB)
+		// Pre-negotiation ping treats a non-auth response as reachable.
+		if err := f.client.Ping(t.Context()); err != nil {
+			t.Fatal(err)
+		}
+		f.counts(t, 1, 0)
+	})
 	for _, code := range []string{"401", "insufficient_scope", "invalid_token", "other"} {
 		for _, replace := range []bool{false, true} {
 			t.Run(fmt.Sprintf("%s/replace=%t", code, replace), func(t *testing.T) {
@@ -575,10 +585,32 @@ func TestEarlyInvalidation(t *testing.T) {
 	}
 }
 
+type deadlineSource struct {
+	mcp.HeaderSource
+	done chan (<-chan struct{})
+}
+
+func (s deadlineSource) AuthAttempt(ctx context.Context) (*mcp.AuthAttempt, error) {
+	select {
+	case s.done <- ctx.Done():
+	default:
+	}
+	return s.HeaderSource.(mcp.AttemptSource).AuthAttempt(ctx)
+}
+
 func TestRejectedRPC(t *testing.T) {
 	for _, entry := range []string{"register", "reconnect"} {
-		for _, rejectBoth := range []bool{false, true} {
-			t.Run(entry+map[bool]string{true: "/denied", false: "/recovered"}[rejectBoth], func(t *testing.T) {
+		for _, scenario := range []string{"recovered", "denied", "deadline"} {
+			t.Run(entry+"/"+scenario, func(t *testing.T) {
+				rejectBoth := scenario == "denied"
+				done := make(chan (<-chan struct{}), 1)
+				exchange := issueB
+				if scenario == "deadline" {
+					exchange = func(w http.ResponseWriter, r *http.Request) {
+						<-(<-done)
+						issueB(w, r)
+					}
+				}
 				var mu sync.Mutex
 				var calls []string
 				var f *retryFixture
@@ -620,12 +652,17 @@ func TestRejectedRPC(t *testing.T) {
 						t.Errorf("unexpected %s", rpc.Method)
 					}
 					writeJSON(w, map[string]any{"jsonrpc": "2.0", "id": rpc.ID, "result": result})
-				}, issueB)
+				}, exchange)
+				src := f.b.HeaderSource("s")
+				if scenario == "deadline" {
+					src = deadlineSource{src, done}
+					f.client.SetHeaderSource(src)
+				}
 				var err error
 				var tools []mcp.Tool
 				if entry == "register" {
 					gw := mcp.NewGateway()
-					err = gw.RegisterMCPServer(t.Context(), mcp.MCPServerConfig{Name: "s", Transport: mcp.TransportHTTP, Endpoint: f.g.Resource, HeaderSource: f.b.HeaderSource("s")})
+					err = gw.RegisterMCPServer(t.Context(), mcp.MCPServerConfig{Name: "s", Transport: mcp.TransportHTTP, Endpoint: f.g.Resource, HeaderSource: src, PingTimeout: time.Second, ReadyTimeout: 10 * time.Second})
 					tools, _ = gw.PinSurfaceTools("s")
 				} else {
 					err = f.client.Reconnect(t.Context())
@@ -647,8 +684,14 @@ func TestRejectedRPC(t *testing.T) {
 				}
 				mu.Lock()
 				defer mu.Unlock()
-				if len(calls) < 2 || calls[0] != calls[1] || f.exchanges.Load() != 1 {
+				if len(calls) < 2 || f.exchanges.Load() != 1 {
 					t.Fatalf("RPCs %v", calls)
+				}
+				first, id, _ := strings.Cut(calls[0], ":")
+				second, nextID, _ := strings.Cut(calls[1], ":")
+				wantNewID := scenario == "deadline"
+				if first != second || (id != nextID) != wantNewID {
+					t.Fatalf("unexpected recovery RPCs %v", calls)
 				}
 			})
 		}

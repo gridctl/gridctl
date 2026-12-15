@@ -168,6 +168,16 @@ func (c *Client) send(ctx context.Context, method string, params any) error {
 	return err
 }
 
+// Distinguish a spent RPC budget from a timeout at the token endpoint.
+var errAuthAttemptDeadline = fmt.Errorf("waiting for authorization: %w", context.DeadlineExceeded)
+
+func attemptFailure(ctx context.Context, err error) error {
+	if ctx.Err() == context.DeadlineExceeded && errors.Is(err, context.DeadlineExceeded) {
+		return errAuthAttemptDeadline
+	}
+	return &AuthSourceError{Err: err}
+}
+
 // sendHTTP keeps the same RPC identity across at most one auth replay.
 func (c *Client) sendHTTP(ctx context.Context, req jsonrpc.Request) (*jsonrpc.Response, error) {
 	var attempt *AuthAttempt
@@ -175,7 +185,7 @@ func (c *Client) sendHTTP(ctx context.Context, req jsonrpc.Request) (*jsonrpc.Re
 		var err error
 		attempt, err = src.AuthAttempt(ctx)
 		if err != nil {
-			return nil, &AuthSourceError{Err: err}
+			return nil, attemptFailure(ctx, err)
 		}
 		if attempt == nil {
 			return nil, &AuthSourceError{Err: errors.New("missing authorization attempt")}
@@ -193,13 +203,13 @@ func (c *Client) sendHTTP(ctx context.Context, req jsonrpc.Request) (*jsonrpc.Re
 		if attempt != nil {
 			next, failure := attempt.Outcome(ctx, challenge.Status, retry)
 			if failure != nil {
-				return nil, &AuthSourceError{Err: failure}
+				return nil, attemptFailure(ctx, failure)
 			}
 			if !retry || next == nil || next.Value == attempt.Value {
 				return nil, err
 			}
 			if ctx.Err() != nil {
-				return nil, &AuthSourceError{Err: ctx.Err()}
+				return nil, attemptFailure(ctx, ctx.Err())
 			}
 			attempt = next
 		} else if inv, ok := c.headerSource.(TokenInvalidator); !retry || !ok || challenge.Status != http.StatusUnauthorized || !inv.InvalidateToken() {
@@ -256,15 +266,19 @@ func (c *Client) sendHTTPOnce(ctx context.Context, req jsonrpc.Request, attempt 
 		if authErr := authRequiredFromResponse(httpResp, string(body)); authErr != nil {
 			return nil, authErr
 		}
-		if attempt != nil && httpResp.StatusCode == http.StatusForbidden {
-			return nil, &HTTPStatusError{Status: httpResp.StatusCode, Body: "forbidden"}
-		}
 		statusErr := &HTTPStatusError{Status: httpResp.StatusCode, Body: string(body)}
 		// Modern servers put JSON-RPC errors inside 400/404 bodies;
 		// surface them so the era probe can recognize a modern peer.
 		var errResp jsonrpc.Response
 		if json.Unmarshal([]byte(body), &errResp) == nil && errResp.Error != nil {
 			statusErr.RPCErr = &RPCError{Code: errResp.Error.Code, Message: errResp.Error.Message, Data: marshalErrorData(errResp.Error.Data)}
+		}
+		if attempt != nil && httpResp.StatusCode == http.StatusForbidden {
+			// Preserve protocol classification without echoing arbitrary denial text.
+			statusErr.Body = "forbidden"
+			if rpc := statusErr.RPCErr; rpc != nil {
+				rpc.Message, rpc.Data = statusErr.Body, nil
+			}
 		}
 		return nil, statusErr
 	}
@@ -591,8 +605,8 @@ func (c *Client) pingHandshake(ctx context.Context) error {
 		}
 		return nil
 	}
-	// A header-source failure happened before any exchange with the
-	// server; tolerating it would read a token-endpoint outage as a
+	// A header-source failure can also occur during recovery.
+	// Tolerating it would read a token-endpoint outage as a
 	// healthy server while every tool call fails on the same error.
 	var srcErr *AuthSourceError
 	if errors.As(err, &srcErr) {

@@ -161,12 +161,26 @@ func noMutualVersionError(serverVersions any) error {
 // misclassified as legacy), as does a positively modern server with no
 // mutually supported version.
 func (r *RPCClient) probeDiscover(ctx context.Context) (bool, error) {
-	probeCtx, cancel := context.WithTimeout(ctx, discoverProbeTimeout)
-	defer cancel()
-
 	params := gatewayMetaParams{"_meta": statelessMetaMap(StatelessProtocolVersion, r.copyProtocolExtensions())}
 	var result DiscoverResult
-	err := r.transport.call(probeCtx, "server/discover", params, &result)
+	probe := func() error {
+		probeCtx, cancel := context.WithTimeout(ctx, discoverProbeTimeout)
+		defer cancel()
+		return r.transport.call(probeCtx, "server/discover", params, &result)
+	}
+	err := probe()
+	if errors.Is(err, errAuthAttemptDeadline) && ctx.Err() == nil {
+		// A detached refresh can finish after the probe expires. Start one
+		// fresh RPC rather than treating that timeout as evidence of legacy.
+		err = probe()
+	}
+	if errors.Is(err, errAuthAttemptDeadline) {
+		if ctx.Err() != nil {
+			return false, ctx.Err()
+		}
+		// Leave registration eligible for retry, unlike caller cancellation.
+		return false, errors.New("server/discover timed out waiting for authorization; retry later")
+	}
 	if err == nil {
 		return r.adoptDiscoverResult(result)
 	}

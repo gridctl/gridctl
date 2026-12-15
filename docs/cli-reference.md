@@ -445,7 +445,9 @@ Downstream authorization for external servers declared with `auth: {type: oauth}
 | `gridctl auth logout [server]` | Revoke (best effort) and delete stored tokens; `--all` for every server. |
 | `gridctl auth reset <server>` | Delete tokens and the cached client registration; the next login starts clean. |
 
-`gridctl auth status` reads stored grants without contacting the downstream server. A refreshable grant can show `authorized` while registration or health checks fail. Check `gridctl status` for the live result.
+`gridctl auth status` reads stored grants without contacting the downstream server. A refreshable grant or a locally valid access token can show `authorized` while registration or health checks fail. Check `gridctl status` for the live result.
+
+If a server rejects an access token with a 401 and there is no refresh token or usable replacement, the running gateway stops sending that token. Run `gridctl auth login <server>` even if `auth status` still shows `authorized`.
 
 After a downstream HTTP 401, gridctl checks for a different usable stored access token before attempting one refresh. A 403 with `WWW-Authenticate` only triggers the store check. Gridctl retries the RPC at most once and only with a different access token. Listen streams and replies to server requests do not trigger this recovery.
 
