@@ -445,6 +445,10 @@ Downstream authorization for external servers declared with `auth: {type: oauth}
 | `gridctl auth logout [server]` | Revoke (best effort) and delete stored tokens; `--all` for every server. |
 | `gridctl auth reset <server>` | Delete tokens and the cached client registration; the next login starts clean. |
 
+`gridctl auth status` reads stored grants without contacting the downstream server. A refreshable grant can show `authorized` while registration or health checks fail. Check `gridctl status` for the live result.
+
+After a 401, gridctl looks for a different usable stored token or refreshes once. It retries the request only with a different token. Repeated rejection or a temporary refresh failure delays rejection-driven refreshes for one minute, doubling up to 15 minutes. Health checks can still try the current token. For a challenged 403, gridctl checks for a replacement without refreshing or requesting broader access. Check the granted scopes and server permissions. If the grant is missing or the refresh grant was rejected, run `gridctl auth login <server>`.
+
 ## Traces
 
 Recorded gateway names, attributes, and errors mask recognizable typed capability

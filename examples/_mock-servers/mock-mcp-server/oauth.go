@@ -216,6 +216,13 @@ func registerOAuthRoutes(mux *http.ServeMux) {
 		w.WriteHeader(http.StatusOK)
 	})
 
+	mux.HandleFunc("POST /debug/oauth/invalidate", func(w http.ResponseWriter, _ *http.Request) {
+		oauthSrv.mu.Lock()
+		clear(oauthSrv.accessTokens)
+		oauthSrv.mu.Unlock()
+		w.WriteHeader(http.StatusNoContent)
+	})
+
 	// Test introspection: how many refreshes have happened. Unauthenticated
 	// on purpose; this is a mock.
 	mux.HandleFunc("/debug/oauth", func(w http.ResponseWriter, r *http.Request) {

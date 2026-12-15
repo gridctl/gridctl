@@ -172,7 +172,9 @@ func (r *RPCClient) probeDiscover(ctx context.Context) (bool, error) {
 	}
 
 	var authErr *AuthRequiredError
-	if errors.As(err, &authErr) {
+	var source *AuthSourceError
+	var needs *NeedsAuthError
+	if errors.As(err, &authErr) || errors.As(err, &source) || errors.As(err, &needs) {
 		return false, fmt.Errorf("server/discover probe: %w", err)
 	}
 	var httpErr *HTTPStatusError

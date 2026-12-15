@@ -48,7 +48,7 @@ func (c *Client) SetHeaderSource(hs HeaderSource) {
 
 // SetExtraHeaders installs static headers sent on every downstream POST.
 // Must be called before Connect/Initialize; the client does not synchronize
-// this field. applyAuthHeader runs after these headers, so the auth source
+// this field. Authentication runs after these headers, so the auth source
 // wins a same-name collision.
 func (c *Client) SetExtraHeaders(headers map[string]string) {
 	if len(headers) == 0 {
@@ -168,32 +168,54 @@ func (c *Client) send(ctx context.Context, method string, params any) error {
 	return err
 }
 
-// sendHTTP sends a request to the downstream agent via HTTP. On an auth
-// challenge it invalidates a cached credential and retries exactly once, so
-// an access token that expired mid-session heals silently when a refresh
-// path exists.
+// sendHTTP keeps the same RPC identity across at most one auth replay.
 func (c *Client) sendHTTP(ctx context.Context, req jsonrpc.Request) (*jsonrpc.Response, error) {
-	resp, err := c.sendHTTPOnce(ctx, req)
-	if err == nil {
-		return resp, nil
-	}
-	var authErr *AuthRequiredError
-	if errors.As(err, &authErr) {
-		if inv, ok := c.headerSource.(TokenInvalidator); ok && inv.InvalidateToken() {
-			return c.sendHTTPOnce(ctx, req)
+	var attempt *AuthAttempt
+	if src, ok := c.headerSource.(AttemptSource); ok {
+		var err error
+		attempt, err = src.AuthAttempt(ctx)
+		if err != nil {
+			return nil, &AuthSourceError{Err: err}
+		}
+		if attempt == nil {
+			return nil, &AuthSourceError{Err: errors.New("missing authorization attempt")}
 		}
 	}
-	return nil, err
+	for retry := true; ; retry = false {
+		if attempt != nil && attempt.Outcome == nil {
+			return nil, &AuthSourceError{Err: errors.New("missing authorization outcome handler")}
+		}
+		resp, err := c.sendHTTPOnce(ctx, req, attempt)
+		var challenge *AuthRequiredError
+		if !errors.As(err, &challenge) {
+			return resp, err
+		}
+		if attempt != nil {
+			next, failure := attempt.Outcome(ctx, challenge.Status, retry)
+			if failure != nil {
+				return nil, &AuthSourceError{Err: failure}
+			}
+			if !retry || next == nil || next.Value == attempt.Value {
+				return nil, err
+			}
+			if ctx.Err() != nil {
+				return nil, &AuthSourceError{Err: ctx.Err()}
+			}
+			attempt = next
+		} else if inv, ok := c.headerSource.(TokenInvalidator); !retry || !ok || challenge.Status != http.StatusUnauthorized || !inv.InvalidateToken() {
+			return nil, err
+		}
+	}
 }
 
 // sendHTTPOnce performs a single HTTP round trip for a JSON-RPC request.
-func (c *Client) sendHTTPOnce(ctx context.Context, req jsonrpc.Request) (*jsonrpc.Response, error) {
+func (c *Client) sendHTTPOnce(ctx context.Context, req jsonrpc.Request, attempt *AuthAttempt) (*jsonrpc.Response, error) {
 	body, err := json.Marshal(req)
 	if err != nil {
 		return nil, fmt.Errorf("marshaling request: %w", err)
 	}
 
-	httpReq, err := c.newPOSTRequest(ctx, body, req.Method, req.Params)
+	httpReq, err := c.postWithAttempt(ctx, body, req.Method, req.Params, attempt)
 	if err != nil {
 		return nil, err
 	}
@@ -210,6 +232,11 @@ func (c *Client) sendHTTPOnce(ctx context.Context, req jsonrpc.Request) (*jsonrp
 		return nil, fmt.Errorf("sending request: %w", err)
 	}
 	defer httpResp.Body.Close()
+	if attempt != nil && httpResp.StatusCode/100 == 2 {
+		if _, err := attempt.Outcome(ctx, httpResp.StatusCode, false); err != nil {
+			return nil, &AuthSourceError{Err: err}
+		}
+	}
 
 	// Stateless-era servers acknowledge notifications with 202 and no
 	// body. Only notifications: a 202 to a request keeps its original
@@ -220,9 +247,17 @@ func (c *Client) sendHTTPOnce(ctx context.Context, req jsonrpc.Request) (*jsonrp
 	}
 
 	if httpResp.StatusCode != http.StatusOK {
+		if attempt != nil {
+			if authErr := authRequiredFromResponse(httpResp, ""); authErr != nil {
+				return nil, managedChallenge(authErr.Status)
+			}
+		}
 		body, _ := io.ReadAll(io.LimitReader(httpResp.Body, maxDownstreamErrorBodyBytes))
 		if authErr := authRequiredFromResponse(httpResp, string(body)); authErr != nil {
 			return nil, authErr
+		}
+		if attempt != nil && httpResp.StatusCode == http.StatusForbidden {
+			return nil, &HTTPStatusError{Status: httpResp.StatusCode, Body: "forbidden"}
 		}
 		statusErr := &HTTPStatusError{Status: httpResp.StatusCode, Body: string(body)}
 		// Modern servers put JSON-RPC errors inside 400/404 bodies;
@@ -269,6 +304,10 @@ func (c *Client) sendHTTPOnce(ctx context.Context, req jsonrpc.Request) (*jsonrp
 // select the stateless request-metadata headers; replies pass an empty
 // method and nil params so they do not look like a new RPC call.
 func (c *Client) newPOSTRequest(ctx context.Context, body []byte, method string, params json.RawMessage) (*http.Request, error) {
+	return c.postWithAttempt(ctx, body, method, params, nil)
+}
+
+func (c *Client) postWithAttempt(ctx context.Context, body []byte, method string, params json.RawMessage, attempt *AuthAttempt) (*http.Request, error) {
 	httpReq, err := http.NewRequestWithContext(ctx, "POST", c.endpoint, bytes.NewReader(body))
 	if err != nil {
 		return nil, fmt.Errorf("creating request: %w", err)
@@ -279,7 +318,9 @@ func (c *Client) newPOSTRequest(ctx context.Context, body []byte, method string,
 		httpReq.Header.Set(name, value)
 	}
 
-	if err := c.applyAuthHeader(ctx, httpReq); err != nil {
+	if attempt != nil {
+		httpReq.Header.Set(attempt.Name, attempt.Value)
+	} else if err := c.applyAuthHeader(ctx, httpReq); err != nil {
 		return nil, err
 	}
 

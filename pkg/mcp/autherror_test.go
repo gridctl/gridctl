@@ -6,9 +6,70 @@ import (
 	"net/http"
 	"net/http/httptest"
 	"strings"
+	"sync/atomic"
 	"testing"
 	"time"
+
+	"github.com/gridctl/gridctl/pkg/jsonrpc"
 )
+
+type observedSource struct {
+	invalidations, outcomes atomic.Int32
+}
+
+func (*observedSource) AuthHeader(context.Context) (string, string, error) {
+	return "Authorization", "Bearer synthetic", nil
+}
+
+func (s *observedSource) InvalidateToken() bool {
+	s.invalidations.Add(1)
+	return true
+}
+
+func (s *observedSource) AuthAttempt(ctx context.Context) (*AuthAttempt, error) {
+	name, value, err := s.AuthHeader(ctx)
+	return &AuthAttempt{Name: name, Value: value, Outcome: func(context.Context, int, bool) (*AuthAttempt, error) {
+		s.outcomes.Add(1)
+		return nil, nil
+	}}, err
+}
+
+func TestAuthOutcomeRPCOnly(t *testing.T) {
+	var posts atomic.Int32
+	server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		if r.Header.Get("Authorization") != "Bearer synthetic" {
+			t.Error("missing authentication")
+		}
+		posts.Add(1)
+		http.Error(w, "synthetic", http.StatusUnauthorized)
+	}))
+	defer server.Close()
+	c := NewClient("s", server.URL)
+	src := &observedSource{}
+	c.SetHeaderSource(src)
+	if err := c.replyToServer(t.Context(), jsonrpc.Response{JSONRPC: "2.0"}); err == nil || strings.Contains(err.Error(), "synthetic") {
+		t.Fatalf("reply: %v", err)
+	}
+	if _, err := c.openListen(t.Context(), listenKinds{}); err == nil || strings.Contains(err.Error(), "synthetic") {
+		t.Fatalf("listen: %v", err)
+	}
+	if posts.Load() != 2 || src.invalidations.Load() != 0 || src.outcomes.Load() != 0 {
+		t.Fatal("listen or reply attempted recovery")
+	}
+	err := c.Ping(t.Context())
+	if err == nil || posts.Load() != 3 || src.outcomes.Load() != 1 || src.invalidations.Load() != 0 {
+		t.Fatal("RPC did not use attempt outcome")
+	}
+	g := NewGateway()
+	g.SetServerAuthState("s", ServerAuthState{Status: AuthStatusAuthorized})
+	g.RecordRegistrationFailure("s", err)
+	for _, st := range g.Status() {
+		if st.Name == "s" && st.RegistrationFailed && strings.Contains(st.HealthError, "401") && !strings.Contains(st.HealthError, "stack.yaml") && !strings.Contains(st.HealthError, "synthetic") {
+			return
+		}
+	}
+	t.Fatalf("missing managed failure: %+v", g.Status())
+}
 
 func newChallengeServer(t *testing.T, status int, challenge string) *httptest.Server {
 	t.Helper()

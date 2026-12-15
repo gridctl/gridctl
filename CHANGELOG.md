@@ -11,6 +11,7 @@ All notable changes to gridctl will be documented in this file.
 
 ### Fixed
 
+- Downstream OAuth requests now recover when a server rejects an access token before expiry. Gridctl retries once with a different stored or refreshed token and backs off after repeated rejection. A challenged 403 only checks for a stored replacement.
 - Container stdio and local processes now fail pending calls and refuse further writes when the stdout reader stops. This fixes calls hanging until timeout after an oversized response. The documented 1 MiB line limit (including LF) is unchanged. Reduce oversized output and reconnect before retrying.
 - SSH `knownHostsFile` validation now matches stack loading and the documented `~` support. Existing home-relative and stack-relative files pass. A working-directory-only match now fails. Put the file beside the stack or specify the correct home-relative or absolute path.
 - Autoscaling now honors the documented `min + warm_pool` floor during idle reaping. This fixes repeated stops and starts without traffic. A positive buffer can keep more replicas running while idle. To allow scale-down to zero, set `idle_to_zero: true`, `min: 0`, and `warm_pool: 0`.

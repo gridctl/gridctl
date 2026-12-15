@@ -17,8 +17,17 @@ const (
 // authorization" from "broken" and start discovery from the challenge.
 type AuthRequiredError struct {
 	Status    int
-	Challenge string // raw WWW-Authenticate header value (may be empty)
+	Challenge string // raw WWW-Authenticate for unmanaged challenges only
 	Body      string
+}
+
+// Managed challenges can echo credentials in both the header and body.
+func managedChallenge(status int) *AuthRequiredError {
+	message := "access token rejected; check server health and authorization"
+	if status == 403 {
+		message = "access denied; check granted scopes and permissions"
+	}
+	return &AuthRequiredError{Status: status, Body: message}
 }
 
 // Error keeps the transport's established "HTTP <code>: <body>" shape so
@@ -39,11 +48,8 @@ func (e *NeedsAuthError) Error() string {
 		e.Server, e.Server)
 }
 
-// AuthSourceError wraps a failure raised by the header source itself,
-// before any HTTP exchange with the server (token endpoint outage,
-// malformed token response). Health classification must not read these
-// as a reachable server: the request never left the gateway. Unwrap
-// keeps typed errors (NeedsAuthError) reachable through errors.As.
+// AuthSourceError wraps credential failures before a request or during
+// recovery. Unwrap keeps NeedsAuthError reachable through errors.As.
 type AuthSourceError struct {
 	Err error
 }
@@ -58,6 +64,19 @@ func (e *AuthSourceError) Unwrap() error { return e.Err }
 // on a 401 so an expired-but-refreshable token heals silently.
 type TokenInvalidator interface {
 	InvalidateToken() bool
+}
+
+// AttemptSource binds a header to its own response handler. Only RPCs
+// report outcomes; listen streams and replies use HeaderSource directly.
+type AttemptSource interface {
+	AuthAttempt(context.Context) (*AuthAttempt, error)
+}
+
+// AuthAttempt supplies a single request. Outcome receives a 2xx or auth
+// challenge and may supply a replacement only when retry is allowed.
+type AuthAttempt struct {
+	Name, Value string
+	Outcome     func(ctx context.Context, status int, retry bool) (*AuthAttempt, error)
 }
 
 // ServerAuthState is the downstream authorization state recorded for a

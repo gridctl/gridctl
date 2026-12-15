@@ -189,6 +189,9 @@ func (c *Client) openListen(ctx context.Context, kinds listenKinds) (*listenStre
 	}
 	if resp.StatusCode != http.StatusOK {
 		raw, _ := io.ReadAll(io.LimitReader(resp.Body, 4096))
+		if _, managed := c.headerSource.(AttemptSource); managed && (resp.StatusCode == http.StatusUnauthorized || resp.StatusCode == http.StatusForbidden) {
+			raw = []byte(http.StatusText(resp.StatusCode))
+		}
 		resp.Body.Close()
 		c.clearListenCancel(slot)
 		cancel()
