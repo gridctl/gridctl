@@ -19,6 +19,31 @@ SPEC.loader.exec_module(release)
 
 
 class ReleasePolicyTests(unittest.TestCase):
+    def test_release_verification_contract(self):
+        tag, sha = "v1.0.0", "a" * 40
+        repo, workflow = "gridctl/gridctl", ".github/workflows/release.yaml"
+        with tempfile.TemporaryDirectory() as tmp, patch.object(subprocess, "run") as run, \
+                patch.object(release, "check_rejection") as rejection, patch("builtins.print"):
+            root = Path(tmp)
+            names = release.expected_assets(tag)
+            (root / names[0]).write_bytes(b"archive")
+            release.verify(root, tag, sha, repo, workflow, negative=True)
+            commands = [call.args[0] for call in run.call_args_list]
+            for command, name in zip(commands, names[:-1]):
+                self.assertEqual(command, [
+                    "gh", "attestation", "verify", str(root / name), "--bundle", str(root / names[-1]),
+                    "--repo", repo, "--cert-identity", f"https://github.com/{repo}/{workflow}@refs/tags/{tag}",
+                    "--source-ref", f"refs/tags/{tag}", "--source-digest", sha,
+                    "--cert-oidc-issuer", "https://token.actions.githubusercontent.com",
+                    "--predicate-type", "https://slsa.dev/provenance/v1", "--deny-self-hosted-runners"])
+            self.assertEqual(len(commands), len(names) - 1 + 7)
+            self.assertEqual(rejection.call_count, 7)
+            for probe, flag in zip(commands[-7:-1], ("--repo", "--cert-identity", "--source-ref",
+                                   "--source-digest", "--cert-oidc-issuer", "--predicate-type")):
+                index = commands[0].index(flag) + 1
+                self.assertNotEqual(probe[index], commands[0][index])
+            self.assertNotEqual(commands[-1][3], commands[0][3])
+
     def test_rejection_diagnostic_distinguishes_infrastructure(self):
         diagnostic = "Error: expected SourceRepositoryOwnerURI to be https://github.com/wrong, got https://github.com/gridctl"
         markers = ("expected SourceRepositoryOwnerURI",)

@@ -141,18 +141,22 @@ def check_rejection(result, markers):
                          f"{result.stdout}{result.stderr}")
 
 
-def verify(directory, tag, sha, repository, workflow, negative=False):
+def verification_policy(tag, sha, repository, workflow):
     check_source(f"refs/tags/{tag}", sha, sha)
+    identity = f"https://github.com/{repository}/{workflow}@refs/tags/{tag}"
+    return identity, ["--repo", repository, "--cert-identity", identity,
+                      "--source-ref", f"refs/tags/{tag}", "--source-digest", sha,
+                      "--cert-oidc-issuer", "https://token.actions.githubusercontent.com",
+                      "--predicate-type", PREDICATE, "--deny-self-hosted-runners"]
+
+
+def verify(directory, tag, sha, repository, workflow, negative=False):
+    identity, policy = verification_policy(tag, sha, repository, workflow)
     with tempfile.TemporaryDirectory(prefix="gridctl-verifier-") as clean:
         env = {key: value for key, value in os.environ.items()
                if key not in ("GH_TOKEN", "GITHUB_TOKEN", "GH_ENTERPRISE_TOKEN", "GITHUB_ENTERPRISE_TOKEN")}
         env.update(HOME=clean, GH_CONFIG_DIR=clean, XDG_CACHE_HOME=clean, GH_HOST="github.com",
                    GH_FORCE_TTY="120", NO_COLOR="1")
-        identity = f"https://github.com/{repository}/{workflow}@refs/tags/{tag}"
-        policy = ["--repo", repository, "--cert-identity", identity,
-                  "--source-ref", f"refs/tags/{tag}", "--source-digest", sha,
-                  "--cert-oidc-issuer", "https://token.actions.githubusercontent.com",
-                  "--predicate-type", PREDICATE, "--deny-self-hosted-runners"]
         bundle = directory / "provenance.sigstore.json"
         for name in expected_assets(tag):
             if name == bundle.name:
