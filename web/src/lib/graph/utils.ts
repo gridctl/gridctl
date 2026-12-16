@@ -24,8 +24,9 @@ function usable(value: unknown): boolean {
   return typeof value === 'string' && value !== '' && value !== 'unknown';
 }
 
-// Transport row content width: 256 px card less its border and p-3 padding,
-// with a margin for fixed-size icons at the smallest interface scale.
+// At 100%, the 256 px card has 230 px inside its border and p-3 padding.
+// Reserve 4 px because icons stay fixed as text shrinks. The dense browser
+// fixture checks the same line plan at 100% and 125%.
 const TRANSPORT_ROW_WIDTH = 226;
 // Rendered widths of the uppercase text-3xs labels, rounded up. Other labels
 // fall back to a per-character width above the widest measured letter.
