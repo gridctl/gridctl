@@ -29,6 +29,10 @@ LIMIT = 128 * 1024 * 1024
 IMAGE = ("node:24.14.0-bookworm-slim@sha256:"
          "4bd6219054c8bebcd26a66bfd8ca0bd6e1024b4b97474c59bb7ee3bbcbef4fe8")
 UNKNOWN = "unknown"
+# Linux: 240 collection + 60 pull + 15 create + 480 driver + 30 removal.
+# Reserve 75 seconds of the job for checkout, staging, reporting, and upload.
+COLLECTION_SECONDS = 240
+DRIVER_SECONDS = 480  # 11 ordinary calls, 120s startup, 10s port release, 20s overhead
 
 
 class Stop(Exception):
@@ -50,12 +54,13 @@ def select(tag, sha):
     require(version >= (1, 0, 0, False, 11), "unsupported_contract", "BLOCKED")
 
 
-def run(command, env, timeout=30, stdin=b"", cwd=None):
-    """Bound combined private output without buffering an unbounded pipe."""
+def run(command, env, timeout=30, stdin=b"", cwd=None, *, stdout_only=False):
+    """Bound private output. Discard diagnostics for machine-readable stdout."""
     with tempfile.TemporaryFile() as data, selectors.DefaultSelector() as selector:
         data.write(stdin)
         data.seek(0)
-        with subprocess.Popen(command, stdin=data, stdout=subprocess.PIPE, stderr=subprocess.STDOUT,
+        stderr = subprocess.DEVNULL if stdout_only else subprocess.STDOUT
+        with subprocess.Popen(command, stdin=data, stdout=subprocess.PIPE, stderr=stderr,
                               cwd=cwd, env=env, start_new_session=True) as child:
             deadline = time.monotonic() + timeout
             selector.register(child.stdout, selectors.EVENT_READ)
@@ -134,9 +139,10 @@ def recheck(before, after, root):
 def authenticate(root, tag, sha, env, exits):
     _, policy = release.verification_policy(tag, sha, REPO, ".github/workflows/release.yaml")
     names = release.expected_assets(tag)
-    for name in names[:-1]:
+    for i, name in enumerate(names[:-1]):
+        # The first subject can require a cold trust-root download.
         code, output = run([root / "tools/gh", "attestation", "verify", root / name,
-                            "--bundle", root / names[-1], *policy], env, cwd=root)
+                            "--bundle", root / names[-1], *policy], env, timeout=90 if i == 0 else 30, cwd=root)
         exits.append(code)
         if code:
             diagnostic = output.lower()
@@ -243,6 +249,9 @@ def observation(raw, tag, digest):
     cleanup = raw.get("cleanup")
     require(cleanup == "confirmed" if ok else cleanup in ("not_needed", "confirmed", "failed"), "cleanup")
     row = dict(result=result, failure=failure, cleanup=cleanup, steps=[])
+    user = raw.get("execution_user", UNKNOWN)
+    require(user == "non-root" or (not ok and user == UNKNOWN), "execution_user")
+    row["execution_user"] = user
     for key in ("node", "npm", "npx"):
         value = raw.get(key, UNKNOWN)
         require((not ok and value == UNKNOWN) or re.fullmatch(r"[0-9]{1,4}(\.[0-9]{1,4}){2}", value),
@@ -299,23 +308,23 @@ def host(report):
 def linux(binary, args, driver, env, report):
     docker = shutil.which("docker")
     require(docker, "docker_unavailable", "BLOCKED")
-    code, _ = run([docker, "pull", IMAGE], env, 120)
+    code, _ = run([docker, "pull", IMAGE], env, 60)
     require(code == 0, "image_unavailable", "BLOCKED")
     command = [docker, "create", "-i", "--network=bridge", "--user=1000:1000", "--cap-drop=ALL",
                "--security-opt=no-new-privileges", "--workdir=/tmp",
                "--mount", f"type=bind,src={binary},dst=/gridctl,readonly",
                "--entrypoint=/usr/local/bin/node", IMAGE, "-", "/gridctl", *args, os.readlink("/proc/self/ns/net")]
-    code, output = run(command, env)
+    code, output = run(command, env, 15, stdout_only=True)
     require(code == 0 and re.fullmatch(rb"[0-9a-f]{64}", output.strip()), "guest_create", "BLOCKED")
     guest = output.strip().decode()
     report["guest_cleanup"] = "failed"
     try:
-        return run([docker, "start", "-ai", guest], env, 480, driver)
+        return run([docker, "start", "-ai", guest], env, DRIVER_SECONDS, driver, stdout_only=True)
     finally:
         try:
-            code, _ = run([docker, "rm", guest], env)
+            code, _ = run([docker, "rm", guest], env, 15)
             if code:
-                code, _ = run([docker, "rm", "-f", guest], env)
+                code, _ = run([docker, "rm", "-f", guest], env, 15)
             if code == 0:
                 report["guest_cleanup"] = "confirmed"
         except Exception:
@@ -344,7 +353,7 @@ def execute(root, report):
                 and not (Path.home()/".docker/run/docker.sock").exists(), "engine_socket")
         node = shutil.which("node")
         require(node, "node_unavailable", "BLOCKED")
-        code, output = run([node, "-", binary, *args], env, 480, driver, cwd=root)
+        code, output = run([node, "-", binary, *args], env, DRIVER_SECONDS, driver, cwd=root, stdout_only=True)
     require(code == 0, "driver_exit", "BLOCKED")
     row = observation(json.loads(output), tag, digest)
     if row["commit"] != UNKNOWN:
@@ -383,7 +392,7 @@ def initial():
                              failure="none", steps=[], expected_verifier_exits=UNKNOWN, verifier_exits=[]),
                         dict(id="L01" if target == "linux" else "M01/hosted-cli", result="NOT RUN",
                              expected="healthy local process, two pins, Echo: hello from gridctl",
-                             failure="none", steps=[], cleanup=UNKNOWN, cli=UNKNOWN, daemon=UNKNOWN,
+                              failure="none", steps=[], cleanup=UNKNOWN, execution_user=UNKNOWN, cli=UNKNOWN, daemon=UNKNOWN,
                              installed_sha256=UNKNOWN, node=UNKNOWN, npm=UNKNOWN, npx=UNKNOWN)])
     return report
 
@@ -431,7 +440,7 @@ def main(mode):
         row = report["rows"][0]
         try:
             signal.signal(signal.SIGALRM, deadline)
-            signal.alarm(330)
+            signal.alarm(COLLECTION_SECONDS)
             root.mkdir()
             host(report)
             require(UNKNOWN not in (report["harness"], report["run_id"], report["attempt"]), "run_metadata")

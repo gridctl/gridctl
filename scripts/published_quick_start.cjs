@@ -4,11 +4,13 @@ const crypto = require('node:crypto')
 const {spawnSync} = require('node:child_process')
 const path = require('node:path')
 const net = require('node:net')
+const {performance} = require('node:perf_hooks')
 
 const hash = data => crypto.createHash('sha256').update(data).digest('hex')
 // Exact gridctl init output in demo, including comments, starting at rc.11.
 const scaffoldHash = '507f9d4b4829612818cb1db2fcdc5f332dfb1b5e087d0eb89b271a2ef870a741'
 const options = {timeout:30000, killSignal:'SIGKILL', maxBuffer:1024*1024, encoding:'utf8'}
+const readinessMs = 120000
 
 function check(ok) {
   if (!ok) throw new Error('contract')
@@ -36,8 +38,9 @@ function observe(report, version, source, port, run, scaffold, ready, released) 
   function cli(name, ...args) {
     stage = name
     const expected = name === 'validate' ? 2 : 0
-    const {status, stdout, stderr} = run(name, args)
+    const {status, stdout, stderr} = run(name, args, name === 'apply' ? readinessMs : options.timeout)
     report.steps.push({name, expected, observed:status ?? 'unknown'})
+    if (name === 'apply' && status === null) report.result = 'BLOCKED'
     if (status !== expected && name === 'apply' &&
         /registry\.npmjs\.org/.test(stderr+stdout) && /EAI_AGAIN|ENETUNREACH|E503/.test(stderr+stdout)) {
       report.result = 'BLOCKED'
@@ -65,9 +68,12 @@ function observe(report, version, source, port, run, scaffold, ready, released) 
     stage = 'scaffold'
     check(hash(scaffold()) === scaffoldHash)
     started = true
+    // Daemon-mode apply already waits for /ready. Share one startup budget.
+    const deadline = performance.now() + readinessMs
     cli('apply','apply','stack.yaml','--port',String(port))
     stage = 'readiness'
-    check(ready())
+    const remaining = Math.floor(deadline - performance.now())
+    check(remaining > 0 && ready(remaining))
     check(/^\s*everything\s+local-process\s+.*\shealthy\s*$/m.test(cli('status','status')))
     const status = JSON.parse(cli('structured','status','--json'))
     const gateway = status.gateways[0]
@@ -109,7 +115,7 @@ function observe(report, version, source, port, run, scaffold, ready, released) 
 
 // A separate bounded process lets the synchronous driver poll only /ready
 // and confirm that the same loopback port can be bound again after destroy.
-function probe(port, env, release) {
+function probe(port, env, release, timeout) {
   const code = release ? `
     const server = require('node:net').createServer()
     server.on('error', () => setTimeout(listen, 200))
@@ -126,7 +132,7 @@ function probe(port, env, release) {
       req.setTimeout(2000, () => req.destroy())
     }
     poll()`
-  return spawnSync(process.execPath, ['-e',code], {...options,env,timeout:release?10000:120000}).status === 0
+  return spawnSync(process.execPath, ['-e',code], {...options,env,timeout}).status === 0
 }
 
 async function freePort() {
@@ -154,6 +160,7 @@ async function main(report) {
   } else {
     check(process.platform === 'darwin' && process.arch === 'arm64')
   }
+  report.execution_user = 'non-root'
   report.installed_sha256 = hash(fs.readFileSync(binary))
   check(report.installed_sha256 === digest)
   const root = fs.mkdtempSync(process.cwd()+'/lab-')
@@ -179,10 +186,10 @@ async function main(report) {
       return fs.readFileSync(file)
     }
     delete report.failure
-    observe(report,version,source,port,(name,args) => {
+    observe(report,version,source,port,(name,args,timeout) => {
       check(hash(fs.readFileSync(binary)) === digest)
-      return spawnSync(binary,args,{...options,cwd,env})
-    },scaffold,()=>probe(port,env,false),()=>probe(port,env,true))
+      return spawnSync(binary,args,{...options,cwd,env,timeout})
+    },scaffold,timeout=>probe(port,env,false,timeout),()=>probe(port,env,true,10000))
   } finally {
     fs.rmSync(root,{recursive:true,force:true})
   }

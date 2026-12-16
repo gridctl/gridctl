@@ -107,6 +107,7 @@ class Identity(unittest.TestCase):
         with patch.object(smoke, "run", return_value=(0, b"")) as run:
             smoke.authenticate(self.root, TAG, SHA, {}, [])
             self.assertEqual(run.call_count, 12)
+            self.assertEqual([call.kwargs["timeout"] for call in run.call_args_list], [90]+[30]*11)
 
     def test_bounded_runner(self):
         with patch.dict(os.environ, GITHUB_ENV=SECRET, GH_TOKEN=SECRET):
@@ -114,6 +115,10 @@ class Identity(unittest.TestCase):
                                        smoke.private(self.root))
             self.assertEqual(status, 0)
             self.assertNotIn(SECRET.encode(), output)
+            status, output = smoke.run([sys.executable, "-c",
+                                        "import sys; print('warning', file=sys.stderr); print('{}')"],
+                                       {}, stdout_only=True)
+            self.assertEqual((status, output), (0, b"{}\n"))
             with self.assertRaisesRegex(smoke.Stop, "output_limit"):
                 smoke.run([sys.executable, "-c", "print('x'*2000000)"], {})
             with self.assertRaisesRegex(smoke.Stop, "timeout"):
@@ -199,6 +204,61 @@ class Identity(unittest.TestCase):
 
 
 class Observation(unittest.TestCase):
+    def test_execute(self):
+        with tempfile.TemporaryDirectory() as directory, patch.dict(os.environ, {}, clear=True), \
+                patch.object(Path, "home", return_value=Path(directory)), \
+                patch.object(tempfile, "gettempdir", return_value=directory), \
+                patch.object(smoke.shutil, "which", return_value="/bin/node"), \
+                patch.object(smoke, "run") as run:
+            root = Path(directory)
+            archive = root / "archive"
+            with tarfile.open(archive, "w:gz") as tar:
+                info = tarfile.TarInfo("gridctl")
+                info.size = 3
+                tar.addfile(info, io.BytesIO(b"abc"))
+            report = dict(target="mac", archive=archive.name, archive_sha256=smoke.release.digest(archive),
+                          tag=TAG, peeled_source=SHA)
+            with self.assertRaisesRegex(smoke.Stop, "archive_changed"):
+                smoke.execute(root, report | dict(archive_sha256="b"*64))
+            binary = root / "gridctl"
+            socket = root / ".docker/run/docker.sock"
+            socket.parent.mkdir(parents=True)
+            socket.touch()
+            with self.assertRaisesRegex(smoke.Stop, "engine_socket"):
+                smoke.execute(root, report)
+            socket.unlink()
+            binary.unlink()
+            with patch.dict(os.environ, DOCKER_HOST="remote"), self.assertRaisesRegex(smoke.Stop, "engine_remote"):
+                smoke.execute(root, report)
+            run.assert_not_called()
+            digest = smoke.release.digest(binary)
+            row = dict(result="PASS", cleanup="confirmed", cli=TAG[1:], daemon=TAG[1:], commit=SHA[:7],
+                       execution_user="non-root", installed_sha256=digest, node="24.14.0", npm="11.9.0", npx="11.9.0",
+                       steps=[dict(name=n, observed=2 if n == "validate" else 0) for n in smoke.COMMANDS])
+            for problem in ("", "commit_mismatch", "invalid", "executable_changed"):
+                binary.unlink()
+
+                def driver(command, env, timeout, stdin, cwd, stdout_only):
+                    self.assertEqual(command, ["/bin/node", "-", binary, digest, TAG[1:], SHA, "mac"])
+                    self.assertTrue(stdout_only)
+                    self.assertEqual(stdin, (ROOT / "scripts/published_quick_start.cjs").read_bytes())
+                    if problem == "executable_changed":
+                        binary.unlink()
+                        binary.write_bytes(b"other")
+                    if problem == "invalid":
+                        return 0, b"not JSON"
+                    return 0, json.dumps(row | (dict(commit="b"*7) if problem == "commit_mismatch" else {})).encode()
+
+                run.side_effect = driver
+                if problem == "invalid":
+                    with self.assertRaises(ValueError):
+                        smoke.execute(root, report)
+                elif problem:
+                    with self.assertRaisesRegex(smoke.Stop, problem):
+                        smoke.execute(root, report)
+                else:
+                    self.assertEqual(smoke.execute(root, report)["result"], "PASS")
+
     def test_guest_boundary(self):
         guest = b"b"*64
         with patch.object(smoke.shutil, "which", return_value="/bin/docker"), \
@@ -217,6 +277,9 @@ class Observation(unittest.TestCase):
             for flag in ("--privileged", "--env", "docker.sock", "--network=host", "--volume"):
                 self.assertNotIn(flag, " ".join(create))
             self.assertEqual(run.call_args_list[2].args[3], b"driver")
+            self.assertTrue(run.call_args_list[2].kwargs["stdout_only"])
+            self.assertLessEqual(smoke.COLLECTION_SECONDS + sum(
+                call.args[2] for call in run.call_args_list), 15*60-75)
             self.assertEqual(run.call_args.args[0], ["/bin/docker","rm","-f",guest.decode()])
             self.assertEqual(report["guest_cleanup"], "confirmed")
         with patch.object(smoke.shutil, "which", return_value=None):
@@ -238,7 +301,38 @@ class Observation(unittest.TestCase):
                     with self.assertRaises(smoke.Stop):
                         smoke.host(report)
 
+    def test_driver_main(self):
+        # Exercise stdin dispatch, lab setup, and the between-call digest check.
+        fixture = r"""
+Object.defineProperty(process, 'platform', {value:'darwin'})
+Object.defineProperty(process, 'arch', {value:'arm64'})
+Object.defineProperty(process.versions, 'node', {value:'24.14.0'})
+process.getuid = () => 501
+require('node:fs').existsSync = () => false
+require('node:child_process').spawnSync = (command, args, options) => {
+  if (command === 'npm' || command === 'npx') return {status:0,stdout:'11.9.0'}
+  if (args[0] !== 'version') throw Error('unexpected call')
+  require('node:fs').writeFileSync(command, 'changed')
+  return {status:0,stdout:'gridctl v1.0.0-rc.11\n  commit: aaaaaaa'}
+}
+"""
+        with tempfile.TemporaryDirectory() as directory:
+            root = Path(directory)
+            binary = root / "fixture"
+            binary.write_bytes(b"abc")
+            driver = (ROOT / "scripts/published_quick_start.cjs").read_text()
+            result = subprocess.run(["node", "-", binary, smoke.release.digest(binary), TAG[1:], SHA, "mac"],
+                                    input=fixture+driver, text=True, capture_output=True, cwd=root, timeout=15)
+            self.assertEqual(result.returncode, 0, result.stderr)
+            raw = json.loads(result.stdout)
+            self.assertEqual((raw["result"], raw["failure"], raw["execution_user"]), ("FAIL", "init", "non-root"))
+            self.assertEqual([step["name"] for step in raw["steps"]], ["version"])
+            self.assertEqual(list(root.iterdir()), [binary])
+
     def test_driver(self):
+        readme = (ROOT / "README.md").read_text()
+        blocks = {name: readme.split(f"<!-- quick-start:{name}-output -->\n```text\n")[1].split("```")[0]
+                  for name in ("status", "pins", "call")}
         template = (ROOT / "cmd/gridctl/initcmd.go").read_text().split("const stackTemplate = `")[1]
         scaffold = template.split("`\n\n// skillTemplate")[0].replace("%[1]s", "demo").replace(
             '` + "`', '`').replace('`" + `', '`')
@@ -246,6 +340,7 @@ class Observation(unittest.TestCase):
         program = driver.split("// Entry point")[0] + """
 const assert = require('node:assert/strict')
 const scaffold = """ + json.dumps(scaffold) + """
+const blocks = """ + json.dumps(blocks) + """
 const version = '1.0.0-rc.11'
 const source = 'a'.repeat(40)
 const secret = '/private/home?token=sentinel'
@@ -258,22 +353,24 @@ const warning = {field:'gateway.auth',severity:'warning',
                  message:'no authentication configured \\u2014 gateway is publicly accessible'}
 for (const problem of ['', 'version','commit','scaffold','exit0','exit1','errors','missing','extra',
                        'different','timeout','status','daemon','runtime','tool','pins','echo','destroy',
-                       'registry','apply']) {
+                       'registry','apply','killed']) {
   const calls = []
   const bad = name => problem === name
-  const run = (name, args) => {
+  const run = (name, args, timeout) => {
     calls.push(name)
+    assert.equal(timeout,name==='apply'?120000:30000)
+    if (name==='apply' && bad('killed')) return {status:null,stdout:'',stderr:''}
     const responses = {
       version:`gridctl v${bad('version')?'0':version}\\n  commit: ${bad('commit')?'bbbbbbb':'aaaaaaa'}\\n`,
       validate: JSON.stringify({valid:true,errorCount:+bad('errors'),warningCount:1,
         issues:bad('missing')?[]:bad('extra')?[warning,warning]:bad('different')?[{...warning,field:'x'}]:[warning]}),
-      status:bad('status')?'unhealthy':'everything local-process - 4 8 healthy',
+      status:bad('status')?'unhealthy':blocks.status,
       structured:JSON.stringify({gateways:[{name:'demo',port:9001,status:'running',binary_version:bad('daemon')?'0':version}],
         mcp_servers:[{name:'everything',stack:'demo',localProcess:true,healthy:true,private:secret,
           replicas:[{execution:{runtime:bad('runtime')?'docker':'process'}}]}]}),
-      search:bad('tool')?'':'1 matched, 1 shown everything__echo',
-      pins:bad('pins')?'':'everything 2 ✓ pinned',
-      echo:bad('echo')?'wrong':'Echo: hello from gridctl'
+      search:bad('tool')?'':'1 matched, 1 shown (substring match)\\n  everything__echo  Echoes input',
+      pins:bad('pins')?'':blocks.pins,
+      echo:bad('echo')?'wrong':blocks.call
     }
     const status = name==='validate'?(bad('exit0')?0:bad('exit1')?1:2):
       +(name==='apply' && (bad('registry')||bad('apply')) || name==='destroy' && bad('destroy'))
@@ -281,7 +378,12 @@ for (const problem of ['', 'version','commit','scaffold','exit0','exit1','errors
   }
   const report = {steps:[]}
   observe(report,version,source,9001,run,()=>bad('scaffold')?'evil':scaffold,()=>!bad('timeout'),()=>true)
-  assert.equal(report.result,!problem?'PASS':bad('registry')?'BLOCKED':'FAIL',problem)
+  assert.equal(report.result,!problem?'PASS':bad('registry')||bad('killed')?'BLOCKED':'FAIL',problem)
+  if (bad('killed')) {
+    assert.equal(report.failure,'apply')
+    assert.equal(report.steps.at(-2).observed,'unknown')
+    assert.equal(report.cleanup,'confirmed')
+  }
   assert.equal(calls.includes('destroy'),calls.includes('apply'))
   if (bad('scaffold')) assert(!calls.includes('apply'))
   assert(!JSON.stringify(report).includes(secret))
@@ -291,7 +393,12 @@ for (const problem of ['', 'version','commit','scaffold','exit0','exit1','errors
         result = subprocess.run(["node", "-e", program], capture_output=True, text=True, timeout=15)
         self.assertEqual(result.returncode, 0, result.stderr)
         row = json.loads(result.stdout)
-        row.update(node="24.14.0", npm="11.9.0", npx="11.9.0", installed_sha256=SHA+"a"*24)
+        row.update(node="24.14.0", npm="11.9.0", npx="11.9.0", installed_sha256=SHA+"a"*24,
+                   execution_user="non-root")
+        self.assertEqual(smoke.observation(row, TAG, "a"*64)["execution_user"], "non-root")
+        for user in (SECRET, "unknown", "root"):
+            with self.assertRaises(smoke.Stop):
+                smoke.observation(row | dict(execution_user=user), TAG, "a"*64)
         self.assertEqual(smoke.observation(row, TAG, "a"*64)["result"], "PASS")
         for change in (dict(steps=[]), dict(cleanup="unknown"), dict(node=SECRET), dict(installed_sha256="b"*64)):
             with self.assertRaises(smoke.Stop):
@@ -325,6 +432,8 @@ class Workflow(unittest.TestCase):
         self.assertEqual(text.count("GITHUB_TOKEN"), 1)
         self.assertEqual(steps[2]["env"], {"GITHUB_TOKEN": "${{ github.token }}"})
         self.assertIn("published_smoke.py collect", steps[2]["run"])
+        self.assertLessEqual(smoke.COLLECTION_SECONDS + 60*steps[3]["timeout-minutes"] +
+                             smoke.DRIVER_SECONDS, 60*(job["timeout-minutes"]-1))
         self.assertEqual(steps[3]["with"], {"architecture": "arm64", "node-version": "24.14.0",
                                             "package-manager-cache": False, "token": ""})
         self.assertIn("steps.identity.outcome == 'success'", steps[4]["env"]["SMOKE_READY"])

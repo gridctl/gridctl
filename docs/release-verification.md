@@ -21,6 +21,8 @@ Each job independently checks the tag, publication state, release ID, and exact 
 
 Each job has 15 minutes. Read the Actions summary and `published.json` (schema 1) in each `published-<run>-<attempt>-<runner>` artifact. The runner names are `ubuntu-24.04` and `macos-15`.
 
+Collection has four minutes. The driver gives `apply` and the following readiness probe a shared two minutes because `apply` already waits for the daemon. Other CLI calls have 30 seconds each. An interrupted `apply` without an exit code is BLOCKED with `observed: "unknown"`; check cleanup before retrying. The top-level `user` describes the runner. The execution row's `execution_user` must be `non-root` inside the Linux guest or on the native Mac.
+
 - Require `V01` PASS on both. Match `harness` to the dispatch commit and `requested_source` and `peeled_source` to the reviewed commit. Compare `tag`, `release_id`, and every asset's ID, size, and digest across reports.
 - On each platform, match `archive_sha256` to the digest after `sha256:` in the selected archive's `assets` entry. Match `staged_sha256` to the execution row's `installed_sha256`. The two platforms run different executables.
 - Require `L01` PASS in the non-root Linux amd64 Node 24 slim guest and `M01/hosted-cli` PASS on native macOS arm64. Check CLI and daemon versions, successful echo, destroy, port release, and lab cleanup. Linux also requires guest removal. The workflow uses Node 24.14.0; review the official `node:24.14.0-bookworm-slim` Linux amd64 manifest digest and the matching arm64 Node patch together when updating pins.
