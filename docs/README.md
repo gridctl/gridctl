@@ -20,7 +20,7 @@ New to gridctl? Read in this order:
 | Document | Description |
 |----------|-------------|
 | [Installation](installation.md) | One-liner install, package managers, container runtime detection, Podman setup, updating, user service, uninstalling |
-| [Release Verification](release-verification.md) | Authenticate archives before installation, inspect scoped inventories, and understand release coverage and maintainer recovery |
+| [Release Verification](release-verification.md) | Authenticate archives before installation, inspect inventories, run the [published release Quick Start](release-verification.md#published-release-quick-start), and recover failed releases |
 | [Quick Start](../README.md#quick-start) | Initialize a stack and call a live tool without a container engine |
 
 ## References

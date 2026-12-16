@@ -225,13 +225,13 @@ Your pull request should:
 
 Binary releases reuse these exact-commit gates before draft verification and publication. See [release verification and maintainer operations](docs/release-verification.md) for inventory scopes, credential boundaries, pin ownership, and recovery.
 
-Release-tooling changes also require the Python policy and scanner regressions. `task verify` runs that discovery once. It is not part of `task test`. With Python 3.11+, `jsonschema==4.23.0`, `PyYAML==6.0.3`, Bash, and jq available, run from the repository root:
+Release-tooling changes also require the Python policy and scanner regressions. `task verify` runs that discovery once. It is not part of `task test`. With Python 3.11+, `jsonschema==4.23.0`, `PyYAML==6.0.3`, Bash, jq, and Node.js on `PATH`, run from the repository root:
 
 ```bash
 PYTHONDONTWRITEBYTECODE=1 python3 -m unittest discover -s scripts -p 'test_*.py' -v
 ```
 
-These fixtures do not replace hosted release acceptance. The backend CI job runs them before the binary build and example validation.
+The backend CI job runs these fixtures before the binary build and example validation. Discovery invokes Node.js to test the Quick Start driver offline. After merge, maintainers run [Published release Quick Start](docs/release-verification.md#published-release-quick-start) separately for a public candidate and stable release. Local fixtures do not replace hosted acceptance.
 
 Changes to Homebrew cask generation also require the pinned Linux-x86_64 GoReleaser exercise. It is separate from Python discovery and must be invoked explicitly; follow the command and evidence limits in [release verification and maintainer operations](docs/release-verification.md#maintainer-operations).
 
