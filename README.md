@@ -125,8 +125,6 @@ The stack file and pins stay on disk. Run `gridctl apply stack.yaml` to start it
 
 ![gridctl routes allowed tool calls to MCP servers and blocks a GitHub file deletion. A separate path shows files moving from Git through the local registry to selected clients.](assets/architecture.gif)
 
-[View the static architecture diagram](assets/architecture.svg)
-
 Your AI assistant decides which tools to call. gridctl checks each call against your configured policies and rate limits before routing it to the appropriate MCP server. The dashboard and [CLI](docs/cli-reference.md#live-tools) use the same gateway, so you can test a policy before connecting an assistant.
 
 Separately, gridctl imports skills and instructions from Git into a local registry and syncs them to your selected clients.
