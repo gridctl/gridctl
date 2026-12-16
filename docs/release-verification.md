@@ -8,6 +8,32 @@ No first provenance-covered production version is assigned in advance. The first
 
 The installer, and a `gridctl upgrade` that downloads a release, still check SHA256 against the release's checksum file. A later upgrade that reuses a retained copy checks that copy's stored SHA256 and does not download the archive again. Homebrew uses its cask checksum. None automatically enforces this origin policy.
 
+## Published release Quick Start
+
+In `gridctl/gridctl`, an authorized maintainer can select **Actions > Published release Quick Start > Run workflow**. Select the default branch (`main`). Its event commit supplies the test code, even for a release that predates the workflow. This read-only check runs independently of publication. Normally wait for Release to finish. Release checks the public bytes before advancing Homebrew. A tap-only failure is a separate recovery task.
+
+Start with a published candidate, then repeat for stable with its own inputs:
+
+- `tag`: Enter `vMAJOR.MINOR.PATCH-rc.N` or `vMAJOR.MINOR.PATCH` with numeric components and no leading zeros. Versions below `v1.0.0-rc.11` return `V01` BLOCKED (`unsupported_contract`) before tool or asset downloads. Execution stays NOT RUN.
+- `source_sha`: Enter the independently reviewed 40-character lowercase hexadecimal commit. For example, in a trusted checkout, run `git rev-parse --verify 'refs/tags/v1.0.0-rc.11^{commit}'` and compare the peeled commit with the approved release source. Do not take the SHA solely from the downloaded inventory or substitute the workflow commit.
+
+Each job independently checks the tag, publication state, release ID, and exact asset set. It downloads public bytes, rechecks asset IDs, sizes, and SHA-256 digests, authenticates every non-bundle subject with the policy below, and checks the checksum file and inventory. This is point-in-time evidence. It does not establish immutability. Bootstrap requires the pinned CLI and SPDX schema downloads from `scripts/release-tools.py` and access to verifier trust roots.
+
+Each job has 15 minutes. Read the Actions summary and `published.json` (schema 1) in each `published-<run>-<attempt>-<runner>` artifact. The runner names are `ubuntu-24.04` and `macos-15`.
+
+Collection has four minutes. The driver gives `apply` and the following readiness probe a shared two minutes because `apply` already waits for the daemon. Other CLI calls have 30 seconds each. An interrupted `apply` without an exit code is BLOCKED with `observed: "unknown"`; check cleanup before retrying. The top-level `user` describes the runner. The execution row's `execution_user` must be `non-root` inside the Linux guest or on the native Mac.
+
+- Require `V01` PASS on both. Match `harness` to the dispatch commit and `requested_source` and `peeled_source` to the reviewed commit. Compare `tag`, `release_id`, and every asset's ID, size, and digest across reports.
+- On each platform, match `archive_sha256` to the digest after `sha256:` in the selected archive's `assets` entry. Match `staged_sha256` to the execution row's `installed_sha256`. The two platforms run different executables.
+- Require `L01` PASS in the non-root Linux amd64 Node 24 slim guest and `M01/hosted-cli` PASS on native macOS arm64. Check CLI and daemon versions, successful echo, destroy, port release, and lab cleanup. Linux also requires guest removal. The workflow uses Node 24.14.0; review the official `node:24.14.0-bookworm-slim` Linux amd64 manifest digest and the matching arm64 Node patch together when updating pins.
+- The executable generates the `demo` scaffold with `init`. The rc.11 README's repository example is absent from the archive. The harness checks the exact scaffold before apply, expects `validate` exit 2 with only `gateway.auth`, overrides the loopback port, and adds structured status to the README sequence. It checks healthy local-process execution, discovery, two pinned tools, and `Echo: hello from gridctl`. The exact `server-everything@2.4.0` selector does not lock transitive dependencies. Review the reported Node, npm, and npx versions.
+
+FAIL indicates a contradiction, such as a confirmed provenance mismatch. BLOCKED means prerequisites or evidence were unavailable, including an inconclusive verifier result. NOT RUN means no attempt. Only a passing `V01` permits extraction and token-free execution. A verified identity can stand alongside failed execution. Check `first_failure` separately from the execution row's `cleanup`, `lab_cleanup` at the report root, and Linux `guest_cleanup`. All applicable cleanup fields must say `confirmed` for a pass. Missing rows, skipped or canceled jobs, timeouts, and missing artifacts cannot qualify a release.
+
+For a transient failure, use **Re-run failed jobs** and confirm the successful sibling remains intact. The rerun uses the original harness and inputs and fetches and verifies the public assets again. Keep earlier attempts. Compare IDs and hashes across attempts before combining results. Escalate a moved tag or changed bytes; never repair a public release in place. Archive reviewed JSON and run URLs before expiration (30 days or the repository limit).
+
+Local fixtures and PR checks do not qualify either channel. Record the candidate and stable hosted runs separately, including failed-job retry evidence when needed. A green pair covers the standalone hosted CLI path only. Interactive first launch, quarantine and privacy prompts, Homebrew installation, linked hosts, and release approval still require separate operator checks.
+
 ## Verify Before Installing
 
 Use GitHub CLI 2.87.3 or later, obtained through an independently trusted package manager or the CLI project's authenticated distribution. Version 2.87.3 is the tested minimum on Linux and macOS. Do not bootstrap the verifier or trusted roots solely from the gridctl bundle being checked. Release tooling pins CLI 2.87.3 and its platform download digests in `scripts/release-tools.py`.
