@@ -97,6 +97,8 @@ The backend run lints `integration`-tagged files (`run.build-tags` in `.golangci
 
 Release tooling has separate Python policy/scanner tests: `PYTHONDONTWRITEBYTECODE=1 python3 -m unittest discover -s scripts -p 'test_*.py' -v` (Python 3.11+, jsonschema 4.23.0, PyYAML 6.0.3, Bash, and jq). These are not included in `task test`. They run once as part of `task verify`. Cask-generation changes also require the explicit pinned GoReleaser exercise on Linux-x86_64; it is intentionally outside discovered `test_*.py` files. Changes to the declarative post-install step or its Homebrew version floor require real Homebrew load and installation acceptance on the declared floor and current stable, including macOS behavior and the Linux platform guard. `.github/workflows/release.yaml` reuses all five exact-commit Gatekeeper jobs, assembles a draft with GoReleaser, validates the generated cask contract and Ruby syntax before preparation and signing, verifies it on Linux/macOS, publishes, and only then advances Homebrew. See `docs/release-verification.md` for the generator command, external verification, immutable-mode prerequisites, and recovery; local fixtures do not replace hosted acceptance. The Python runtime image recipe is validated by `task images:python-runtime`; hosted amd64/arm64 acceptance is `.github/workflows/mcp-runtime-python.yaml`.
 
+The manual `published-quick-start.yaml` workflow independently verifies an exact public tag and reviewed peeled commit on Linux amd64 and macOS arm64. `scripts/test_published_smoke.py` runs offline in Python discovery with Node on PATH. Candidate and stable hosted qualification are post-merge maintainer operations in `docs/release-verification.md`.
+
 ## Code architecture
 
 The shape of the codebase from the outside in:
@@ -362,7 +364,8 @@ scripts/            Build/test helpers and release tooling: release.py owns gate
                     and tap policy; release-tools.py pins executables and the SPDX schema; check_goreleaser_cask.py runs
                     the explicit production-derived cask generator regression, while validate_generated_cask.py owns its
                     output contract; release-acceptance.py exercises authorized sandbox releases. mcp_runtime_python.py
-                    owns the Python runtime image recipe, tag, and evidence policy. Discovered test_*.py files cover local
+                    owns the Python runtime image recipe, tag, and evidence policy. published_smoke.py authenticates
+                    public assets and reports the token-free published_quick_start.cjs observations. Discovered test_*.py files cover local
                     policy and validator regressions without invoking GoReleaser.
                     example-stacks.sh is the sourced helper that lists runnable example stacks and holds the non-stack exclusions.
                     validate-examples.sh runs gridctl validate on each; check-example-refs.sh enforces pinned or excepted

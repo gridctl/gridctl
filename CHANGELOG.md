@@ -4,6 +4,10 @@ All notable changes to gridctl will be documented in this file.
 
 ## [Unreleased]
 
+### Added
+
+- Maintainers can run [Published release Quick Start](docs/release-verification.md#published-release-quick-start) to verify a public tag and reviewed commit and test the standalone CLI on Linux amd64 and macOS arm64.
+
 ### Removed
 
 - **Breaking:** Starting in v1.0.0-rc.12, `/api/vault` and its subtree return `410 Gone` after middleware checks, with the JSON error `{"error":"/api/vault was removed in v1.0.0-rc.12; use /api/var"}` (`HEAD` has no body). This ships in the next 1.0.0 release candidate under Article VIII.
