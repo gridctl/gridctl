@@ -2,6 +2,7 @@ import { createElement, memo } from 'react';
 import { Handle, Position } from '@xyflow/react';
 import { Terminal, Box, Hash, Globe, Wifi, Server, Cpu, KeyRound, HeartPulse, FileJson, FileOutput, Filter, ChevronRight, ChevronDown, Power, ArrowUp, ArrowDown } from 'lucide-react';
 import { cn } from '../../lib/cn';
+import { metadataLines } from '../../lib/graph/utils';
 import { PinDriftLink } from './PinDriftLink';
 import { COMPACT_GLYPH_COLORS, COMPACT_GLYPH_ICONS } from './compactGlyphs';
 import {
@@ -78,9 +79,6 @@ const CustomNode = memo(({ data, selected }: CustomNodeProps) => {
   // Choose icon - Globe for external, Cpu for local process, KeyRound for SSH, FileJson for OpenAPI, Terminal for container-based
   const Icon = isServer ? (isExternal ? Globe : isLocalProcess ? Cpu : isSSH ? KeyRound : isOpenAPI ? FileJson : Terminal) : Box;
 
-  // Get transport info for MCP servers
-  const transport = isServer ? (data as MCPServerNodeData).transport : null;
-  const transportIcon = createElement(getTransportIcon(transport), { size: 11 });
   const toolCount = isServer ? (data as MCPServerNodeData).toolCount : null;
   const replicaCount = isServer ? (data as MCPServerNodeData).replicaCount ?? 1 : 1;
   const autoscale = isServer ? (data as MCPServerNodeData).autoscale : undefined;
@@ -309,65 +307,46 @@ const CustomNode = memo(({ data, selected }: CustomNodeProps) => {
             </div>
           )}
 
-          {/* Transport + Format + Tool count (for MCP servers) */}
-          {isServer && transport && (
-            <div className="flex items-center justify-between text-xs pt-1">
-              <div className="flex items-center gap-1.5">
-                <div className={cn(
-                  'flex items-center gap-1.5 px-2 py-1 rounded-md',
-                  getTransportColorClasses(transport)
-                )}>
-                  {transportIcon}
-                  <span className="uppercase text-3xs tracking-wider font-medium">
-                    {transport}
-                  </span>
+          {isServer && data.transport && (
+            <div className="flex flex-col gap-1 text-xs pt-1 whitespace-nowrap">
+              {metadataLines(data).map(({ items }, index) => (
+                <div key={index} className="flex items-center gap-1.5 [&>*]:shrink-0 [&>div+span]:ml-auto">
+                  {items.map(({ kind, text, title }) => {
+                    switch (kind) {
+                      case 'transport':
+                        return (
+                          <div key={kind} className={cn('flex items-center gap-1.5 px-2 py-1 rounded-md', getTransportColorClasses(data.transport))}>
+                            {createElement(getTransportIcon(data.transport), { size: 11 })}
+                            <span className="uppercase text-3xs tracking-wider font-medium">{text}</span>
+                          </div>
+                        );
+                      case 'format':
+                        return (
+                          <div key={kind} className="flex items-center gap-1 px-2 py-1 rounded-md bg-secondary/10 text-secondary">
+                            <FileOutput size={10} />
+                            <span className="uppercase text-3xs tracking-wider font-medium">{text}</span>
+                          </div>
+                        );
+                      case 'whitelist':
+                        return (
+                          <span
+                            key={kind}
+                            className="flex items-center gap-1 px-1.5 py-0.5 rounded-md bg-primary/10 text-primary text-3xs font-mono"
+                            title="Curated tool whitelist"
+                            aria-label={`Curated whitelist: ${data.toolWhitelist?.length} of ${toolCount ?? 0} tools`}
+                          >
+                            <Filter size={9} />
+                            {text}
+                          </span>
+                        );
+                      case 'count':
+                        return <span key={text} className="text-text-secondary font-mono text-2xs" title={title}>{text}</span>;
+                      case 'capability':
+                        return <span key={text} className="text-3xs uppercase tracking-wider text-tertiary-light">{text}</span>;
+                    }
+                  })}
                 </div>
-                {isServer && (data as MCPServerNodeData).outputFormat && (data as MCPServerNodeData).outputFormat !== 'json' && (
-                  <div className="flex items-center gap-1 px-2 py-1 rounded-md bg-secondary/10 text-secondary">
-                    <FileOutput size={10} />
-                    <span className="uppercase text-3xs tracking-wider font-medium">
-                      {(data as MCPServerNodeData).outputFormat}
-                    </span>
-                  </div>
-                )}
-              </div>
-              <div className="flex items-center gap-1.5">
-                {/* Curated-whitelist badge: present only when the stack YAML
-                    has a non-empty tools: field for this server. Signals that
-                    the operator has narrowed the tool surface from the full
-                    set the server advertised. */}
-                {isServer && ((data as MCPServerNodeData).toolWhitelist?.length ?? 0) > 0 && (
-                  <span
-                    className="flex items-center gap-1 px-1.5 py-0.5 rounded-md bg-primary/10 text-primary text-3xs font-mono"
-                    title="Curated tool whitelist"
-                    aria-label={`Curated whitelist: ${(data as MCPServerNodeData).toolWhitelist?.length ?? 0} of ${toolCount ?? 0} tools`}
-                  >
-                    <Filter size={9} />
-                    {(data as MCPServerNodeData).toolWhitelist?.length ?? 0}/{toolCount ?? 0}
-                  </span>
-                )}
-                {toolCount !== null && toolCount !== undefined && (
-                  <span className="text-text-secondary font-mono text-2xs">
-                    {toolCount} tools
-                  </span>
-                )}
-                {isServer && ((data as MCPServerNodeData).promptCount ?? 0) > 0 && (
-                  <span className="text-text-secondary font-mono text-2xs" title="Downstream prompts">
-                    {(data as MCPServerNodeData).promptCount} prompts
-                  </span>
-                )}
-                {isServer && ((data as MCPServerNodeData).mcpResourceCount ?? 0) > 0 && (
-                  <span className="text-text-secondary font-mono text-2xs" title="MCP resources, not stack infrastructure">
-                    {(data as MCPServerNodeData).mcpResourceCount} MCP resources
-                  </span>
-                )}
-                {isServer && (data as MCPServerNodeData).capabilities?.prompts && (
-                  <span className="text-3xs uppercase tracking-wider text-tertiary-light">prompts</span>
-                )}
-                {isServer && (data as MCPServerNodeData).capabilities?.resources && (
-                  <span className="text-3xs uppercase tracking-wider text-tertiary-light">resources</span>
-                )}
-              </div>
+              ))}
             </div>
           )}
 

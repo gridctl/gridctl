@@ -122,6 +122,33 @@ describe('CustomNode', () => {
     expect(screen.getByText('5 tools')).toBeInTheDocument();
   });
 
+  const capabilities = {
+    prompts: true, resources: true, resourcesSubscribe: false, resourcesListChanged: false, toolsListChanged: false,
+  };
+
+  it('keeps zero tools and capabilities independent of catalog counts', () => {
+    useUIStore.setState({ compactCards: false });
+    render(<CustomNode data={makeServerData({ toolCount: 0, promptCount: 0, mcpResourceCount: 0, capabilities })} />);
+    expect(screen.getByText('0 tools')).toBeVisible();
+    expect(screen.queryByText('0 prompts')).toBeNull();
+    expect(screen.queryByText('0 MCP resources')).toBeNull();
+    expect(screen.getByText('prompts')).toBeVisible();
+    expect(screen.getByText('resources')).toBeVisible();
+  });
+
+  it('keeps curated and downstream labels on a crowded full card', () => {
+    useUIStore.setState({ compactCards: false });
+    render(<CustomNode data={makeServerData({
+      toolCount: 128, promptCount: 12, mcpResourceCount: 34, capabilities,
+      outputFormat: 'toon', toolWhitelist: ['read'],
+    })} />);
+    const badge = screen.getByLabelText('Curated whitelist: 1 of 128 tools');
+    expect(badge).toHaveTextContent('1/128');
+    expect(badge).toHaveAttribute('title', 'Curated tool whitelist');
+    expect(screen.getByText('12 prompts')).toHaveAttribute('title', 'Downstream prompts');
+    expect(screen.getByText('34 MCP resources')).toHaveAttribute('title', 'MCP resources, not stack infrastructure');
+  });
+
   it('displays transport type', () => {
     render(<CustomNode data={makeServerData({ transport: 'stdio' })} />);
     expect(screen.getByText('stdio')).toBeInTheDocument();

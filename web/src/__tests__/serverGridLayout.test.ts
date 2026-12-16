@@ -2,7 +2,7 @@ import { describe, expect, it } from 'vitest';
 import type { Node } from '@xyflow/react';
 
 import { chooseServerColumns, createButterflyEngine } from '../lib/graph/butterfly';
-import { estimateFullCardHeight, getNodeDimensions } from '../lib/graph/utils';
+import { estimateFullCardHeight, getNodeDimensions, metadataLines } from '../lib/graph/utils';
 import {
   createClientNodes,
   createGatewayNode,
@@ -280,23 +280,28 @@ describe('estimateFullCardHeight', () => {
     expect(card(server('a', { enabled: false, healthy: false }))).toBe(75 + 43 + 27 + 32 + 20);
   });
 
-  it('sizes the transport row by whether its labels fit on one line', () => {
+  it('budgets the tallest item on each metadata line and the gaps between lines', () => {
     const rest = 75 + 43 + 16 + 29 + 30;
     // a format chip and whitelist badge still fit beside the tool count
     expect(card(server('a', { outputFormat: 'csv', toolWhitelist: ['read'] }))).toBe(rest + 27);
-    // tool, prompt, and MCP resource counts overflow, so a count label breaks
-    expect(card(server('a', { toolCount: 12, promptCount: 3, mcpResourceCount: 4 }))).toBe(rest + 35);
-    expect(card(server('a', {
+    expect(card(server('a', { toolCount: 12, promptCount: 3, mcpResourceCount: 4 }))).toBe(rest + 27 + 4 + 17);
+    const dense = server('a', {
       toolCount: 128, promptCount: 12, mcpResourceCount: 34,
       capabilities: {
         prompts: true, resources: true, resourcesSubscribe: false, resourcesListChanged: false, toolsListChanged: false,
       },
       outputFormat: 'toon', toolWhitelist: ['read'],
-    }))).toBe(rest + 35);
-    // a hyphenated transport chip breaks itself, the taller of the two
+    });
+    const lines = metadataLines(createMCPServerNodes([dense])[0].data);
+    expect(lines.map((line) => line.items.map((item) => item.text))).toEqual([
+      ['http', 'toon', '1/128'], ['128 tools', '12 prompts'], ['34 MCP resources', 'prompts'], ['resources'],
+    ]);
+    expect(card(dense)).toBe(rest + 27 + 17 + 17 + 15 + 3 * 4);
+    expect(card(server('a', { toolCount: 0, capabilities: dense.capabilities }))).toBe(rest + 27 + 4 + 15);
+    expect(card(server('a', { transport: 'stdio', capabilities: { ...dense.capabilities!, prompts: false } }))).toBe(rest + 27);
     const streamable = { transport: 'streamable-http' as MCPServerStatus['transport'] };
     expect(card(server('a', { ...streamable, toolCount: 2 }))).toBe(rest + 27);
-    expect(card(server('a', { ...streamable, toolCount: 12, promptCount: 3 }))).toBe(rest + 41);
+    expect(card(server('a', { ...streamable, toolCount: 12, promptCount: 3 }))).toBe(rest + 27 + 4 + 17);
     // the json format renders no chip
     expect(card(server('a', { outputFormat: 'json', toolCount: 12, promptCount: 3 }))).toBe(rest + 27);
   });

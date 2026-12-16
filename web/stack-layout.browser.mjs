@@ -10,7 +10,9 @@ import { createServer } from 'vite';
 // the first grid slots in bucket order, and in full mode each card's rendered
 // height is within the layout's estimate. Gateway-to-server edge samples must
 // miss every non-target card, and the check fails if it does not sample one
-// such edge per server card. It prints the fit zoom per case.
+// such edge per server card. Four linked clients and four servers exercise
+// dense metadata at 100% and 125%. Full-card text and chips must fit inside
+// the padding and miss handles, peer items, other rows, and sampled paths.
 // CHROMIUM_EXECUTABLE optionally names a browser binary when the Playwright
 // browser cache does not match the installed Playwright version.
 const { chromium } = await import(pathToFileURL(resolve(process.argv[2])).href);
@@ -40,8 +42,7 @@ function server(i) {
   if (UNHEALTHY.has(i)) return { ...base, healthy: false, healthError: 'connection refused' };
   if (NEEDS_AUTH.has(i)) return { ...base, external: true, healthy: false, authStatus: 'needs_auth' };
   if (DISABLED.has(i)) return { ...base, enabled: false, healthy: false };
-  // Fuller transport rows: the chip breaks at its hyphen, the count labels
-  // break, and a format chip with a whitelist badge that stays on one line.
+  // Exercise whole hyphenated chips, dense counts, and a single-line CSV row.
   if (i === 2) return { ...base, transport: 'streamable-http', toolCount: 12, promptCount: 3, mcpResourceCount: 4 };
   if (i === 4) {
     return {
@@ -158,11 +159,90 @@ async function measure() {
   return { zoom, cards: rects('mcp-'), resources: rects('resource-'), edges };
 }
 
+// Read visible text independently of the renderer's line plan. Range fragments
+// and transformed element boxes are both in viewport pixels.
+async function metadata(servers) {
+  const { metadataLines } = await import('/src/lib/graph/utils.ts');
+  const boxes = [];
+  for (const s of servers) {
+    const card = document.querySelector(`.react-flow__node[data-id="mcp-${s.name}"]`);
+    const body = card.querySelector('.p-3.space-y-2\\.5');
+    const row = [...body.children].find((el) => el.querySelector('span')?.textContent === s.transport);
+    const expected = [
+      s.transport, s.outputFormat !== 'json' && s.outputFormat, s.toolWhitelist?.length && `${s.toolWhitelist.length}/${s.toolCount}`,
+      `${s.toolCount} tools`, s.promptCount && `${s.promptCount} prompts`,
+      s.mcpResourceCount && `${s.mcpResourceCount} MCP resources`,
+      s.capabilities?.prompts && 'prompts', s.capabilities?.resources && 'resources',
+    ].filter(Boolean);
+    if (!row) throw Error(`${s.name}: missing metadata`);
+    const walker = document.createTreeWalker(row, NodeFilter.SHOW_TEXT);
+    const items = [];
+    while (walker.nextNode()) {
+      const el = walker.currentNode.parentElement;
+      if (!walker.currentNode.textContent.trim() || items.includes(el)) continue;
+      if (!el.checkVisibility({ opacityProperty: true, visibilityProperty: true }) || el.closest('[aria-hidden=true]')) {
+        throw Error(`${s.name}: hidden ${el.textContent}`);
+      }
+      items.push(el);
+    }
+    const labels = items.map((el) => el.textContent);
+    if (JSON.stringify(labels) !== JSON.stringify(expected)) throw Error(`${s.name}: expected ${expected}, got ${labels}`);
+    const bounds = body.getBoundingClientRect();
+    const zoom = bounds.width / body.offsetWidth;
+    const pad = parseFloat(getComputedStyle(body).paddingLeft) * zoom;
+    const handles = [...card.querySelectorAll('.react-flow__handle')];
+    if (handles.length !== 2) throw Error(`${s.name}: missing handle`);
+    const obstacles = [...handles, ...[...body.children].filter((el) => el !== row)].map((el) => el.getBoundingClientRect());
+    const peers = [];
+    const fragments = [];
+    for (const el of items.toReversed()) {
+      const label = `${s.name}: ${el.textContent}`;
+      const range = document.createRange();
+      range.selectNodeContents(el);
+      const text = [...range.getClientRects()].filter((r) => r.width && r.height);
+      if (!text.length) throw Error(`${label}: empty text`);
+      const chip = el.parentElement.querySelector(':scope > svg') ? el.parentElement : el;
+      const parts = [...text, chip.getBoundingClientRect()];
+      for (const r of parts) {
+        if (r.left < bounds.left + pad - 0.01 || r.right > bounds.right - pad + 0.01 ||
+            r.top < bounds.top + pad - 0.01 || r.bottom > bounds.bottom - pad + 0.01) {
+          throw Error(`${label}: outside padded body (${r.left}..${r.right}, expected ${bounds.left + pad}..${bounds.right - pad})`);
+        }
+        if ([...obstacles, ...peers].some((b) => r.left < b.right && b.left < r.right && r.top < b.bottom && b.top < r.bottom)) {
+          throw Error(`${label}: overlaps a handle, row, or peer`);
+        }
+        boxes.push({ label, left: r.left, top: r.top, right: r.right, bottom: r.bottom });
+      }
+      if (text.some((r) => r.top >= text[0].bottom || r.bottom <= text[0].top)) throw Error(`${label}: split item`);
+      fragments.unshift(text[0]);
+      peers.push(...parts);
+    }
+    let previousBottom = -Infinity;
+    for (const line of metadataLines(s)) {
+      const rects = fragments.splice(0, line.items.length);
+      const top = Math.max(...rects.map((r) => r.top));
+      const bottom = Math.min(...rects.map((r) => r.bottom));
+      if (rects.length !== line.items.length || top >= bottom || top <= previousBottom) {
+        throw Error(`${s.name}: rendered lines differ from the height plan`);
+      }
+      previousBottom = bottom;
+    }
+    if (fragments.length) throw Error(`${s.name}: unplanned text`);
+    if (['local-a', 's06'].includes(s.name) && Math.max(...peers.map((r) => r.top)) >= Math.min(...peers.map((r) => r.bottom))) {
+      throw Error(`${s.name}: simple metadata wrapped`);
+    }
+    if (body.getBoundingClientRect().bottom > body.parentElement.getBoundingClientRect().bottom + 0.01) {
+      throw Error(`${s.name}: body exceeds transition wrapper`);
+    }
+  }
+  return boxes;
+}
+
 // Sample each gateway-to-server path. A sample inside a non-target server or
 // resource card, inset by 2 px, is a crossing. sampled counts edges that were
 // actually walked. Callers fail when it does not equal the server count, so a
 // missing id, path, or screen transform cannot pass.
-async function edgeHits() {
+async function edgeHits(metadataBoxes) {
   const inset = 2;
   const cards = [...document.querySelectorAll('.react-flow__node')]
     .filter((el) => el.dataset.id?.startsWith('mcp-') || el.dataset.id?.startsWith('resource-'))
@@ -185,6 +265,8 @@ async function edgeHits() {
     for (let i = 0; i <= samples; i++) {
       const p = path.getPointAtLength((len * i) / samples);
       const pt = new DOMPoint(p.x, p.y).matrixTransform(ctm);
+      const item = metadataBoxes.find((r) => pt.x >= r.left && pt.x <= r.right && pt.y >= r.top && pt.y <= r.bottom);
+      if (item) throw Error(`${id} crosses ${item.label}`);
       for (const card of cards) {
         if (card.id === target) continue;
         if (pt.x >= card.left && pt.x <= card.right && pt.y >= card.top && pt.y <= card.bottom) {
@@ -234,14 +316,15 @@ try {
     const button = page.getByRole('button', { name: other, exact: true });
     if (await button.count()) await button.click();
     await page.getByRole('button', { name: want, exact: true }).waitFor();
+    await page.evaluate(() => document.fonts.ready.then(() => true));
     await stableNodes(page);
   }
 
   const wrapServers = [
-    { name: 'ext-a', transport: 'http', endpoint: 'http://127.0.0.1:9/a', external: true, initialized: true, healthy: true, toolCount: 2, tools: ['read', 'write'] },
-    { name: 'ext-b', transport: 'http', endpoint: 'http://127.0.0.1:9/b', external: true, initialized: true, healthy: true, toolCount: 155, capabilities: { prompts: true, resources: true } },
-    { name: 'local-a', transport: 'stdio', initialized: true, healthy: true, toolCount: 2, tools: ['read', 'write'] },
-    { name: 'local-b', transport: 'stdio', containerId: 'c0ffee000002', initialized: true, healthy: true, toolCount: 2, tools: ['read', 'write'] },
+    { ...server(4), name: 'ext-a', endpoint: 'http://127.0.0.1:9/a', external: true },
+    { name: 'ext-b', transport: 'http', endpoint: 'http://127.0.0.1:9/b', external: true, initialized: true, healthy: true, toolCount: 148, promptCount: 0, mcpResourceCount: 26, capabilities: { prompts: true, resources: true } },
+    { name: 'local-a', transport: 'stdio', initialized: true, healthy: true, toolCount: 2, tools: ['read', 'write'], capabilities: { resources: true } },
+    { name: 'local-b', transport: 'stdio', containerId: 'c0ffee000002', initialized: true, healthy: true, toolCount: 2, tools: ['read', 'write'], promptCount: 3, mcpResourceCount: 4 },
   ];
   const wrapClients = [0, 1, 2, 3].map((i) => ({
     name: `Client ${i}`, slug: `client-${i}`, detected: true, linked: true, transport: 'http',
@@ -279,15 +362,24 @@ try {
         }
       }
       if (!compact) {
+        const warnings = await page.locator('.react-flow__node:has-text("Schema drift detected")').evaluateAll(
+          (nodes) => nodes.map((n) => n.dataset.id).sort(),
+        );
+        assert.deepEqual(warnings, [...caseDrift].map((name) => `mcp-${name}`).sort(), where);
+        assert.equal(await page.evaluate(() => parseFloat(getComputedStyle(document.documentElement).fontSize)), 16 * scale / 100, where);
         const xs = new Set(m.cards.map((c) => Math.round(c.left)));
-        check(xs.size >= 2, `${where}: server cards are not in two columns`, [...xs]);
+        check(xs.size === 2, `${where}: server cards are not in two columns`, [...xs]);
+        const dense = m.cards.find((c) => c.id === 'mcp-ext-a');
+        check(Math.round(dense.left) === Math.min(...xs) && m.cards.some((c) =>
+          c.left > dense.right && c.top < dense.bottom && dense.top < c.bottom), `${where}: missing dense neighbor`, m.cards);
         for (const card of m.cards) {
           const rendered = card.height / m.zoom;
           check(rendered <= card.estimate + 0.5, `${where}: ${card.id} renders above its estimate`, card);
           check(card.estimate - rendered <= 24, `${where}: ${card.id} estimate is more than 24 px above the render`, card);
         }
       }
-      const edges = await page.evaluate(edgeHits);
+      const boxes = compact ? [] : await page.evaluate(metadata, wrapServers);
+      const edges = await page.evaluate(edgeHits, boxes);
       check(edges.sampled === wrapServers.length, `${where}: sampled ${edges.sampled} gateway-to-server edges, want ${wrapServers.length}`, edges);
       check(edges.hits.length === 0, `${where}: gateway-to-server edge crosses a card`, edges.hits);
       summary.push(`${where}: ${new Set(m.cards.map((c) => Math.round(c.left))).size} columns, fit zoom ${m.zoom.toFixed(3)}`);
@@ -337,7 +429,8 @@ try {
         { expected: EXPECTED_FIRST, actual: order.slice(0, EXPECTED_FIRST.length + 2) },
       );
       const columns = new Set(m.cards.map((c) => round(c.left))).size;
-      const edges = await page.evaluate(edgeHits);
+      const boxes = compact ? [] : await page.evaluate(metadata, fixtureServers());
+      const edges = await page.evaluate(edgeHits, boxes);
       check(edges.sampled === size, `${where}: sampled ${edges.sampled} gateway-to-server edges, want ${size}`, edges);
       check(edges.hits.length === 0, `${where}: gateway-to-server edge crosses a card`, edges.hits);
 
