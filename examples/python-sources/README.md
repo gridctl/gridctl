@@ -1,6 +1,6 @@
 # Python source containers
 
-Gridctl can generate a container image for an exact public PyPI release or a
+gridctl can generate a container image for an exact public PyPI release or a
 packaged Python project in a Git or local source. Docker or Podman performs the
 build; host Python and uv are not required.
 
@@ -39,7 +39,7 @@ reports whether the resulting image is already cached.
 | `time` | `src/time` in the official MCP servers Git repository | Full commit SHA | Answers time and timezone queries locally |
 
 Both packages expose one console script, so neither server needs an explicit
-`command`. Gridctl builds both as non-root stdio containers and publishes no
+`command`. gridctl builds both as non-root stdio containers and publishes no
 host ports.
 
 These examples omit `execution`, so a generated non-root image does not imply read-only filesystems, finite cgroup limits, or denied networking. Opt into the [execution profile](../../docs/execution.md) separately with explicit numeric UID/GID. Fetch requires the visible `network: connected` exception for runtime web requests; runtime networking never restricts package downloads during the image build.
@@ -85,7 +85,7 @@ Both forms require static package metadata in `pyproject.toml` or `setup.py`.
 Omit `dockerfile` to generate the image. Setting a non-empty `dockerfile`
 explicitly selects that custom Dockerfile instead.
 
-To derive from Gridctl's Python runtime base instead of the generated
+To derive from gridctl's Python runtime base instead of the generated
 template, use a custom Dockerfile or a digest-pinned `image:`. The base is
 not a ready MCP server and is not applied to these generated examples. See
 [Python MCP runtime base](../../docs/mcp-runtime-python.md) and

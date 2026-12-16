@@ -10,7 +10,11 @@ Consider this change plan:
 
 The plan describes rollback but gives no evidence that anyone tested it.
 
-Put the review checklist, reviewer, and naming rule in one Git commit. Then switch roles and check which files a teammate gets. This exercise needs Gridctl, Git 2.28 or later, and a POSIX shell with `mktemp`. It needs no Gridctl checkout, gateway, credentials, or installed assistant.
+Put the review checklist, reviewer, and naming rule in one Git commit. Then switch roles and check which files a teammate gets. This exercise needs gridctl, Git 2.28 or later, and a POSIX shell with `mktemp`. It needs no gridctl checkout, gateway, credentials, or installed assistant.
+
+The demo imports a tagged revision and shows which files each client receives. The exercise below uses the commit SHA directly.
+
+![A teammate imports the change-review pack, sees that OpenCode drops the agent's tools field, and checks the projected files with gridctl pack status.](../assets/demos/change-review.gif)
 
 ### Open a disposable shell
 
@@ -165,7 +169,7 @@ fi
 
 `change-review` should be absent from pack status. The unrelated note survives, and so does the compiled rule. In a real home, inspect `gridctl ctx status`. `gridctl ctx sync` refreshes compiled instructions with remaining fragments. When none remain, it reports `fragments mode is active but no fragments exist` and leaves the old text in place.
 
-Use [context removal](global-context.md#removal) with `gridctl ctx unsync cline` only to withdraw all Gridctl-managed context for that client. Pack removal doesn't reverse migration, clear approvals, or undo independent links.
+Use [context removal](global-context.md#removal) with `gridctl ctx unsync cline` only to withdraw all gridctl-managed context for that client. Pack removal doesn't reverse migration, clear approvals, or undo independent links.
 
 Discard the disposable homes and origin, then return to your original shell:
 
@@ -213,7 +217,7 @@ Exit 1 indicates a stale or unresolved lock. [Refresh the lock](#lock-file) afte
 
 ## Install a reviewed pack
 
-Review the pack repository and its source lock. The sample requires Gridctl `>=1.0.0-rc.5`. Check that you can access each repository and have the target clients installed. If the pack includes a stack, check its runtime, local values, credentials, and port before starting it.
+Review the pack repository and its source lock. The sample requires gridctl `>=1.0.0-rc.5`. Check that you can access each repository and have the target clients installed. If the pack includes a stack, check its runtime, local values, credentials, and port before starting it.
 
 Replace `<repo-url>` below with your pack's repository URL. Use `--ref` to select the commit you reviewed. For locked sources, add `--locked` to both `pack add` commands so a stale or missing lock stops the import.
 

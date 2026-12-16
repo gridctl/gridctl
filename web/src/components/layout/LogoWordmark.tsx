@@ -12,7 +12,7 @@ export function LogoWordmark({ className }: { className?: string }) {
       viewBox="0 0 1125 374.999991"
       preserveAspectRatio="xMidYMid meet"
       role="img"
-      aria-label="Gridctl"
+      aria-label="gridctl"
       xmlns="http://www.w3.org/2000/svg"
     >
       <defs>

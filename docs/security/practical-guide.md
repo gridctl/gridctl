@@ -1,6 +1,6 @@
 # Practical Security Guide
 
-Start with a private gateway, enable authentication, and give each downstream server only the credentials and host access its work requires. Gridctl operates with your authority over local files and the container runtime. Treat an imported server, skill, or pack as software you are choosing to run.
+Start with a private gateway, enable authentication, and give each downstream server only the credentials and host access its work requires. gridctl operates with your authority over local files and the container runtime. Treat an imported server, skill, or pack as software you are choosing to run.
 
 This guide is for a single operator. A shared gateway token, tool group, or client selector does not provide isolation between mutually distrustful users. The [threat model](threat-model.md) records the trust boundaries and source/test evidence; [SECURITY.md](../../SECURITY.md) explains private vulnerability reporting.
 
@@ -20,7 +20,7 @@ The finite baseline covers installation, listener access, workload authority, se
 | Included in `v1.0.0-rc.1` | Grouped-route authentication, non-resolving stack export, scoped variable delivery, internal-credential filtering, and authenticated binary-release tooling |
 | Included in v1.0.0-rc.2 | Restart-required authentication preflight and browser credential verification, opt-in execution profiles, passive security evidence reports, mutable-reference diagnostics, offline declaration policy, opt-in persisted run records, live CLI/REST tool invocation, and the Python MCP runtime base recipe |
 | Included in v1.0.0-rc.3 | Upstream OAuth resource-server mode with external issuer JWTs and claim-derived client profiles. Hosted-issuer and actual MCP host login acceptance remain manual. |
-| Outside this baseline | A published, supported Gridctl Python MCP runtime image. This guide provides no GHCR tags or pull commands for that image. See [Python MCP runtime base](../mcp-runtime-python.md). |
+| Outside this baseline | A published, supported gridctl Python MCP runtime image. This guide provides no GHCR tags or pull commands for that image. See [Python MCP runtime base](../mcp-runtime-python.md). |
 
 Implementation in a checkout does not establish release publication or runtime support. Follow the [execution support requirements](../execution.md#evidence-and-lifecycle) for your actual host and daemon.
 
@@ -69,7 +69,7 @@ Follow [restart recovery](../troubleshooting.md#gateway-security-requires-a-rest
 
 For shared-credential modes, the CLI's daemon state contains the resolved token in a `0600` file. OAuth state records the issuer host without a token; supply an issuer-minted token through `GRIDCTL_GATEWAY_TOKEN`. A non-empty value overrides state credentials in every mode and sends Bearer. Browser credentials are verified before persistence and stored in same-origin localStorage; origin scripts can read them. Protect the state directory, workstation, browser profile, and scripts served on that origin. See [browser credentials](../config-schema.md#browser-credentials) for custom-header and storage limits.
 
-OAuth configuration changes require the same restart, but replacing an expired caller token does not. In the browser, use Bearer with the issuer token. Compatible MCP hosts discover the issuer through public RFC 9728 metadata and complete login themselves. Gridctl does not issue or refresh these tokens. See [OAuth configuration](../config-schema.md#oauth-resource-server-mode) for issuer registration, key-cache limits, and per-request validation. A valid OAuth token grants operational API access as well as its permitted tools.
+OAuth configuration changes require the same restart, but replacing an expired caller token does not. In the browser, use Bearer with the issuer token. Compatible MCP hosts discover the issuer through public RFC 9728 metadata and complete login themselves. gridctl does not issue or refresh these tokens. See [OAuth configuration](../config-schema.md#oauth-resource-server-mode) for issuer registration, key-cache limits, and per-request validation. A valid OAuth token grants operational API access as well as its permitted tools.
 
 ## Restrict downstream authority
 
@@ -119,7 +119,11 @@ For sharing, use [stack export](../cli-reference.md#export-semantics) or the Sta
 
 ### Review a changed server
 
-For a rehearsal, use the Gridctl CLI, operator access to a running test gateway, and one ordinary server whose definitions you control. Replace `lab` and `lab__echo` below with your server and tool, and use arguments from its help. If you're investigating an existing hold, start at **Inspect the hold**. You don't need Go or a checkout.
+In `block` mode, adding a tool can put the entire server on hold. This example shows how to review the change and approve the exact definitions you inspected.
+
+![gridctl blocks inventory after list_devices appears. The operator reviews the diff, approves the matching hash, and calls the new tool.](../../assets/demos/schema-review.gif)
+
+For a rehearsal, use the gridctl CLI, operator access to a running test gateway, and one ordinary server whose definitions you control. Replace `lab` and `lab__echo` below with your server and tool, and use arguments from its help. If you're investigating an existing hold, start at **Inspect the hold**. You don't need Go or a checkout.
 
 **Establish a baseline.** Pinning is enabled by default. First contact is trusted, so check the source before connecting. The default `warn` logs drift, keeps serving, and pins additions on sight. For this test set the following in the stack before starting, and check that pinning isn't disabled for the server:
 
@@ -137,7 +141,7 @@ gridctl call lab__echo --help
 gridctl call lab__echo '{"message":"hi"}'
 ```
 
-Record the list and result. Change only the tool description on the controlled server and reconnect it with the same stack, server name, and Gridctl home. Checks run on events such as reconnects and tool list changes, not continuous polling. Pins cover selected fields including descriptions and input schemas, not every metadata field or the implementation.
+Record the list and result. Change only the tool description on the controlled server and reconnect it with the same stack, server name, and gridctl home. Checks run on events such as reconnects and tool list changes, not continuous polling. Pins cover selected fields including descriptions and input schemas, not every metadata field or the implementation.
 
 **Inspect the hold.** A changed pinned field or a newly listed addition holds the whole server under `block`. A filtered-out addition may never enter the inventory. Removal alone warns. The gateway withholds that server's tools, prompts, and resources from client lists; the operator can still inspect the full inventory. Status counts don't measure client visibility.
 

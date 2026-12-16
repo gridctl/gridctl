@@ -2,7 +2,7 @@
 
 A stack and a skill can live in the same Git repository, but they take different paths to your assistant. `gridctl apply` starts the gateway and connects it to the servers in the stack. A skill goes into the local registry, where you can [choose how to deliver it](skills.md#how-skills-reach-the-model).
 
-The assistant decides which tools to call. Gridctl checks calls that pass through its gateway.
+The assistant decides which tools to call. gridctl checks calls that pass through its gateway.
 
 ## Stack
 
@@ -76,7 +76,7 @@ The pack lock fixes external commits when honored. It doesn't pin every runtime 
 
 ## How they compose
 
-Run `gridctl apply stack.yaml` to start the [stack](cli-reference.md#stack-lifecycle). Once the gateway is healthy, Gridctl writes its address into the clients listed under `link:`. You can also run `gridctl link` to pick installed clients. To copy files, [project selected skills](skills.md#projecting-skills-into-clients) or [sync global instructions](global-context.md#write-strategies) separately.
+Run `gridctl apply stack.yaml` to start the [stack](cli-reference.md#stack-lifecycle). Once the gateway is healthy, gridctl writes its address into the clients listed under `link:`. You can also run `gridctl link` to pick installed clients. To copy files, [project selected skills](skills.md#projecting-skills-into-clients) or [sync global instructions](global-context.md#write-strategies) separately.
 
 `gridctl pack add` imports the manifest's selection and pins a carried stack checkout under `~/.gridctl/packs/<name>/<commit>/`. `gridctl pack apply` starts that stack from the CLI and projects the selected skills, agents, hooks, rules, and wiring. REST and the web UI project those resources, including hooks. They do not start or stop the daemon, and they do not write the pack lock. See [Carrying a stack](packs.md#carrying-a-stack).
 

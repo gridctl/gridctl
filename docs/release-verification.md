@@ -10,7 +10,7 @@ The installer, and a `gridctl upgrade` that downloads a release, still check SHA
 
 ## Verify Before Installing
 
-Use GitHub CLI 2.87.3 or later, obtained through an independently trusted package manager or the CLI project's authenticated distribution. Version 2.87.3 is the tested minimum on Linux and macOS. Do not bootstrap the verifier or trusted roots solely from the Gridctl bundle being checked. Release tooling pins CLI 2.87.3 and its platform download digests in `scripts/release-tools.py`.
+Use GitHub CLI 2.87.3 or later, obtained through an independently trusted package manager or the CLI project's authenticated distribution. Version 2.87.3 is the tested minimum on Linux and macOS. Do not bootstrap the verifier or trusted roots solely from the gridctl bundle being checked. Release tooling pins CLI 2.87.3 and its platform download digests in `scripts/release-tools.py`.
 
 Select a tag and independently obtain its full 40-character source SHA from reviewed release announcements and source history. Do not derive expected identities solely from an unverified bundle or inventory. Replace both placeholders below; the example does not select a production release.
 
@@ -56,7 +56,7 @@ Do not invoke the installer or updater to download again. Do not overwrite Homeb
 - Missing bundle: check legacy coverage. Checksums are not equivalent origin evidence.
 - Wrong repository, workflow, SHA, tag, issuer, or predicate: stop and check independently obtained expected values. Never broaden accepted identity to bypass a mismatch.
 - Changed bytes or invalid signature: discard the archive and investigate before retrying.
-- Unavailable verifier: install an independently trusted verifier first. Do not execute Gridctl to verify itself.
+- Unavailable verifier: install an independently trusted verifier first. Do not execute gridctl to verify itself.
 - Network, trust-root, or authentication error: verification infrastructure failed. Preserve the diagnostic and resolve it before retrying; this is not a successful cryptographic check. Local bundle mode should not require login.
 
 Require exit status `0` before installation; any nonzero status stops the procedure. If CLI 2.87.3 hides diagnostic detail in redirected output, rerun verification with `GH_FORCE_TTY=120 NO_COLOR=1` to expose the failure stage without colored output. This does not change the verification policy.

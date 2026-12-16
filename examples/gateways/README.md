@@ -1,6 +1,6 @@
 # 🔒 Gateways
 
-Examples where Gridctl acts as a gateway to existing infrastructure.
+Examples where gridctl acts as a gateway to existing infrastructure.
 
 ## 📄 Examples
 
@@ -40,7 +40,7 @@ gridctl apply examples/gateways/gateway-basic.yaml
 
 ## 🖥️ gateway-remote.yaml
 
-Exposes Gridctl's gateway on all interfaces for remote MCP clients through HTTPS or an encrypted tunnel. Authentication does not encrypt traffic: do not expose plain HTTP port 8180 to remote clients.
+Exposes gridctl's gateway on all interfaces for remote MCP clients through HTTPS or an encrypted tunnel. Authentication does not encrypt traffic: do not expose plain HTTP port 8180 to remote clients.
 
 ### Prerequisites
 

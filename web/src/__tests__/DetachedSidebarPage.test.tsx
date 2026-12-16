@@ -135,11 +135,11 @@ describe('DetachedSidebarPage', () => {
     const dialog = screen.getByRole('alertdialog');
     expect(dialog).toHaveTextContent('Discard unsaved changes to db?');
     expect(dialog.closest('[hidden]')).toBeNull();
-    expect(document.title).toBe('Gridctl - Details: db');
+    expect(document.title).toBe('gridctl - Details: db');
 
     fireEvent.click(within(dialog).getByRole('button', { name: 'Keep editing' }));
     expect(screen.queryByRole('alertdialog')).not.toBeInTheDocument();
-    expect(document.title).toBe('Gridctl - Details: db');
+    expect(document.title).toBe('gridctl - Details: db');
     expect(screen.getByRole('option', { name: 'insert', hidden: true })).toHaveAttribute(
       'aria-checked',
       'false',
@@ -148,7 +148,7 @@ describe('DetachedSidebarPage', () => {
     pick('cache');
     fireEvent.click(within(screen.getByRole('alertdialog')).getByRole('button', { name: 'Discard' }));
     expect(screen.queryByRole('alertdialog')).not.toBeInTheDocument();
-    expect(document.title).toBe('Gridctl - Details: cache');
+    expect(document.title).toBe('gridctl - Details: cache');
     expect(setServerTools).not.toHaveBeenCalled();
   });
 
@@ -273,7 +273,7 @@ describe('DetachedSidebarPage', () => {
   it('titles the window with the selected node and renders one notifications region', () => {
     document.title = '';
     renderAt('/sidebar?node=db');
-    expect(document.title).toBe('Gridctl - Details: db');
+    expect(document.title).toBe('gridctl - Details: db');
     expect(screen.getAllByRole('region', { name: 'Notifications' })).toHaveLength(1);
     expect(screen.getByRole('main')).toBeInTheDocument();
   });
@@ -300,7 +300,7 @@ describe('DetachedSidebarPage', () => {
     fireEvent.click(trigger);
     fireEvent.click(screen.getByRole('menuitemradio', { name: /db/ }));
     expect(screen.queryByRole('menu')).not.toBeInTheDocument();
-    expect(document.title).toBe('Gridctl - Details: db');
+    expect(document.title).toBe('gridctl - Details: db');
   });
 
   it('zooms through the inspector preference, not the log font size', () => {

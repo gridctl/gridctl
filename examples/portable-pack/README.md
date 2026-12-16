@@ -8,7 +8,7 @@ Follow [Install a reviewed pack](../../docs/packs.md#install-a-reviewed-pack) to
 
 ## Hook behavior
 
-The [manifest](gridctl-pack.yaml) opts into `block-force-push` and requires Gridctl `>=1.0.0-rc.5` for hook projection. The `incident-triage` skill lists it under `metadata.requires.hooks`. Gridctl scans, stores, and installs the script. The client runs it after `pack apply` or `skill project sync --kind hook`.
+The [manifest](gridctl-pack.yaml) opts into `block-force-push` and requires gridctl `>=1.0.0-rc.5` for hook projection. The `incident-triage` skill lists it under `metadata.requires.hooks`. gridctl scans, stores, and installs the script. The client runs it after `pack apply` or `skill project sync --kind hook`.
 
 The `PreToolUse` hook denies `git push --force` and `git push -f`, including when the flag follows the remote. It allows `--force-with-lease` and `--force-if-includes`. On a match it follows the [portable deny recipe](../../docs/hooks.md#portable-deny-recipe), writes the reason to stderr, and exits 2. Otherwise it exits 0 without output.
 

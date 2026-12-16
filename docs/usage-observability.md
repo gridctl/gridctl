@@ -1,6 +1,6 @@
 # Usage Observability
 
-Gridctl measures the token traffic that flows through the gateway. Ordinary successful dispatches count arguments and results with the configured tokenizer, accumulating per server, per replica, per client, and per (server, tool) pair, alongside cumulative call counts and last-used timestamps. Because the gateway also performs output format conversion, it measures the savings directly: each converted result is counted before and after conversion, so the reported format savings come from the gateway's own observed traffic, not a projection.
+gridctl measures the token traffic that flows through the gateway. Ordinary successful dispatches count arguments and results with the configured tokenizer, accumulating per server, per replica, per client, and per (server, tool) pair, alongside cumulative call counts and last-used timestamps. Because the gateway also performs output format conversion, it measures the savings directly: each converted result is counted before and after conversion, so the reported format savings come from the gateway's own observed traffic, not a projection.
 
 ## What the gateway measures
 

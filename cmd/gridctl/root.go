@@ -43,7 +43,7 @@ const (
 var rootCmd = &cobra.Command{
 	Use:   "gridctl",
 	Short: "Version-controlled agent setup and MCP gateway",
-	Long: `Gridctl puts your agent setup in version control.
+	Long: `gridctl puts your agent setup in version control.
 
 Define a stack of MCP servers in YAML, start them, and expose them through
 one gateway. Keep skills, agent definitions, and global-context rules in

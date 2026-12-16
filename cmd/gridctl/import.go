@@ -171,7 +171,7 @@ func init() {
 	importAsJSON = addJSONAlias(importCmd)
 }
 
-const openCodeImportHelp = `OpenCode user-scope import reads one file under the Gridctl home (GRIDCTL_HOME when
+const openCodeImportHelp = `OpenCode user-scope import reads one file under the gridctl home (GRIDCTL_HOME when
 set, otherwise the OS home). It does not follow XDG_CONFIG_HOME. Existing
 opencode.json is selected; opencode.jsonc is read only when opencode.json is
 absent. If both exist, opencode.json is selected and opencode.jsonc is

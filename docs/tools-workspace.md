@@ -2,6 +2,12 @@
 
 The Tools workspace (`/tools` in the web UI on `:8180`) is the control plane for the tool surface your gateway exposes: what each MCP server advertises, which of those tools upstream clients can call, which exposed tools are actually used, and how to shrink the surface safely. You can call a tool from the detail rail with [Try it](#try-it).
 
+## Find a tool in the Stack view
+
+In Stack, expand a server and select a tool to see its full gateway name. Choose **Open in Tools** to inspect the schema or **Copy name** to use it with `gridctl call`.
+
+![Four clients share a gateway. Expanding GitHub and selecting create_pull_request reveals the name github__create_pull_request.](../assets/demos/dashboard.gif)
+
 ## Layout
 
 - **Server rail (left)**: every MCP server in the stack with an `enabled/total` badge. While you have unsaved edits, the active server's badge shows the draft count with an `unsaved` chip; saving or discarding restores the live count.

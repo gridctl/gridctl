@@ -136,7 +136,7 @@ describe('DetachedLogsPage', () => {
     expect(screen.getByRole('main')).toBeInTheDocument();
     expect(screen.getAllByRole('region', { name: 'Notifications' })).toHaveLength(1);
     expect(screen.getByRole('contentinfo')).toHaveTextContent('Detached Window');
-    expect(document.title).toBe('Gridctl - Logs');
+    expect(document.title).toBe('gridctl - Logs');
     await waitFor(() => expect(screen.getByText('gateway listening')).toBeInTheDocument());
   });
 

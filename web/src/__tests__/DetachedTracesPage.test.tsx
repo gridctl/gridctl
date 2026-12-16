@@ -86,7 +86,7 @@ describe('DetachedTracesPage', () => {
     renderPage();
     expect(screen.getAllByRole('region', { name: 'Notifications' })).toHaveLength(1);
     expect(screen.getAllByRole('main')).toHaveLength(1);
-    expect(document.title).toBe('Gridctl - Traces');
+    expect(document.title).toBe('gridctl - Traces');
     expect(screen.getByRole('button', { name: 'Fullscreen' })).toBeInTheDocument();
   });
 

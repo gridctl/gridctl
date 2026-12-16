@@ -1,6 +1,6 @@
-# 🎬 Contributing to Gridctl
+# 🎬 Contributing to gridctl
 
-Thank you for your interest in contributing to Gridctl! This guide will help you get started.
+Thank you for your interest in contributing to gridctl! This guide will help you get started.
 
 ## 📒 Code of Conduct
 
@@ -290,4 +290,4 @@ gridctl/
 
 ## 🪪 License
 
-By contributing to Gridctl, you agree that your contributions will be licensed under the [Apache License 2.0](LICENSE).
+By contributing to gridctl, you agree that your contributions will be licensed under the [Apache License 2.0](LICENSE).

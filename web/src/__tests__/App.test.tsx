@@ -9,14 +9,14 @@ describe('smoke test', () => {
 
 describe('documentTitleForWorkspace', () => {
   it('returns the base name for a non-workspace path', () => {
-    expect(documentTitleForWorkspace(null)).toBe('Gridctl')
+    expect(documentTitleForWorkspace(null)).toBe('gridctl')
   })
 
   it('appends the workspace label', () => {
-    expect(documentTitleForWorkspace('stack')).toBe('Gridctl - Stack')
+    expect(documentTitleForWorkspace('stack')).toBe('gridctl - Stack')
   })
 
   it('uses the display label, not the id, for vault', () => {
-    expect(documentTitleForWorkspace('vault')).toBe('Gridctl - Variables')
+    expect(documentTitleForWorkspace('vault')).toBe('gridctl - Variables')
   })
 })

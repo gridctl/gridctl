@@ -125,7 +125,7 @@ describe('DetachedEditorPage frame', () => {
     renderPage();
     expect(screen.getByText('Loading skill...')).toBeInTheDocument();
     expect(screen.getAllByRole('region', { name: 'Notifications' })).toHaveLength(1);
-    expect(document.title).toBe('Gridctl - Editor: incident-triage');
+    expect(document.title).toBe('gridctl - Editor: incident-triage');
     resolve(SKILL);
     await waitFor(() => expect(bodyField()).toBeInTheDocument());
     expect(screen.getAllByRole('region', { name: 'Notifications' })).toHaveLength(1);

@@ -483,7 +483,7 @@ function PythonSourceFields({
             </div>
             {!generated && (
               <p className="text-3xs text-text-muted mt-1">
-                Custom Dockerfiles can derive from Gridctl&apos;s Python runtime base. That image is a foundation, not a ready MCP server. Keep stdio explicit, pin a tested digest, and do not replace Generated Python 3.10-3.13 automatically. See docs/mcp-runtime-python.md.
+                Custom Dockerfiles can derive from gridctl&apos;s Python runtime base. That image is a foundation, not a ready MCP server. Keep stdio explicit, pin a tested digest, and do not replace Generated Python 3.10-3.13 automatically. See docs/mcp-runtime-python.md.
               </p>
             )}
           </div>

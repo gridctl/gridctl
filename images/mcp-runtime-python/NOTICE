@@ -5,7 +5,7 @@ This image and its recipe are provided by the gridctl project under the
 Apache License 2.0. See the LICENSE file in the gridctl repository.
 
 This base is a runtime foundation for derived MCP servers. It is not the
-Gridctl gateway, and it is not a ready-to-run MCP server.
+gridctl gateway, and it is not a ready-to-run MCP server.
 
 Third-party components
 ----------------------

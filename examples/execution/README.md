@@ -1,6 +1,6 @@
 # MCP execution example
 
-This stack runs a small stdio echo server in an ordinary third-party Python image. It needs no Gridctl base image. Run from the repository root with a Linux client, a local Unix daemon endpoint, and safely observable instance-bound `/proc` and cgroup v2 state:
+This stack runs a small stdio echo server in an ordinary third-party Python image. It needs no gridctl base image. Run from the repository root with a Linux client, a local Unix daemon endpoint, and safely observable instance-bound `/proc` and cgroup v2 state:
 
 ```bash
 gridctl validate examples/execution/stack.yaml --format json

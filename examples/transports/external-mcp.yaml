@@ -1,7 +1,7 @@
 # External MCP Server Example
 #
 # This stack demonstrates connecting to external MCP servers that run
-# outside of Gridctl's Docker container management. External servers are
+# outside of gridctl's Docker container management. External servers are
 # identified by providing a `url` field instead of `image` or `source`.
 #
 # Use cases:

@@ -52,7 +52,7 @@ func TestRootHelpDistinguishesLinkingFromProjection(t *testing.T) {
 	}
 
 	for _, want := range []string{
-		"Gridctl puts your agent setup in version control.",
+		"gridctl puts your agent setup in version control.",
 		"Linking writes the gateway endpoint into a client config.",
 		"Separate projection",
 		"commands place supported resources",

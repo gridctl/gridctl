@@ -42,11 +42,11 @@ export function isWorkspace(value: unknown): value is Workspace {
 }
 
 // Base product name used for the document title.
-export const DOCUMENT_TITLE_BASE = 'Gridctl';
+export const DOCUMENT_TITLE_BASE = 'gridctl';
 
-// Builds the browser tab title for the active workspace, e.g. "Gridctl -
+// Builds the browser tab title for the active workspace, e.g. "gridctl -
 // Variables". Falls back to the base name for non-workspace or transitional
-// paths so the tab never shows "Gridctl - undefined".
+// paths so the tab never shows "gridctl - undefined".
 export function documentTitleForWorkspace(ws: Workspace | null): string {
   return ws ? `${DOCUMENT_TITLE_BASE} - ${WORKSPACE_LABELS[ws]}` : DOCUMENT_TITLE_BASE;
 }

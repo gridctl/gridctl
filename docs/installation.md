@@ -20,8 +20,6 @@ curl -fsSL https://raw.githubusercontent.com/gridctl/gridctl/main/install.sh | l
 
 > **Windows**: install [WSL2](https://learn.microsoft.com/en-us/windows/wsl/install), then run the command above inside your Linux distribution.
 
-![Install Gridctl](../assets/install.gif)
-
 ## Make a first call
 
 Check `gridctl version` to see which binary you installed. It doesn't authenticate the download. For covered releases, [verify the archive before installing](release-verification.md#verify-before-installing) and install those exact bytes.
@@ -41,9 +39,9 @@ brew install gridctl/tap/gridctl
 
 Update with `brew upgrade gridctl/tap/gridctl`.
 
-Gridctl casks that use declarative post-install steps require Homebrew 6.0.13
+gridctl casks that use declarative post-install steps require Homebrew 6.0.13
 or later. Run `brew update` before installing or upgrading if your Homebrew is
-older. Cached metadata for an earlier Gridctl cask can still contain its legacy
+older. Cached metadata for an earlier gridctl cask can still contain its legacy
 post-install hook.
 
 </details>
@@ -128,7 +126,7 @@ Install records the unit in `~/.gridctl/project.lock.yaml` (kind `service`) befo
 
 Linux user units cannot depend on the system Docker socket. The unit restarts on failure (30 attempts in 600 seconds) so a runtime that is not ready at login is retried. Only rootless Podman adds `After=podman.socket`. A detection error, Docker, or rootful Podman adds no socket dependency. There is no `network-online.target` dependency. `sd_notify` readiness and `LoadCredential=` are follow-ups, not part of this install.
 
-If the variable store is encrypted and the stack needs it (a `${var:}` reference, a `secrets.sets` entry, or a `source.auth.credential_ref` that contains `${var:` or `${vault:`), install refuses until you pass `--passphrase-file`. Create that file yourself, mode `0600` or stricter, owned by you, at most 4 KiB. The unit stores the path as `GRIDCTL_VAULT_PASSPHRASE_FILE`. Gridctl never creates, copies, or templates the file. Install reads it once to verify the passphrase. `status` and `doctor` do not read it. The daemon reads it at start. A `0644` file, a file owned by someone else, a symlink, a directory, or a file larger than 4 KiB is refused, and the error does not echo the contents. When both variables are set, `GRIDCTL_VAULT_PASSPHRASE` wins and the file is not read. A stack that does not need the store, and whose store is encrypted, installs with a note that the store stays locked. A plaintext store, or no store, does not print that note.
+If the variable store is encrypted and the stack needs it (a `${var:}` reference, a `secrets.sets` entry, or a `source.auth.credential_ref` that contains `${var:` or `${vault:`), install refuses until you pass `--passphrase-file`. Create that file yourself, mode `0600` or stricter, owned by you, at most 4 KiB. The unit stores the path as `GRIDCTL_VAULT_PASSPHRASE_FILE`. gridctl never creates, copies, or templates the file. Install reads it once to verify the passphrase. `status` and `doctor` do not read it. The daemon reads it at start. A `0644` file, a file owned by someone else, a symlink, a directory, or a file larger than 4 KiB is refused, and the error does not echo the contents. When both variables are set, `GRIDCTL_VAULT_PASSPHRASE` wins and the file is not read. A stack that does not need the store, and whose store is encrypted, installs with a note that the store stays locked. A plaintext store, or no store, does not print that note.
 
 `gridctl serve -f` logs a bad passphrase file and starts with the store locked. `gridctl apply -f` refuses to start. A service never prompts and does not use `--passphrase-stdin`; the terminal prompt that `gridctl apply` shows in an interactive shell does not change any of the rules above, and `gridctl upgrade --restart` restarts a service through its supervisor, which reads the same passphrase file.
 
@@ -238,7 +236,7 @@ gridctl import opencode --kind all --dry-run  # Preview servers, skills, agents,
 
 `--kind all` also imports that client's skills, agents, and global context in one run. Omitting `--kind` stays servers-only and modifies only the stack file, which is backed up first. A multi-kind run can also write the skills registry and the context store, and it does not roll an earlier kind back if a later kind fails. Client configs stay read-only. Context is not overwritten when a canonical file or fragments mode already exists. Identical servers found in several clients are imported once (their provenance is shown), entries pointing at the gridctl gateway itself are filtered out, and plaintext secret-looking env values are offered into the encrypted variable store as `${var:KEY}` references. After importing, run `gridctl apply` to deploy and `gridctl link` to point the clients at the gateway.
 
-Import also reads project MCP files from the working directory up to the nearest git root for Claude Code, VS Code, Cursor, Roo, Gemini CLI, Zed, and OpenCode. `--scope user` reads home files only. `--scope project` reads project files only. OpenCode's user file is still one file under the Gridctl home: `opencode.json`, or `opencode.jsonc` only when the JSON file is absent. It does not merge `config.json`. `OPENCODE_CONFIG` is read only under `--scope all`. Pass `--source-config PATH` with a client name to read exactly one file. Native command arrays and `{env:NAME}` references are imported; `{file}` expressions are skipped, as are disabled servers and working directories on every OpenCode shape, including remote entries and string commands. See the [CLI reference](cli-reference.md#llm-clients).
+Import also reads project MCP files from the working directory up to the nearest git root for Claude Code, VS Code, Cursor, Roo, Gemini CLI, Zed, and OpenCode. `--scope user` reads home files only. `--scope project` reads project files only. OpenCode's user file is still one file under the gridctl home: `opencode.json`, or `opencode.jsonc` only when the JSON file is absent. It does not merge `config.json`. `OPENCODE_CONFIG` is read only under `--scope all`. Pass `--source-config PATH` with a client name to read exactly one file. Native command arrays and `{env:NAME}` references are imported; `{file}` expressions are skipped, as are disabled servers and working directories on every OpenCode shape, including remote entries and string commands. See the [CLI reference](cli-reference.md#llm-clients).
 
 ## Isolated and CI installs
 
@@ -246,13 +244,13 @@ Import also reads project MCP files from the working directory up to the nearest
 
 ## Container runtime
 
-Gridctl requires a container runtime for workloads that run in containers (MCP servers with `image` or `source`, and resources). Generated Python source builds run entirely through Docker or Podman and do not require host Python or uv. Docker is detected by default; [Podman](https://podman.io) is also supported.
+gridctl requires a container runtime for workloads that run in containers (MCP servers with `image` or `source`, and resources). Generated Python source builds run entirely through Docker or Podman and do not require host Python or uv. Docker is detected by default; [Podman](https://podman.io) is also supported.
 
 The opt-in hardened MCP execution profile has a narrower evidence requirement: a Linux client, a local Unix daemon endpoint, and safe access to the actual instance's `/proc` and cgroup v2 state. Runtime detection alone does not establish support. VM-backed and remote engines without that observation path are refused. Local Docker acceptance is recorded; positive rootless Podman acceptance remains a required hosted gate. See [execution controls](execution.md#evidence-and-lifecycle).
 
 ### Runtime detection
 
-Gridctl auto-detects your runtime by probing sockets in this order:
+gridctl auto-detects your runtime by probing sockets in this order:
 
 1. `$DOCKER_HOST` (if set)
 2. `$CONTAINER_HOST` (unix endpoints only, treated as Podman)
@@ -295,7 +293,7 @@ gridctl info
 
 On macOS, gridctl finds the running machine's API socket in the temp directory (`$TMPDIR/podman/*-api.sock`). When the environment has a different `TMPDIR` (some sandboxed shells), set `CONTAINER_HOST`.
 
-Podman 4.0+ is required for rootless multi-container networking (netavark + aardvark-dns). Podman 4.7+ is recommended for full `host.containers.internal` support. Older versions fall back to the Docker-compatible `host.docker.internal` alias. SELinux volume labels (`:Z`) are applied automatically when Podman is running on an SELinux-enforcing system. Gridctl does not look for netavark or aardvark-dns on the host for a Podman machine, because those binaries are not observable there. The 4.0 version warning still applies.
+Podman 4.0+ is required for rootless multi-container networking (netavark + aardvark-dns). Podman 4.7+ is recommended for full `host.containers.internal` support. Older versions fall back to the Docker-compatible `host.docker.internal` alias. SELinux volume labels (`:Z`) are applied automatically when Podman is running on an SELinux-enforcing system. gridctl does not look for netavark or aardvark-dns on the host for a Podman machine, because those binaries are not observable there. The 4.0 version warning still applies.
 
 Next: [make your first call](../README.md#quick-start).
 

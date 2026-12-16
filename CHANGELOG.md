@@ -18,6 +18,8 @@ All notable changes to gridctl will be documented in this file.
 
 ### Changed
 
+- The web UI, CLI help, and documentation now use the lowercase gridctl name.
+
 For the next major-version candidate, two new advisories affect CI that requires exit `0`:
 
 - Git sources with an unknown method, `token` without `credential_ref`, or `ssh-key` without `ssh_key_path` now change an otherwise clean `gridctl validate` exit from `0` to `2`. Loading still succeeds. Choose a supported method and supply its required field.
@@ -25,6 +27,7 @@ For the next major-version candidate, two new advisories affect CI that requires
 
 ### Documentation
 
+- Updated the dashboard screenshot and added demos for the Quick Start, runtime policies, tool inspection, schema review, and pack installation.
 - Corrected the stateless MCP request, REST response examples, readiness and locked-store guidance, autoscaling sample retention guidance, and configuration examples for TLS and model preferences.
 - The pack guide now walks through sharing a network change checklist in Git, verifying a teammate's installed files, and checking what remains after removal.
 - The README Quick Start now starts with `gridctl init` in an empty directory and leaves cleanup separate. No repository checkout or container engine is required.

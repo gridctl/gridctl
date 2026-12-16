@@ -13,11 +13,11 @@ exit: 0
       "scope": "user",
       "path": "<TESTROOT>/001/.config/opencode/opencode.json",
       "status": "missing",
-      "detail": "neither opencode.json nor opencode.jsonc exists under the Gridctl home",
+      "detail": "neither opencode.json nor opencode.jsonc exists under the gridctl home",
       "notes": [
-        "No opencode.json or opencode.jsonc exists under the Gridctl home (<TESTROOT>/001/.config/opencode/opencode.json, <TESTROOT>/001/.config/opencode/opencode.jsonc).",
+        "No opencode.json or opencode.jsonc exists under the gridctl home (<TESTROOT>/001/.config/opencode/opencode.json, <TESTROOT>/001/.config/opencode/opencode.jsonc).",
         "This is a compatibility-preserving single-file choice, not OpenCode's merge or writable-file preference. OpenCode merges config.json, then opencode.json, then opencode.jsonc, and prefers opencode.jsonc for writes. config.json is not read automatically.",
-        "XDG_CONFIG_HOME is not scanned for this user-scope file. Pass --source-config to select a file outside the Gridctl home."
+        "XDG_CONFIG_HOME is not scanned for this user-scope file. Pass --source-config to select a file outside the gridctl home."
       ]
     }
   ],
@@ -33,8 +33,8 @@ exit: 0
 home: <TESTROOT>/001 (GRIDCTL_HOME)
 Sources:
   opencode               user     <TESTROOT>/001/.config/opencode/opencode.json  missing
-    neither opencode.json nor opencode.jsonc exists under the Gridctl home
-    No opencode.json or opencode.jsonc exists under the Gridctl home (<TESTROOT>/001/.config/opencode/opencode.json, <TESTROOT>/001/.config/opencode/opencode.jsonc).
+    neither opencode.json nor opencode.jsonc exists under the gridctl home
+    No opencode.json or opencode.jsonc exists under the gridctl home (<TESTROOT>/001/.config/opencode/opencode.json, <TESTROOT>/001/.config/opencode/opencode.jsonc).
     This is a compatibility-preserving single-file choice, not OpenCode's merge or writable-file preference. OpenCode merges config.json, then opencode.json, then opencode.jsonc, and prefers opencode.jsonc for writes. config.json is not read automatically.
-    XDG_CONFIG_HOME is not scanned for this user-scope file. Pass --source-config to select a file outside the Gridctl home.
+    XDG_CONFIG_HOME is not scanned for this user-scope file. Pass --source-config to select a file outside the gridctl home.
 <TIME> INFO No importable servers found
