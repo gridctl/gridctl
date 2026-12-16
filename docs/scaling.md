@@ -306,7 +306,7 @@ To allow scale-down to zero, set `idle_to_zero: true`, `min: 0`, and
 full idle interval has elapsed.
 
 The `idle_to_zero` decision reason needs a full `scale_down_after` window of retained
-samples. Gridctl retains the greater of 30s and half of `scale_up_after`.
+samples. gridctl retains the greater of 30s and half of `scale_up_after`.
 At the default timings, 30s of history cannot satisfy the 5m idle check.
 With `scale_up_after: 3m` and `scale_down_after: 1m`, the 90s history
 can satisfy it. This limitation applies to the idle check, not ordinary

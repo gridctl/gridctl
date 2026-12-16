@@ -212,7 +212,7 @@ gateway:
     required_scopes: [mcp:tools]
 ```
 
-The five OAuth fields are forbidden in bearer and API-key modes; OAuth rejects `token` and `header`. Gridctl validates issuer-signed JWTs and does not issue tokens, register users, or implement login or refresh. The issuer must let the MCP host obtain a client ID through dynamic registration, Client ID Metadata Documents, or pre-registration. Configure the audience at the issuer: a Keycloak audience mapper, an Okta custom authorization server audience, an Entra application ID URI, an Auth0 API identifier, or a Dex static client ID.
+The five OAuth fields are forbidden in bearer and API-key modes; OAuth rejects `token` and `header`. gridctl validates issuer-signed JWTs and does not issue tokens, register users, or implement login or refresh. The issuer must let the MCP host obtain a client ID through dynamic registration, Client ID Metadata Documents, or pre-registration. Configure the audience at the issuer: a Keycloak audience mapper, an Okta custom authorization server audience, an Entra application ID URI, an Auth0 API identifier, or a Dex static client ID.
 
 An unauthenticated MCP host receives a Bearer challenge pointing to RFC 9728 metadata at `/.well-known/oauth-protected-resource` (or the group-suffixed document). OAuth also exposes `/mcp`-suffixed and `/groups/{name}/mcp`-suffixed metadata paths. These documents are public, accept GET and OPTIONS with wildcard CORS, and retain Host checks. Other methods return 405; unknown groups return 404. They remain protected in other auth modes. The resource is the audience when it is an HTTP(S) URL; otherwise it is the MCP endpoint under `gateway.public_url`, or the request Host with scheme `http`.
 
@@ -224,7 +224,7 @@ Keys are cached, with a refresh for an unknown signing key. Removing a key at th
 
 Signing algorithms follow the issuer's advertised `id_token_signing_alg_values_supported`, filtered to supported asymmetric algorithms. If none remain, or `jwks_url` skips discovery, the defaults are RS256, ES256, ES384, ES512, PS256, and EdDSA. HMAC and unsigned tokens are rejected. Required scopes are combined from the space-delimited `scope` string and `scp` (a string or string array). These scopes admit requests; `clients:` profiles separately restrict tools. A valid token also permits operational REST management, so a tool profile is not a management-access boundary.
 
-To migrate a shared-credential gateway, replace its auth block with the OAuth fields, remove `token` and `header`, and map each intended principal to a profile alias before restarting. Existing client selectors will become display-only. Supply an issuer token to CLI and browser clients; compatible MCP hosts obtain their own tokens. Gridctl does not refresh CLI or browser tokens.
+To migrate a shared-credential gateway, replace its auth block with the OAuth fields, remove `token` and `header`, and map each intended principal to a profile alias before restarting. Existing client selectors will become display-only. Supply an issuer token to CLI and browser clients; compatible MCP hosts obtain their own tokens. gridctl does not refresh CLI or browser tokens.
 
 #### Restart-only settings
 
@@ -1856,7 +1856,7 @@ The `agents` scope also accepts `clients`, a map from rendered agent target slug
 | `default` | string | no | - | Value written as the `model:` key of every agent rendered for that client. |
 | `overrides` | map | no | - | Exact agent name to value for that client; a non-empty override beats the client `default`. |
 
-Client values use the client's own model vocabulary and are written verbatim: OpenCode takes `provider/model` with an optional `#variant` suffix (run `opencode models` for exact IDs), Copilot a model name, and Gemini CLI a model ID or `inherit`. Gridctl never translates a Claude alias into a client value, and the author's declared `model:` never reaches a rendered file. Omitting `clients` keeps rendered output byte-identical to a stack without it.
+Client values use the client's own model vocabulary and are written verbatim: OpenCode takes `provider/model` with an optional `#variant` suffix (run `opencode models` for exact IDs), Copilot a model name, and Gemini CLI a model ID or `inherit`. gridctl never translates a Claude alias into a client value, and the author's declared `model:` never reaches a rendered file. Omitting `clients` keeps rendered output byte-identical to a stack without it.
 
 Top-level values are Claude Code model aliases (`default`, `best`, `fable`, `sonnet`, `opus`, `haiku`, `sonnet[1m]`, `opus[1m]`, `opusplan`, `inherit`) or full model IDs. Alias resolution is provider-conditional; gridctl never claims which concrete version an alias resolves to.
 

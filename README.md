@@ -1,7 +1,7 @@
 <p align="center">
   <picture>
     <source media="(prefers-color-scheme: dark)" srcset="web/src/assets/brand/logo.svg">
-    <img alt="Gridctl" src="assets/gridctl.png" width="420">
+    <img alt="gridctl" src="assets/gridctl.png" width="420">
   </picture>
 </p>
 
@@ -25,11 +25,11 @@
   <a href="https://devhunt.org/tool/gridctl" title="DevHunt Tool of the Week"><img src="assets/devhunt.svg" width="200" alt="DevHunt #1 Tool of the Week"></a>
 </p>
 
-![Claude Code, Antigravity, OpenCode, and Grok Build linked to one Gridctl gateway with GitHub expanded alongside Monday, Playwright, and Zapier](assets/demos/dashboard-dark.png)
+![Claude Code, Antigravity, OpenCode, and Grok Build linked to one gridctl gateway with GitHub expanded alongside Monday, Playwright, and Zapier](assets/demos/dashboard-dark.png)
 
-## Why Gridctl?
+## Why gridctl?
 
-Adding an MCP server to Claude Code, Cursor, and OpenCode usually means editing three configuration files. With Gridctl, all three assistants connect to the same [Model Context Protocol (MCP)](https://modelcontextprotocol.io/) gateway. Add the server to `stack.yaml` and apply the change once.
+Adding an MCP server to Claude Code, Cursor, and OpenCode usually means editing three configuration files. With gridctl, all three assistants connect to the same [Model Context Protocol (MCP)](https://modelcontextprotocol.io/) gateway. Add the server to `stack.yaml` and apply the change once.
 
 The gateway checks tool calls against your policies before forwarding them. You can also [review changes to tool definitions](#schema-pinning) when a server gets an update.
 
@@ -84,7 +84,7 @@ Echo: hello from gridctl
 
 The demo uses `--port` to run on a different port. The commands above use the default, `8180`.
 
-![Gridctl creates stack.yaml, starts the local Everything server, checks its health, and returns the echo message](assets/demos/quick-start.gif)
+![gridctl creates stack.yaml, starts the local Everything server, checks its health, and returns the echo message](assets/demos/quick-start.gif)
 
 <details>
 <summary>Expected server status and pins</summary>
@@ -123,9 +123,13 @@ The stack file and pins stay on disk. Run `gridctl apply stack.yaml` to start it
 
 ## Architecture
 
-![Assistants call local, containerized, and remote MCP servers through the gateway. Gridctl installs skills and instructions from the registry into selected assistants.](assets/architecture.svg)
+![gridctl routes allowed tool calls to MCP servers and blocks a GitHub file deletion. A separate path shows files moving from Git through the local registry to selected clients.](assets/architecture.gif)
 
-The assistant decides which tool to call. The gateway checks access and routes the call to the server. The dashboard and [CLI](docs/cli-reference.md#live-tools) use the same gateway, so you can test a policy before connecting an assistant.
+[View the static architecture diagram](assets/architecture.svg)
+
+Your AI assistant decides which tools to call. gridctl checks each call against your configured policies and rate limits before routing it to the appropriate MCP server. The dashboard and [CLI](docs/cli-reference.md#live-tools) use the same gateway, so you can test a policy before connecting an assistant.
+
+Separately, gridctl imports skills and instructions from Git into a local registry and syncs them to your selected clients.
 
 ## Stack as Code
 
@@ -147,7 +151,7 @@ mcp-servers:
     command: ["npx", "-y", "@playwright/mcp@0.0.80"]
 ```
 
-Save the file in a separate directory. With the Quick Start stopped, run `gridctl plan stack.yaml` to review the changes. If you confirm at the prompt, Gridctl applies them. To deploy directly, run `gridctl apply stack.yaml`. Then authorize Atlassian with `gridctl auth login atlassian`.
+Save the file in a separate directory. With the Quick Start stopped, run `gridctl plan stack.yaml` to review the changes. If you confirm at the prompt, gridctl applies them. To deploy directly, run `gridctl apply stack.yaml`. Then authorize Atlassian with `gridctl auth login atlassian`.
 
 ## Runtime Policies
 
@@ -171,7 +175,7 @@ The [last matching rule wins](docs/config-schema.md#policy-per-tool-call-policy)
 | `vault__read_secret` | Block |
 | `vault__write_secret` | Block |
 
-Gridctl matches tool names, not arguments. Keep permissions restricted in Vault, too. Calls made outside the gateway bypass its policy.
+gridctl matches tool names, not arguments. Keep permissions restricted in Vault, too. Calls made outside the gateway bypass its policy.
 
 The [Vault template](examples/access-control/read-only-secrets.yaml) uses a placeholder server. For a working example, [block `get-sum` on the Quick Start server](examples/access-control/README.md#block-one-listed-tool). The tool still appears in search, but the call returns `tool blocked by policy`.
 
@@ -179,7 +183,7 @@ The [Vault template](examples/access-control/read-only-secrets.yaml) uses a plac
 
 ## Schema Pinning
 
-An update can change a tool's description or input schema without changing its name. Gridctl records tool definitions on first contact and warns about changes by default. The Quick Start uses `block` to hold the server for review when a listed tool changes or a new one appears:
+An update can change a tool's description or input schema without changing its name. gridctl records tool definitions on first contact and warns about changes by default. The Quick Start uses `block` to hold the server for review when a listed tool changes or a new one appears:
 
 ```yaml
 gateway:
@@ -219,7 +223,7 @@ With the gateway running, choose from the assistants installed on your machine:
 gridctl link
 ```
 
-Gridctl writes the gateway address into each selected client's settings. To link one client directly, use `gridctl link claude-code`, `gridctl link cursor`, or `gridctl link opencode`. Run `gridctl link --help` for the full list.
+gridctl writes the gateway address into each selected client's settings. To link one client directly, use `gridctl link claude-code`, `gridctl link cursor`, or `gridctl link opencode`. Run `gridctl link --help` for the full list.
 
 You can also [declare clients in the stack](docs/config-schema.md#link-declared-clients), [configure a client manually](docs/installation.md#manual-mcp-configuration), or [import existing MCP settings](docs/installation.md#migrating-an-existing-mcp-setup).
 
@@ -249,7 +253,7 @@ Client support varies for [skills](docs/skills.md#how-skills-reach-the-model), [
 | [Access control](examples/access-control/README.md#block-one-listed-tool) | Block a tool and restore access from a Linux checkout. |
 | [Python server](examples/python-sources/pypi.yaml) | Build a pinned PyPI package with Docker or Podman. |
 | [Portable stack](examples/portable-stack/) | Template for sharing configuration while keeping values local. |
-| [Change review pack](docs/packs.md#try-a-change-review-pack) | With Gridctl, Git 2.28+, and a POSIX shell, verify a teammate's installed checklist, reviewer, and naming rule. |
+| [Change review pack](docs/packs.md#try-a-change-review-pack) | With gridctl, Git 2.28+, and a POSIX shell, verify a teammate's installed checklist, reviewer, and naming rule. |
 
 [Browse all examples](examples/README.md)
 

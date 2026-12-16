@@ -1,4 +1,4 @@
-"""Capture Gridctl output in disposable homes. Run from the repository root."""
+"""Capture gridctl output in disposable homes. Run from the repository root."""
 
 import json
 import shlex

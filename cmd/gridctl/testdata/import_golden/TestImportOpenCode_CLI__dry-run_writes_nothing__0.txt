@@ -16,7 +16,7 @@ exit: 0
       "notes": [
         "Selected <TESTROOT>/001/.config/opencode/opencode.json. No sibling opencode.jsonc was found.",
         "This is a compatibility-preserving single-file choice, not OpenCode's merge or writable-file preference. OpenCode merges config.json, then opencode.json, then opencode.jsonc, and prefers opencode.jsonc for writes. config.json is not read automatically.",
-        "Pass --source-config to read a file outside the Gridctl home. Project files are discovered separately."
+        "Pass --source-config to read a file outside the gridctl home. Project files are discovered separately."
       ]
     }
   ],
@@ -101,7 +101,7 @@ Sources:
   opencode               user     <TESTROOT>/001/.config/opencode/opencode.json  selected (3 servers)
     Selected <TESTROOT>/001/.config/opencode/opencode.json. No sibling opencode.jsonc was found.
     This is a compatibility-preserving single-file choice, not OpenCode's merge or writable-file preference. OpenCode merges config.json, then opencode.json, then opencode.jsonc, and prefers opencode.jsonc for writes. config.json is not read automatically.
-    Pass --source-config to read a file outside the Gridctl home. Project files are discovered separately.
+    Pass --source-config to read a file outside the gridctl home. Project files are discovered separately.
 
 Plan: 3 server(s) to import
 

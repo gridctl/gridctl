@@ -1,6 +1,6 @@
 # Reactive autoscaling
 
-Gridctl can autoscale a local-process, SSH, or container-backed MCP server
+gridctl can autoscale a local-process, SSH, or container-backed MCP server
 based on live in-flight load. Enable it by replacing `replicas: N` with an
 `autoscale` block on the server.
 

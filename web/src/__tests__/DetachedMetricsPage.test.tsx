@@ -122,7 +122,7 @@ describe('DetachedMetricsPage refresh states', () => {
     expect(screen.queryByText('Token Metrics')).not.toBeInTheDocument();
     expect(screen.getAllByRole('region', { name: 'Notifications' })).toHaveLength(1);
     expect(screen.getAllByRole('main')).toHaveLength(1);
-    expect(document.title).toBe('Gridctl - Metrics');
+    expect(document.title).toBe('gridctl - Metrics');
     expect(screen.getByRole('button', { name: 'Fullscreen' })).toBeInTheDocument();
     expect(await screen.findByText('1.8k')).toBeInTheDocument();
   });

@@ -4,7 +4,7 @@ Turn any REST API with an OpenAPI specification into MCP tools - no container, n
 
 ## How It Works
 
-Point Gridctl at an OpenAPI spec (URL or local file) and each operation becomes an MCP tool:
+Point gridctl at an OpenAPI spec (URL or local file) and each operation becomes an MCP tool:
 
 ```yaml
 mcp-servers:
@@ -13,7 +13,7 @@ mcp-servers:
       spec: https://api.example.com/openapi.json
 ```
 
-When deployed, Gridctl:
+When deployed, gridctl:
 1. Loads the OpenAPI spec
 2. Converts each `operationId` into an MCP tool with proper JSON Schema input
 3. Proxies tool calls as real HTTP requests to the API

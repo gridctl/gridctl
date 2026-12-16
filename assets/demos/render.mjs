@@ -219,14 +219,14 @@ async function pins() {
   await begin('schema-review', 'Schema pinning', 5)
   await type(
     1,
-    'Gridctl pins <b>one tool</b> on first contact.',
+    'gridctl pins <b>one tool</b> on first contact.',
     'gridctl pins list',
     table(p.initial),
     2200,
   )
   await type(
     2,
-    'After a server update, Gridctl detects <b>schema drift</b>.',
+    'After a server update, gridctl detects <b>schema drift</b>.',
     'gridctl pins list',
     table(p.held),
     2500,

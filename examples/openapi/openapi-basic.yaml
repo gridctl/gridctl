@@ -2,7 +2,7 @@
 #
 # Turn any REST API with an OpenAPI spec into MCP tools — no container needed.
 #
-# Gridctl loads the OpenAPI specification, converts each operation into an MCP
+# gridctl loads the OpenAPI specification, converts each operation into an MCP
 # tool with proper JSON Schema input, and proxies tool calls as real HTTP
 # requests to the API.
 #
@@ -10,7 +10,7 @@
 # requires no authentication and is always available for testing.
 #
 # What happens when you deploy:
-#   1. Gridctl fetches the OpenAPI spec from the URL
+#   1. gridctl fetches the OpenAPI spec from the URL
 #   2. Each operationId becomes an MCP tool (e.g., getPetById, addPet)
 #   3. Tool calls are proxied as HTTP requests to the API
 #   4. Responses are returned as MCP tool results

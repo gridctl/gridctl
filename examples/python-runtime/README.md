@@ -1,7 +1,7 @@
 # Python MCP runtime base examples
 
-These stacks derive a stdio MCP server from Gridctl's Python runtime base.
-The base is a foundation image, not a ready server and not the Gridctl
+These stacks derive a stdio MCP server from gridctl's Python runtime base.
+The base is a foundation image, not a ready server and not the gridctl
 gateway. Generated Python 3.10-3.13 images are unchanged; they do not switch
 to this base automatically.
 

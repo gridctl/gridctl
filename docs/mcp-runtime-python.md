@@ -1,7 +1,7 @@
 # Python MCP runtime base
 
 `ghcr.io/gridctl/mcp-runtime-python` is a downstream Python 3.12 runtime
-foundation under the `gridctl` GHCR organization. It is not the Gridctl
+foundation under the `gridctl` GHCR organization. It is not the gridctl
 gateway, not a ready-to-run MCP server, and not a catalog of preinstalled
 tools. Node and universal toolbox images are out of scope.
 
@@ -16,7 +16,7 @@ custom-Dockerfile or `image:` deployment.
 | Python | 3.12.11 on Debian Bookworm slim (glibc) |
 | Architectures | Linux amd64 and arm64 only after native hosted tests; untested combinations are unsupported |
 | Identity | UID/GID 10001 (numeric; a username is not evidence) |
-| Init | Distro `tini` 0.19.0-1 from a pinned Debian snapshot, as `ENTRYPOINT`; Gridctl `command` replaces `CMD` only |
+| Init | Distro `tini` 0.19.0-1 from a pinned Debian snapshot, as `ENTRYPOINT`; gridctl `command` replaces `CMD` only |
 | HOME | `/tmp` (the hardened profile's default scratch) |
 | Cache | `/tmp/cache` |
 | Data | `/data` (mount a volume when you need persistence) |
@@ -51,7 +51,7 @@ gridctl apply examples/python-runtime/locked.yaml
 A published digest is required before treating a GHCR tag as runnable. Do
 not copy an unverified digest into a stack. A moved mutable tag or a
 top-level package version is not a frozen dependency closure. Changing the
-literal `FROM` digest in a Dockerfile changes Gridctl's build-input identity
+literal `FROM` digest in a Dockerfile changes gridctl's build-input identity
 and rebuilds; that is content identity, not publisher verification.
 
 ## Writable state and errors

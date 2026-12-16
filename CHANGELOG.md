@@ -17,6 +17,8 @@ All notable changes to gridctl will be documented in this file.
 
 ### Changed
 
+- The web UI, CLI help, and documentation now use the lowercase gridctl name.
+
 For the next major-version candidate, two new advisories affect CI that requires exit `0`:
 
 - Git sources with an unknown method, `token` without `credential_ref`, or `ssh-key` without `ssh_key_path` now change an otherwise clean `gridctl validate` exit from `0` to `2`. Loading still succeeds. Choose a supported method and supply its required field.

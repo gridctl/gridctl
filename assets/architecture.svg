@@ -1,5 +1,5 @@
 <svg xmlns="http://www.w3.org/2000/svg" width="880" height="324" viewBox="0 0 880 324" role="img" aria-labelledby="title description">
-  <title id="title">Gridctl tool calls and file distribution</title>
+  <title id="title">gridctl tool calls and file distribution</title>
   <desc id="description">Assistants send tool calls to the gateway, which checks policy and routes allowed requests to local processes, containers, or remote MCP servers. Separately, the local registry distributes instructions from Git to selected assistants.</desc>
   <defs>
     <marker id="call" viewBox="0 0 8 8" refX="7" refY="4" markerWidth="5" markerHeight="5" orient="auto">
@@ -41,7 +41,7 @@
   <text x="118" y="186">Cursor</text>
   <text x="118" y="214">OpenCode</text>
   <text class="label" x="271" y="98">Tool call</text>
-  <text class="heading" x="440" y="90">Gridctl gateway</text>
+  <text class="heading" x="440" y="90">gridctl gateway</text>
   <text x="440" y="119">Access policies</text>
   <text x="440" y="143">and rate limits</text>
   <text class="server" x="757" y="52">Local processes</text>

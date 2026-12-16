@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""Validate the generated Gridctl cask's postflight steps contract."""
+"""Validate the generated gridctl cask's postflight steps contract."""
 
 import argparse
 from pathlib import Path
@@ -37,7 +37,7 @@ LEGACY_BASELINE_ERRORS = [
 
 
 def validation_errors(cask: str) -> list[str]:
-    """Return contract violations found in a complete generated Gridctl cask."""
+    """Return contract violations found in a complete generated gridctl cask."""
     errors = []
     if not re.search(r'^cask "gridctl" do\s*$', cask, re.MULTILINE):
         errors.append('missing cask "gridctl" declaration')
@@ -78,7 +78,7 @@ def validation_errors(cask: str) -> list[str]:
 
 def main() -> int:
     parser = argparse.ArgumentParser(
-        description="Validate a complete GoReleaser-generated Gridctl cask."
+        description="Validate a complete GoReleaser-generated gridctl cask."
     )
     parser.add_argument("cask", type=Path)
     args = parser.parse_args()

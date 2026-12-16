@@ -67,7 +67,7 @@ func ProjectSources() []ProjectSource {
 // ProjectWalk returns the directories project discovery visits, nearest
 // first. The walk stops at the first git root, inclusive. When no directory
 // in the chain is a git root, only startDir is returned. It does not read
-// file contents and does not use the Gridctl home.
+// file contents and does not use the gridctl home.
 func ProjectWalk(ctx context.Context, startDir string) ([]string, error) {
 	if err := ctx.Err(); err != nil {
 		return nil, err

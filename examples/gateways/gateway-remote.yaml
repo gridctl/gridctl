@@ -1,9 +1,9 @@
 # Remote Gateway Access
 #
-# Enables remote access to Gridctl from MCP clients (e.g., Claude Desktop)
+# Enables remote access to gridctl from MCP clients (e.g., Claude Desktop)
 # running on another machine through HTTPS or an encrypted tunnel.
 #
-# Gridctl Gateway:
+# gridctl Gateway:
 #   - Listens on loopback by default; this example opts in to all interfaces
 #     via `gateway.bind` below (equivalently: `gridctl apply --bind-all`)
 #   - Serves Streamable HTTP at /mcp; /sse is a legacy negotiation hint

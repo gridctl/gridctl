@@ -40,7 +40,7 @@ describe('DetachedWindowFrame', () => {
         <main />
       </DetachedWindowFrame>,
     );
-    expect(document.title).toBe('Gridctl - Logs');
+    expect(document.title).toBe('gridctl - Logs');
     expect(useDetachedWindowSync).toHaveBeenCalledWith('logs');
   });
 
@@ -50,19 +50,19 @@ describe('DetachedWindowFrame', () => {
         <main />
       </DetachedWindowFrame>,
     );
-    expect(document.title).toBe('Gridctl - Details: db');
+    expect(document.title).toBe('gridctl - Details: db');
     rerender(
       <DetachedWindowFrame windowType="sidebar" titleDetail="cache" header={HEADER}>
         <main />
       </DetachedWindowFrame>,
     );
-    expect(document.title).toBe('Gridctl - Details: cache');
+    expect(document.title).toBe('gridctl - Details: cache');
     rerender(
       <DetachedWindowFrame windowType="sidebar" titleDetail={null} header={HEADER}>
         <main />
       </DetachedWindowFrame>,
     );
-    expect(document.title).toBe('Gridctl - Details');
+    expect(document.title).toBe('gridctl - Details');
   });
 
   it('renders one notifications region, a header landmark, and a footer that reads Detached Window', () => {
@@ -88,7 +88,7 @@ describe('DetachedWindowFrame', () => {
     expect(screen.queryByRole('banner')).not.toBeInTheDocument();
     expect(screen.queryByRole('contentinfo')).not.toBeInTheDocument();
     expect(region()).toBeInTheDocument();
-    expect(document.title).toBe('Gridctl - Editor');
+    expect(document.title).toBe('gridctl - Editor');
   });
 
   it('shows the disconnected banner with message and a working Retry, keeping content mounted', () => {

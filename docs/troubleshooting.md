@@ -447,7 +447,7 @@ gridctl service status
 
 **Causes:** the unit does not inherit `GRIDCTL_VAULT_PASSPHRASE`. If the stack references stored variables (`${var:}` or `${vault:}`), uses `secrets.sets`, or has a `source.auth.credential_ref` store reference, a locked store cannot start it.
 
-**Resolution:** create a passphrase file you own and point the unit at it. Gridctl does not create the file.
+**Resolution:** create a passphrase file you own and point the unit at it. gridctl does not create the file.
 
 ```bash
 umask 077
@@ -487,7 +487,7 @@ If no prompt appears and access is denied, run the gateway from a terminal with 
 
 To diagnose, `codesign -dvvv <resolved binary>` shows the binary's signature, and `log stream --predicate 'process == "tccd"'` shows which program macOS attributes a request to.
 
-Gridctl releases are not yet signed with a stable identity, so this recurs on each upgrade.
+gridctl releases are not yet signed with a stable identity, so this recurs on each upgrade.
 
 ---
 
@@ -499,9 +499,9 @@ An execution failure is separate from an MCP application failure. Inspect `gridc
 
 | Diagnostic | Resolution |
 |------------|------------|
-| `execution.runtime: daemon-host observation requires a local Unix endpoint` | Run Gridctl in a supported Linux environment with safe access to the actual daemon workload's kernel state. A TCP/SSH endpoint or VM socket does not supply instance-bound local evidence |
+| `execution.runtime: daemon-host observation requires a local Unix endpoint` | Run gridctl in a supported Linux environment with safe access to the actual daemon workload's kernel state. A TCP/SSH endpoint or VM socket does not supply instance-bound local evidence |
 | `execution.resources: required cgroup v2 controllers unavailable` | Check the actual daemon's cgroup v2/controller support and rootless delegation. An accepted engine resource flag does not establish enforcement |
-| `execution.runtime: trusted kernel field unavailable` | Check whether the actual workload's `/proc` and cgroup files are safely observable. Gridctl refuses missing evidence rather than requesting extra privileges |
+| `execution.runtime: trusted kernel field unavailable` | Check whether the actual workload's `/proc` and cgroup files are safely observable. gridctl refuses missing evidence rather than requesting extra privileges |
 | `execution.inspect: required control mismatch` | Compare per-control evidence with desired settings. Correct the declaration or runtime drift, then reconcile using the recovery procedure below; matching names and labels do not establish compliance |
 | `execution.mounts: declare mounts here instead of volumes` | Replace legacy mounts with explicit plain engine-local data volumes in `execution.mounts`; host binds and engine sockets are not supported |
 | `execution.lookup: absolute executable required` | Use an absolute first command argument, or explicitly select `lookup: ambient_path` to permit the gateway's PATH |
@@ -1068,7 +1068,7 @@ Containers cannot resolve each other by name in rootless Podman mode (DNS resolu
 
 On Linux, rootless Podman inter-container DNS requires `netavark` (the network backend) and `aardvark-dns` (the DNS resolver). These are separate from `pasta`/`slirp4netns`, which are egress transports used only for container-to-internet traffic, not container-to-container communication. A Podman machine does not use this host check. gridctl does not warn about missing host netavark or aardvark-dns for a machine.
 
-Gridctl automatically creates named netavark bridge networks (`gridctl apply` calls `EnsureNetwork` before starting containers). On Linux, if `netavark` or `aardvark-dns` is missing on the host, container name resolution will fail even though containers start successfully.
+gridctl automatically creates named netavark bridge networks (`gridctl apply` calls `EnsureNetwork` before starting containers). On Linux, if `netavark` or `aardvark-dns` is missing on the host, container name resolution will fail even though containers start successfully.
 
 **Resolution:**
 
@@ -1114,7 +1114,7 @@ SELinux labels on mounted files prevent container access.
 
 **Resolution:**
 
-Gridctl auto-detects SELinux and appends the `:Z` label to volume mounts. If you still see errors:
+gridctl auto-detects SELinux and appends the `:Z` label to volume mounts. If you still see errors:
 
 1. Check SELinux status:
    ```bash
@@ -1133,7 +1133,7 @@ Gridctl auto-detects SELinux and appends the `:Z` label to volume mounts. If you
 
 ### Host alias differences
 
-Podman uses `host.containers.internal` (Podman 4.7+) instead of Docker's `host.docker.internal`. Gridctl handles this automatically for connected workloads. Hardened `execution.network: none` deliberately omits Gridctl's host alias and network attachment. If a connected workload cannot reach the gateway, ensure you are on Podman 4.7 or later:
+Podman uses `host.containers.internal` (Podman 4.7+) instead of Docker's `host.docker.internal`. gridctl handles this automatically for connected workloads. Hardened `execution.network: none` deliberately omits gridctl's host alias and network attachment. If a connected workload cannot reach the gateway, ensure you are on Podman 4.7 or later:
 
 ```bash
 podman --version
@@ -1261,7 +1261,7 @@ Unsupported or corrupt saved metadata is not interpreted as a credential. Re-ent
 
 For `gateway.auth.type: oauth`, CLI commands need an issuer-minted token in `GRIDCTL_GATEWAY_TOKEN`. A marked 401 reports `set GRIDCTL_GATEWAY_TOKEN to a token issued by <issuer host>`. `status` keeps the gateway row and exits successfully with a warning; commands such as `call` and `runs` fail. A non-empty variable overrides saved credentials in every mode, including API-key mode, and always sends Bearer. Unset it when returning to state-recorded shared credentials.
 
-In the browser, select Bearer and paste the token without the prefix. Gridctl does not refresh it. A 401 `invalid_token` can mean expiry, wrong issuer or audience, rejected signature/type, or a missing identity claim. A 403 `insufficient_scope` means the token lacks a configured required scope; request a token with all required scopes rather than changing CORS. Inspect the `WWW-Authenticate` challenge to distinguish scope rejection from Host/Origin refusal.
+In the browser, select Bearer and paste the token without the prefix. gridctl does not refresh it. A 401 `invalid_token` can mean expiry, wrong issuer or audience, rejected signature/type, or a missing identity claim. A 403 `insufficient_scope` means the token lacks a configured required scope; request a token with all required scopes rather than changing CORS. Inspect the `WWW-Authenticate` challenge to distinguish scope rejection from Host/Origin refusal.
 
 A 503 `authorization server unavailable` without a challenge means verification infrastructure is unavailable. Check issuer discovery and JWKS reachability and the exact configured issuer. The daemon retries failed discovery with backoff capped at 60 seconds. Public resource metadata and health probes can still work during this failure.
 

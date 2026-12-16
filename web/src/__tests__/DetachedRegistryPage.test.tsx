@@ -139,7 +139,7 @@ describe('DetachedRegistryPage', () => {
     document.title = '';
     vi.mocked(fetchRegistrySkills).mockResolvedValue([]);
     renderPage();
-    expect(document.title).toBe('Gridctl - Library');
+    expect(document.title).toBe('gridctl - Library');
     expect(screen.getAllByRole('region', { name: 'Notifications' })).toHaveLength(1);
     expect(screen.getAllByRole('main')).toHaveLength(1);
     expect(screen.getByRole('contentinfo')).toHaveTextContent('Detached Window');

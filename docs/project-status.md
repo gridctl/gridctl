@@ -1,6 +1,6 @@
 # Project Status
 
-Gridctl is preparing its 1.0 release. This page tracks the stability tier of each feature surface and lists currently known limitations.
+gridctl is preparing its 1.0 release. This page tracks the stability tier of each feature surface and lists currently known limitations.
 
 **Status labels**:
 

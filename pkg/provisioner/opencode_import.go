@@ -41,7 +41,7 @@ type OpenCodeImportRead struct {
 }
 
 // DiscoverOpenCodeImport chooses the OpenCode file import will read.
-// An empty explicit path uses the Gridctl home (GRIDCTL_HOME, otherwise the
+// An empty explicit path uses the gridctl home (GRIDCTL_HOME, otherwise the
 // OS home): existing opencode.json, or opencode.jsonc only when that JSON
 // file is absent. It does not scan the working directory, XDG_CONFIG_HOME,
 // OPENCODE_CONFIG, OPENCODE_CONFIG_DIR, OPENCODE_CONFIG_CONTENT, or config.json.
@@ -84,7 +84,7 @@ func DiscoverOpenCodeImport(ctx context.Context, explicit string) (OpenCodeImpor
 		sel.Notes = []string{
 			"Selected " + jsonPath + ". No sibling opencode.jsonc was found.",
 			OpenCodeImportPolicy,
-			"Pass --source-config to read a file outside the Gridctl home. Project files are discovered separately.",
+			"Pass --source-config to read a file outside the gridctl home. Project files are discovered separately.",
 		}
 	case jsoncExists:
 		sel.Path = jsoncPath
@@ -95,9 +95,9 @@ func DiscoverOpenCodeImport(ctx context.Context, explicit string) (OpenCodeImpor
 		}
 	default:
 		sel.Notes = []string{
-			"No opencode.json or opencode.jsonc exists under the Gridctl home (" + jsonPath + ", " + jsoncPath + ").",
+			"No opencode.json or opencode.jsonc exists under the gridctl home (" + jsonPath + ", " + jsoncPath + ").",
 			OpenCodeImportPolicy,
-			"XDG_CONFIG_HOME is not scanned for this user-scope file. Pass --source-config to select a file outside the Gridctl home.",
+			"XDG_CONFIG_HOME is not scanned for this user-scope file. Pass --source-config to select a file outside the gridctl home.",
 		}
 	}
 	return sel, nil

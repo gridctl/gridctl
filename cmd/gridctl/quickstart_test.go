@@ -160,10 +160,10 @@ func TestInitScaffoldMatchesQuickStart(t *testing.T) {
 
 func TestReadmeHeadlineHasNoCodeMode(t *testing.T) {
 	readme := readReadme(t)
-	start := strings.Index(readme, "## Why Gridctl?")
+	start := strings.Index(readme, "## Why gridctl?")
 	end := strings.Index(readme, "## Installation")
 	if start < 0 || end < 0 || end < start {
-		t.Fatalf("%s: Why Gridctl? or Installation heading not found in order", readmePath)
+		t.Fatalf("%s: Why gridctl? or Installation heading not found in order", readmePath)
 	}
 	if strings.Contains(readme[start:end], "code_mode") {
 		t.Error("README headline section mentions code_mode")

@@ -39,7 +39,7 @@ func TestDiscoverOpenCodeImport_Automatic(t *testing.T) {
 		}
 		assertPolicy(t, sel.Notes)
 		if strings.Contains(strings.Join(sel.Notes, " "), xdg) || strings.Contains(sel.Path, cwdFile) {
-			t.Fatalf("automatic discovery left the Gridctl home: %+v", sel)
+			t.Fatalf("automatic discovery left the gridctl home: %+v", sel)
 		}
 	})
 

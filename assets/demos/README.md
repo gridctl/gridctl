@@ -1,4 +1,4 @@
-# Gridctl demos
+# gridctl demos
 
 Open one recording at a time to review it at full resolution.
 
@@ -11,9 +11,9 @@ Open one recording at a time to review it at full resolution.
 
 ## Reproduce
 
-Run at the repository root on Linux with Task, Go, Node.js 24, npm, Git, Python 3, uv, and gifsicle. Use a disposable environment with no running container engine. Gridctl can discover containers outside the temporary home, and cleanup destroys stacks named `quick-start` and `network-lab`. The Quick Start downloads the pinned reference server through npm.
+Run at the repository root on Linux with Task, Go, Node.js 24, npm, Git, Python 3, uv, and gifsicle. Use a disposable environment with no running container engine. gridctl can discover containers outside the temporary home, and cleanup destroys stacks named `quick-start` and `network-lab`. The Quick Start downloads the pinned reference server through npm.
 
-The dashboard needs a local Gridctl catalog with GitHub, Monday, Playwright, and Zapier. Export only names and descriptions using curl and jq. The fixture replays the catalog without calling the services.
+The dashboard needs a local gridctl catalog with GitHub, Monday, Playwright, and Zapier. Export only names and descriptions using curl and jq. The fixture replays the catalog without calling the services.
 
 ```bash
 set -e
@@ -33,8 +33,8 @@ GRIDCTL_HERO=1 python3 assets/demos/capture.py "$work" dashboard
 cp "$work/hero.png" assets/demos/dashboard-dark.png
 ```
 
-The second build uses Gridctl's `dev` version label. Capture runs each exercise in a fresh home on a free loopback port. The dashboard and pin exercises use the local MCP fixture in `server.py`. The pack exercise creates a temporary Git repository using the files in [the walkthrough](../../docs/packs.md).
+The second build uses gridctl's `dev` version label. Capture runs each exercise in a fresh home on a free loopback port. The dashboard and pin exercises use the local MCP fixture in `server.py`. The pack exercise creates a temporary Git repository using the files in [the walkthrough](../../docs/packs.md).
 
-The terminal clips replay selected CLI lines with Gridctl's fonts and colors. `$reviewed` represents the full hash supplied to `--expect`. The dashboard uses three live browser states at triple resolution. Check the camera and click positions if the graph layout changes.
+The terminal clips replay selected CLI lines with gridctl's fonts and colors. `$reviewed` represents the full hash supplied to `--expect`. The dashboard uses three live browser states at triple resolution. Check the camera and click positions if the graph layout changes.
 
 Encoding replaces the GIFs here. Inspect the decoded contact sheets in `$work` before deleting that directory. Keep raw captures local since status output can contain host paths and unrelated container names.

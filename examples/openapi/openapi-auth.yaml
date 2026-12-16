@@ -1,6 +1,6 @@
 # OpenAPI Authentication Example
 #
-# Gridctl supports five auth methods for OpenAPI-backed MCP servers:
+# gridctl supports five auth methods for OpenAPI-backed MCP servers:
 #
 #   1. Bearer Token  — sends "Authorization: Bearer <token>" header
 #   2. Custom Header — sends any header name with a value (e.g., X-API-Key)

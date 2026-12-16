@@ -290,7 +290,7 @@ func collectOpenCodeUser(ctx context.Context, prov provisioner.ClientProvisioner
 	}
 	if sel.Path == "" {
 		doc.Status = provisioner.OpenCodeImportMissing
-		doc.Detail = "neither opencode.json nor opencode.jsonc exists under the Gridctl home"
+		doc.Detail = "neither opencode.json nor opencode.jsonc exists under the gridctl home"
 		if sel.JSONPath != "" {
 			doc.Path = sel.JSONPath
 		}
