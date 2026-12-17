@@ -51,8 +51,8 @@ var handshakeClientModernServer = []generationPair{{genHandshake, genStateless}}
 var statelessServerPairs = []generationPair{{genStateless, genStateless}, {genHandshake, genStateless}}
 
 // differentialRows is the suite's claim table. R01-R15 are declared
-// rewrites. G05 is a gap the current relay has and a later item is
-// expected to close. The raw tools/call relay closed G01, G02, and G06,
+// rewrites. G05 is an accepted compatibility limit for 1.x.
+// The raw tools/call relay closed G01, G02, and G06,
 // request _meta carriage closed G03 and G04, and their IDs are not
 // reused.
 var differentialRows = []diffRow{
@@ -149,8 +149,8 @@ var differentialRows = []diffRow{
 	{
 		ID: "G05", Name: "tools/call JSON-RPC error becomes isError",
 		Where:     "pkg/mcp/gateway.go dispatchToolsCall",
-		Condition: "tools/call; a downstream JSON-RPC error comes back as an isError result whose text starts with Error calling tool:. prompts/get and resources/read relay code, message, and data",
-		Kind:      expectedDifference, Owner: "unassigned follow-up", Pairs: allPairs, Claims: claimsG05,
+		Condition: "tools/call; a downstream JSON-RPC error becomes result.isError: true",
+		Kind:      expectedDifference, Owner: "1.x compatibility", Pairs: allPairs, Claims: claimsG05,
 	},
 }
 
@@ -639,20 +639,17 @@ func strippedMetaKey(key string, c caseContext) bool {
 }
 
 func claimsG05(d difference, c caseContext) bool {
-	if c.Method != "tools/call" {
+	// Both presence differences must describe the same translation. A missing
+	// error alone would also match an empty gateway response.
+	if c.Method != "tools/call" || !objectBool(objectField(c.GatewayRoot, "result"), "isError") {
 		return false
 	}
-	if d.Path == "error" && d.DirectPresent && !d.GatewayPresent {
-		obj, ok := d.Direct.(map[string]any)
-		if !ok || obj["data"] == nil || obj["message"] == nil || obj["code"] == nil {
-			return false
-		}
-		return true
+	obj, _ := objectField(c.DirectRoot, "error").(map[string]any)
+	if obj["data"] == nil || obj["message"] == nil || obj["code"] == nil {
+		return false
 	}
-	if d.Path == "result" && !d.DirectPresent && d.GatewayPresent {
-		return strings.HasPrefix(contentText(objectField(d.Gateway, "content")), "Error calling tool:")
-	}
-	return false
+	return (d.Path == "error" && d.DirectPresent && !d.GatewayPresent) ||
+		(d.Path == "result" && !d.DirectPresent && d.GatewayPresent)
 }
 
 func versionListIs(v any, want []string) bool {
