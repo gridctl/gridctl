@@ -15,6 +15,7 @@ All notable changes to gridctl will be documented in this file.
 
 ### Fixed
 
+- Published release Quick Start now checks the local replica's health instead of requiring an optional server-level field.
 - Fixed an invalid GitHub Actions expression that prevented maintainers from starting Published release Quick Start.
 - Downstream OAuth RPCs no longer retry a 401 with the same access token, even before expiry or when no expiry is set. Gridctl retries once with a different stored or refreshed token and backs off after repeated rejection. A 403 with `WWW-Authenticate` only triggers a check for a stored replacement.
 - Container stdio and local processes now fail pending calls and refuse further writes when the stdout reader stops. This fixes calls hanging until timeout after an oversized response. The documented 1 MiB line limit (including LF) is unchanged. Reduce oversized output and reconnect before retrying.

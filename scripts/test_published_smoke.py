@@ -351,11 +351,16 @@ assert.throws(() => isolated({DOCKER_HOST: 'tcp://host'}, () => false))
 assert.throws(() => isolated({}, () => true))
 const warning = {field:'gateway.auth',severity:'warning',
                  message:'no authentication configured \\u2014 gateway is publicly accessible'}
+const replicaFailures = ['unhealthy','missingHealth','noReplica','extraReplica','runtime','noExecution']
 for (const problem of ['', 'version','commit','scaffold','exit0','exit1','errors','missing','extra',
-                       'different','timeout','status','daemon','runtime','tool','pins','echo','destroy',
-                       'registry','apply','killed']) {
+                       'different','timeout','status','daemon','tool','pins','echo','destroy',
+                       'registry','apply','killed',...replicaFailures]) {
   const calls = []
   const bad = name => problem === name
+  const replica = {
+    healthy:bad('missingHealth') ? undefined : !bad('unhealthy'),
+    execution:bad('noExecution') ? undefined : {runtime:bad('runtime')?'docker':'process'}
+  }
   const run = (name, args, timeout) => {
     calls.push(name)
     assert.equal(timeout,name==='apply'?120000:30000)
@@ -366,8 +371,9 @@ for (const problem of ['', 'version','commit','scaffold','exit0','exit1','errors
         issues:bad('missing')?[]:bad('extra')?[warning,warning]:bad('different')?[{...warning,field:'x'}]:[warning]}),
       status:bad('status')?'unhealthy':blocks.status,
       structured:JSON.stringify({gateways:[{name:'demo',port:9001,status:'running',binary_version:bad('daemon')?'0':version}],
-        mcp_servers:[{name:'everything',stack:'demo',localProcess:true,healthy:true,private:secret,
-          replicas:[{execution:{runtime:bad('runtime')?'docker':'process'}}]}]}),
+        mcp_servers:[{name:'everything',stack:'demo',localProcess:true,private:secret,
+          healthy:bad('unhealthy') ? true : undefined,
+          replicas:bad('noReplica') ? undefined : bad('extraReplica') ? [replica,replica] : [replica]}]}),
       search:bad('tool')?'':'1 matched, 1 shown (substring match)\\n  everything__echo  Echoes input',
       pins:bad('pins')?'':blocks.pins,
       echo:bad('echo')?'wrong':blocks.call
@@ -379,6 +385,11 @@ for (const problem of ['', 'version','commit','scaffold','exit0','exit1','errors
   const report = {steps:[]}
   observe(report,version,source,9001,run,()=>bad('scaffold')?'evil':scaffold,()=>!bad('timeout'),()=>true)
   assert.equal(report.result,!problem?'PASS':bad('registry')||bad('killed')?'BLOCKED':'FAIL',problem)
+  if (replicaFailures.includes(problem)) {
+    assert.equal(report.failure,'structured')
+    assert(!calls.includes('search'))
+    assert.equal(report.cleanup,'confirmed')
+  }
   if (bad('killed')) {
     assert.equal(report.failure,'apply')
     assert.equal(report.steps.at(-2).observed,'unknown')
