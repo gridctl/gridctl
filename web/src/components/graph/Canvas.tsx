@@ -70,6 +70,8 @@ function gatedAnimatedIds(
 // A user move translates by the pointer delta, and React Flow's default
 // paneClickDistance lets a click jitter by 1 px; squared to skip the root.
 const CLICK_TOLERANCE_SQ = 1;
+const MAX_FIT_WAIT_MS = 5000;
+const CANVAS_MAX_ZOOM = 2;
 
 type ActivatableNode = {
   id: string;
@@ -151,7 +153,12 @@ export function Canvas({ filter }: CanvasProps = {}) {
   const flowStore = useStoreApi();
   const wrapperRef = useRef<HTMLDivElement>(null);
   const intent = useRef(0);
-  const pending = useRef<{ frame?: number; resume?: () => void } | null>(null);
+  const pending = useRef<{
+    frame?: number;
+    resume?: () => void;
+    expansion?: string;
+    ids: Set<string>;
+  } | null>(null);
   const moving = useRef(false);
   const fittedWidth = useRef(0);
   const resizeTimer = useRef<number | undefined>(undefined);
@@ -167,12 +174,13 @@ export function Canvas({ filter }: CanvasProps = {}) {
   }, [getViewport, setViewport]);
   useLayoutEffect(() => () => cancel(), [cancel]);
 
-  const requestFit = useCallback((options: CanvasViewportOptions, revealBand = false) => {
+  const requestFit = useCallback((options: CanvasViewportOptions, revealBand = false, expansion?: string) => {
     cancel();
     const generation = intent.current;
     const ids = new Set((options.nodes ?? useStackStore.getState().nodes).map(n => n.id));
     if (!ids.size) return;
-    const job: NonNullable<typeof pending.current> = {};
+    const job: NonNullable<typeof pending.current> = { ids, expansion };
+    const deadline = performance.now() + MAX_FIT_WAIT_MS;
     pending.current = job;
     const check = () => {
       const el = wrapperRef.current;
@@ -184,13 +192,20 @@ export function Canvas({ filter }: CanvasProps = {}) {
       job.resume = undefined;
       const { width, height } = flowStore.getState();
       const { nodes, edges } = useStackStore.getState();
+      const { ids } = job;
       const present = new Set(nodes.map(n => n.id));
       if ([...ids].some(id => !present.has(id))) {
         pending.current = null;
         return;
       }
       const measured = measuredBounds(el, nodes, edges, ids, getNode);
-      if (!measured || !width || !height || el.clientWidth !== width || el.clientHeight !== height) {
+      if ('waitingFor' in measured || !width || !height || el.clientWidth !== width || el.clientHeight !== height) {
+        // Release the viewport rather than fitting stale or estimated sizes.
+        if (performance.now() >= deadline) {
+          pending.current = null;
+          console.debug(`Stack fit timed out waiting for ${'waitingFor' in measured ? measured.waitingFor : 'canvas size'}`);
+          return;
+        }
         job.frame = requestAnimationFrame(check);
         return;
       }
@@ -248,7 +263,7 @@ export function Canvas({ filter }: CanvasProps = {}) {
   const fit = useCallback((options?: CanvasViewportOptions) => {
     subset.current = options?.nodes !== undefined;
     userMovedRef.current = subset.current;
-    requestFit({ padding: 0.2, duration: 0, ...options });
+    requestFit({ padding: 0.2, duration: 0, maxZoom: CANVAS_MAX_ZOOM, ...options });
   }, [requestFit]);
   const zoomInUser = useCallback((options?: CanvasZoomOptions) => {
     cancel();
@@ -363,7 +378,17 @@ export function Canvas({ filter }: CanvasProps = {}) {
     const ids = (JSON.parse(fitKey) as string[]).map(id => ({ id }));
     fitSetRef.current = ids;
     if (userMovedRef.current) {
-      if (!opening) return cancel();
+      if (!opening) {
+        const job = pending.current;
+        if (job?.expansion && !clientSelected && !lensActive && !subset.current &&
+            useStackStore.getState().expandedServers.has(job.expansion) &&
+            ids.some(n => n.id === job.expansion)) {
+          // Retarget the same one-shot, preserving its deadline and manual intent.
+          job.ids = new Set(ids.map(n => n.id));
+          return;
+        }
+        return cancel();
+      }
       // Protected views retain the minimal band reveal. Ordinary expansion
       // overrides manual framing once without rearming automatic fits.
       if (subset.current || clientSelected || lensActive) {
@@ -372,6 +397,8 @@ export function Canvas({ filter }: CanvasProps = {}) {
         requestFit({ nodes: [chevronOpen, ...tools], padding: 0.1, maxZoom: getViewport().zoom }, true);
         return;
       }
+      requestFit({ nodes: ids }, false, chevronOpen.id);
+      return;
     }
     requestFit({ nodes: ids });
   }, [fitKey, layoutEpoch, chevronOpen, clientSelected, lensActive, requestFit, cancel, getViewport]);
@@ -641,7 +668,7 @@ export function Canvas({ filter }: CanvasProps = {}) {
         onMove={onMove}
         defaultEdgeOptions={defaultEdgeOptions}
         minZoom={0.1}
-        maxZoom={2}
+        maxZoom={CANVAS_MAX_ZOOM}
         backgrounds={[
           {
             variant: BackgroundVariant.Lines,

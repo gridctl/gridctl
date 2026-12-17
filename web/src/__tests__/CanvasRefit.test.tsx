@@ -348,6 +348,30 @@ describe('Canvas auto-refit on tool fan-out', () => {
     expect(setViewport.mock.calls[0][0]).toEqual(getViewportForBounds(unionRect(rects)!, 880, 800, 0.1, 1.5, 0.25));
   });
 
+  it('stops polling a mismatched wrapper and permits a later resize fit', () => {
+    const { fire } = installCapturingResizeObserver();
+    const { container } = render(<Canvas />);
+    act(() => fire(1200));
+    const frames = deferFrames();
+    const debug = vi.spyOn(console, 'debug').mockImplementation(() => {});
+    setViewport.mockClear();
+    act(() => useStackStore.getState().resetLayout());
+    const el = container.querySelector<HTMLElement>('[data-id="mcp-github"]')!;
+    Object.defineProperty(el, 'offsetHeight', { configurable: true, value: 260 });
+    frames.flush();
+    vi.spyOn(performance, 'now').mockReturnValue(performance.now() + 10_000);
+    frames.flush();
+    const checks = vi.mocked(geometry.measuredBounds).mock.calls.length;
+    frames.flush();
+    expect(geometry.measuredBounds).toHaveBeenCalledTimes(checks);
+    expect(debug).toHaveBeenCalledWith(expect.stringContaining('mcp-github'));
+    expect(setViewport).not.toHaveBeenCalled();
+    Object.defineProperty(el, 'offsetHeight', { configurable: true, value: 60 });
+    act(() => { fire(880); vi.runAllTimers(); });
+    frames.flush();
+    expect(setViewport).toHaveBeenCalledTimes(1);
+  });
+
   it('applies only the latest mode after rapid reversal without waiting for a resize event', () => {
     render(<Canvas />);
     const frames = deferFrames();
@@ -356,6 +380,22 @@ describe('Canvas auto-refit on tool fan-out', () => {
     act(() => useUIStore.getState().toggleCompactCards());
     frames.flush();
     expect(frames.cancel).toHaveBeenCalled();
+    expect(setViewport).toHaveBeenCalledTimes(1);
+  });
+
+  it('includes a hot-added server in a pending manual expansion exactly once', () => {
+    render(<Canvas />);
+    userMove();
+    const frames = deferFrames();
+    setViewport.mockClear();
+    act(() => useStackStore.getState().toggleServerExpanded('mcp-github'));
+    act(() => useStackStore.getState().setGatewayStatus(status([makeServer('github', 3), makeServer('files', 2)])));
+    frames.flush();
+    expect(setViewport).toHaveBeenCalledTimes(1);
+    expect(fittedIds()).toContain('mcp-files');
+    expect(fittedIds()).toContain(toolId(0));
+    act(() => useStackStore.getState().setGatewayStatus(status([makeServer('github', 3)])));
+    frames.flush();
     expect(setViewport).toHaveBeenCalledTimes(1);
   });
 
@@ -643,8 +683,10 @@ describe('Canvas auto-refit on tool fan-out', () => {
 
       fireEvent.click(getByRole('button', { name: 'Fit view' }));
       expect(fitView).toHaveBeenCalledTimes(1);
+      expect(fitView).toHaveBeenLastCalledWith(expect.objectContaining({ maxZoom: 2, padding: 0.2 }));
       act(() => useStackStore.getState().toggleServerExpanded('mcp-github'));
       expect(fitView).toHaveBeenCalledTimes(2);
+      expect(fitView).toHaveBeenLastCalledWith(expect.objectContaining({ maxZoom: 1.5, padding: 0.25 }));
     });
 
     it('re-arms automatic fits on resetLayout', () => {

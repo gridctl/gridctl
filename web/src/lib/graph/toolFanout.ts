@@ -252,7 +252,8 @@ export function appendToolFanout(
   });
   const right = (n: Node) => n.position.x + getNodeDimensions(n, compact).width;
   const clearance = LAYOUT.TOOL_OFFSET_X * factor;
-  let columnX = Math.max(...anchors.map(right)) + clearance;
+  const backboneRight = Math.max(...anchors.map(right));
+  let columnX = backboneRight + clearance;
 
   // Total height of all bands plus the gaps between them, centered on the
   // vertical midpoint of the expanded servers.
@@ -272,29 +273,42 @@ export function appendToolFanout(
   const extraEdges: Edge[] = [];
 
   let cursorY = centerY - totalHeight / 2;
+  const bands = servers.map((server, i) => {
+    const band = createToolFanout(server, { ...options, columnX, startY: cursorY });
+    cursorY += bandHeights[i] + LAYOUT.TOOL_BAND_GAP * factor;
+    return band;
+  });
   if (draggedPositions?.size) {
     const saved = nodes.filter(n => draggedPositions.has(n.id))
       .map(n => ({ ...n.position, ...getNodeDimensions(n, compact) }));
-    for (const server of servers) {
-      const fan = createToolFanout(server, options);
+    const slots: number[] = [];
+    const height = LAYOUT.TOOL_HEIGHT * factor;
+    for (const fan of bands) {
       for (const n of fan.nodes) {
         if (draggedPositions.has(n.id)) saved.push({
-          ...n.position, width: LAYOUT.TOOL_WIDTH * factor, height: LAYOUT.TOOL_HEIGHT * factor,
+          ...n.position, width: LAYOUT.TOOL_WIDTH * factor, height,
         });
+        else slots.push(n.position.y);
       }
     }
     for (const box of saved.sort((a, b) => a.x - b.x)) {
-      if (box.y + box.height <= cursorY || box.y >= cursorY + totalHeight) continue;
-      if (box.x < columnX + LAYOUT.TOOL_WIDTH * factor && box.x + box.width > columnX) {
+      if (box.x >= columnX + LAYOUT.TOOL_WIDTH * factor || box.x + box.width <= columnX) continue;
+      if (slots.some(y => box.y < y + height && box.y + box.height > y)) {
         columnX = box.x + box.width + clearance;
+      }
+    }
+    for (const fan of bands) {
+      for (const n of fan.nodes) {
+        if (!draggedPositions.has(n.id)) n.position.x = columnX;
       }
     }
   }
   const bottom = Math.max(...anchors.map(n => n.position.y + getNodeDimensions(n, compact).height));
   // Only owners spanning an occupied column need a lane below the grid.
-  const routed = servers.filter(s => columnX - right(s) > clearance + 0.01);
+  const routed = servers.filter(s => anchors.some(n =>
+    !draggedPositions?.has(n.id) && n.position.x >= right(s)));
   servers.forEach((server, i) => {
-    const fanout = createToolFanout(server, { ...options, columnX, startY: cursorY });
+    const fanout = bands[i];
     extraNodes.push(...fanout.nodes);
     const lane = routed.indexOf(server);
     const track = (12 + 16 * (lane + 1) / (routed.length + 1)) * factor;
@@ -306,7 +320,6 @@ export function appendToolFanout(
     for (const edge of fanout.edges) {
       extraEdges.push(lane < 0 || draggedPositions?.has(edge.target) ? edge : withRoute(edge, route));
     }
-    cursorY += bandHeights[i] + LAYOUT.TOOL_BAND_GAP * factor;
   });
 
   return {

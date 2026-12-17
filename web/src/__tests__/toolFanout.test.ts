@@ -272,13 +272,28 @@ describe('appendToolFanout', () => {
 });
 
 describe('appendToolFanout with server columns', () => {
+  it('keeps siblings in place with direct edges after a nudge inside a vacated slot', () => {
+    const a = makeServerNode('a', names(3));
+    const expanded = new Set([a.id]);
+    const baseline = appendToolFanout([a], [], expanded, { compact: true });
+    const middle = baseline.nodes[2];
+    const saved = { x: middle.position.x + 6, y: middle.position.y + 2 };
+    const result = appendToolFanout([a], [], expanded, {
+      compact: true, draggedPositions: new Map([[middle.id, saved]]),
+    });
+    expect(result.nodes.map(n => n.position)).toEqual(
+      baseline.nodes.map(n => n === middle ? saved : n.position));
+    expect(result.edges).toEqual(baseline.edges);
+  });
+
   it('avoids a saved pill in another automatic slot without moving the anchor', () => {
     const a = makeServerNode('a', names(2));
-    const saved = { x: 800 + 256 + 72, y: 31 };
+    const saved = appendToolFanout([a], [], new Set([a.id]), { compact: true }).nodes[2].position;
     const draggedPositions = new Map([[toolNodeId(a.id, 'tool-0'), saved]]);
-    const { nodes } = appendToolFanout([a], [], new Set([a.id]), { compact: true, draggedPositions });
+    const { nodes, edges } = appendToolFanout([a], [], new Set([a.id]), { compact: true, draggedPositions });
     expect(nodes[1].position).toEqual(saved);
     expect(nodes[2].position.x).toBeGreaterThanOrEqual(saved.x + LAYOUT.TOOL_WIDTH);
+    expect(edges[1].type).not.toBe('serverBus');
   });
   const pitch = LAYOUT.NODE_WIDTH + LAYOUT.SERVER_COLUMN_GAP;
   const grid = (): Node[] => [
