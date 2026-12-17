@@ -128,6 +128,13 @@ style or the table's Held button without selecting the node. Only the active
 row's Held button is in the tab order. Row navigation keys work from either
 the name or the Held button and focus the destination row's name.
 
+Full server cards use `metadataLines` in `lib/graph/utils.ts` to keep chips,
+counts with their labels, and capability names intact. `graph/CustomNode.tsx`
+renders those lines without browser wrapping. `estimateFullCardHeight` uses
+the tallest item on each line plus the top padding and gaps. Keep the plan
+in unscaled units, including room for fixed-size icons. `getNodeDimensions`
+applies the interface scale once.
+
 AppShell owns the only in-shell `<main>`. A workspace root that used to
 render `<main>` is a `<section aria-labelledby>` with one `<h1>`, rendered
 visibly by `WorkspaceHeader` in every state (loading and failed included).

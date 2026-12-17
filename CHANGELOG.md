@@ -16,6 +16,7 @@ All notable changes to gridctl will be documented in this file.
 ### Fixed
 
 - Fixed an invalid GitHub Actions expression that prevented maintainers from starting Published release Quick Start.
+- Expanded Stack cards keep transport chips, catalog counts, and capability labels inside their server's card. Counts stay with their labels on crowded rows.
 - Downstream OAuth RPCs no longer retry a 401 with the same access token, even before expiry or when no expiry is set. Gridctl retries once with a different stored or refreshed token and backs off after repeated rejection. A 403 with `WWW-Authenticate` only triggers a check for a stored replacement.
 - Container stdio and local processes now fail pending calls and refuse further writes when the stdout reader stops. This fixes calls hanging until timeout after an oversized response. The documented 1 MiB line limit (including LF) is unchanged. Reduce oversized output and reconnect before retrying.
 - SSH `knownHostsFile` validation now matches stack loading and the documented `~` support. Existing home-relative and stack-relative files pass. A working-directory-only match now fails. Put the file beside the stack or specify the correct home-relative or absolute path.
