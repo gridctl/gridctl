@@ -122,6 +122,8 @@ interface StackState {
   // canvas. Independent per server and preserved across polling refreshes so
   // an expanded server stays expanded when the graph data refetches.
   expandedServers: Set<string>;
+  // Only a chevron opening requests a one-shot fit after a manual move.
+  chevronOpen: { id: string } | null;
   // Bumped whenever resetLayout recomputes positions from scratch (reset
   // button, compact-cards toggle) so the canvas can refit even though the
   // node id set is unchanged.
@@ -210,6 +212,7 @@ export const useStackStore = create<StackState>()(
     selectedNodeId: null,
     missingSelection: null,
     expandedServers: new Set<string>(),
+    chevronOpen: null,
     layoutEpoch: 0,
     connectionStatus: 'connecting',
     lastUpdated: null,
@@ -349,7 +352,7 @@ export const useStackStore = create<StackState>()(
       } else {
         next.add(serverId);
       }
-      set({ expandedServers: next });
+      set({ expandedServers: next, chevronOpen: next.has(serverId) ? { id: serverId } : null });
       get().refreshNodesAndEdges();
     },
 
@@ -392,9 +395,7 @@ export const useStackStore = create<StackState>()(
         isCompact,
       );
 
-      // Append tool fan-out for any expanded servers AFTER backbone layout so
-      // expanding never reflows the three-column backbone (tool nodes are laid
-      // out locally relative to their server, not through the zone engine).
+      // Append tools after layout so expansion never reflows the backbone.
       const fanned = appendToolFanout(nodes, edges, get().expandedServers, {
         compact: isCompact,
         draggedPositions: draggedPositions.size > 0 ? draggedPositions : undefined,

@@ -1,5 +1,6 @@
 import type { Edge } from '@xyflow/react';
 import { LAYOUT } from '../constants';
+import type { FlowRect } from './viewport';
 
 export const SERVER_BUS_EDGE = 'serverBus';
 export const GATEWAY_NODE_ID = 'gateway';
@@ -38,20 +39,43 @@ export function annotateServerBusEdges(
   columns: Map<string, number>,
   geometry: ServerGridGeometry | null,
   preserved?: Map<string, { x: number; y: number }>,
+  resources: FlowRect[] = [],
 ): Edge[] {
   if (!geometry) return edges;
+  const { left, top, factor, pitch } = geometry;
+  const right = left + Math.max(0, ...columns.values()) * pitch + LAYOUT.NODE_WIDTH * factor;
+  const resourceRoute = resources.length ? {
+    trunkX: left - 40 * factor,
+    busY: Math.min(top - LAYOUT.SERVER_ROW_GAP * factor / 2, ...resources.map(r => r.y)) - 20 * factor,
+    gutterX: (right + Math.min(...resources.map(r => r.x))) / 2,
+  } : null;
   return edges.map((edge) => {
-    if (edge.source !== GATEWAY_NODE_ID || !edge.target.startsWith('mcp-')) return edge;
+    if (edge.source !== GATEWAY_NODE_ID || preserved?.has(edge.target)) return edge;
     const column = columns.get(edge.target);
-    if (column == null) return edge;
-    const route = serverColumnRoute(column, geometry, preserved?.has(edge.target) ?? false);
-    if (!route) return edge;
-    return {
-      ...edge,
-      type: SERVER_BUS_EDGE,
-      data: { ...(edge.data ?? {}), route },
-    };
+    const route = edge.target.startsWith('resource-') ? resourceRoute
+      : column == null ? null : serverColumnRoute(column, geometry);
+    return route ? withRoute(edge, route) : edge;
   });
+}
+
+export function withRoute(edge: Edge, route: ServerEdgeRoute): Edge {
+  return { ...edge, type: SERVER_BUS_EDGE, data: { ...edge.data, route } };
+}
+
+export function routeOf(data: Edge['data']): ServerEdgeRoute | null {
+  const route = data?.route as ServerEdgeRoute | undefined;
+  return route && [route.trunkX, route.busY, route.gutterX].every(Number.isFinite) ? route : null;
+}
+
+// Endpoint legs stay within the union of the cards and these two turns.
+// Rounded corners lie inside their control polygon. Reserve half a marker.
+export function routeBounds(route: ServerEdgeRoute): FlowRect {
+  return {
+    x: Math.min(route.trunkX, route.gutterX) - 8,
+    y: route.busY - 8,
+    width: Math.abs(route.gutterX - route.trunkX) + 16,
+    height: 16,
+  };
 }
 
 interface Point {

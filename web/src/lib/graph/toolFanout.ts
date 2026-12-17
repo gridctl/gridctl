@@ -4,7 +4,7 @@
  * When an MCP server node is expanded, its tools fan out as nodes to the
  * right of the server. These helpers are pure: given the laid-out backbone
  * nodes and the set of expanded server ids, they derive the extra tool nodes
- * and server -> tool edges, positioned LOCALLY relative to each server. The
+ * and server -> tool edges in a shared column beyond the backbone. The
  * backbone is never re-laid-out, so expanding a server does not shift it.
  *
  * The per-server fan-out is capped: at most TOOL_FANOUT_CAP tool nodes are
@@ -18,6 +18,7 @@ import type { ToolNodeData, ToolOverflowNodeData } from '../../types';
 import { LAYOUT, NODE_TYPES } from '../constants';
 import { uiScaleFactor } from '../uiScale';
 import { getNodeDimensions } from './utils';
+import { withRoute } from './serverEdgeRoute';
 
 /** Maximum number of tool nodes mounted per expanded server. */
 export const TOOL_FANOUT_CAP = 10;
@@ -82,7 +83,7 @@ interface FanoutOptions {
   draggedPositions?: Map<string, { x: number; y: number }>;
   /**
    * Shared X for the tool column. All expanded servers fan into one column to
-   * the right of the servers zone; appendToolFanout computes this so every
+   * the right of the backbone; appendToolFanout computes this so every
    * server's band lines up. Defaults to just right of this server.
    */
   columnX?: number;
@@ -205,8 +206,8 @@ export function createToolFanout(
  * Servers in `expandedServers` that are not present in `nodes` (e.g. removed
  * from the stack) are silently skipped, so stale expansion state is harmless.
  *
- * All expanded servers fan into ONE shared column to the right of the servers
- * zone. Each server's tools form a vertical band; bands are tiled top-to-bottom
+ * All expanded servers fan into one column beyond servers and resources.
+ * Each server's tools form a vertical band; bands are tiled top-to-bottom
  * in the servers' grid order (column, then row) and the whole stack is
  * centered on the servers' midpoint. Because band order matches server order,
  * each server's edge bundle fans to a contiguous, aligned block.
@@ -241,22 +242,17 @@ export function appendToolFanout(
     return { nodes, edges };
   }
 
-  // Single shared column, right of the rightmost edge among the expanded
-  // servers and every server still in its grid slot. Dragged servers that
-  // are not expanded do not count, so moving one does not move the column.
+  // A distant saved card should not pull the automatic column with it.
   const anchors = nodes.filter((node) => {
     const data = node.data as { type?: string };
     return (
-      data.type === 'mcp-server' &&
+      (data.type === 'mcp-server' || data.type === 'resource') &&
       (servers.includes(node) || !draggedPositions?.has(node.id))
     );
   });
-  const columnX =
-    Math.max(
-      ...anchors.map(
-        (s) => s.position.x + getNodeDimensions(s, compact).width
-      )
-    ) + LAYOUT.TOOL_OFFSET_X * factor;
+  const right = (n: Node) => n.position.x + getNodeDimensions(n, compact).width;
+  const clearance = LAYOUT.TOOL_OFFSET_X * factor;
+  let columnX = Math.max(...anchors.map(right)) + clearance;
 
   // Total height of all bands plus the gaps between them, centered on the
   // vertical midpoint of the expanded servers.
@@ -276,10 +272,40 @@ export function appendToolFanout(
   const extraEdges: Edge[] = [];
 
   let cursorY = centerY - totalHeight / 2;
+  if (draggedPositions?.size) {
+    const saved = nodes.filter(n => draggedPositions.has(n.id))
+      .map(n => ({ ...n.position, ...getNodeDimensions(n, compact) }));
+    for (const server of servers) {
+      const fan = createToolFanout(server, options);
+      for (const n of fan.nodes) {
+        if (draggedPositions.has(n.id)) saved.push({
+          ...n.position, width: LAYOUT.TOOL_WIDTH * factor, height: LAYOUT.TOOL_HEIGHT * factor,
+        });
+      }
+    }
+    for (const box of saved.sort((a, b) => a.x - b.x)) {
+      if (box.y + box.height <= cursorY || box.y >= cursorY + totalHeight) continue;
+      if (box.x < columnX + LAYOUT.TOOL_WIDTH * factor && box.x + box.width > columnX) {
+        columnX = box.x + box.width + clearance;
+      }
+    }
+  }
+  const bottom = Math.max(...anchors.map(n => n.position.y + getNodeDimensions(n, compact).height));
+  // Only owners spanning an occupied column need a lane below the grid.
+  const routed = servers.filter(s => columnX - right(s) > clearance + 0.01);
   servers.forEach((server, i) => {
     const fanout = createToolFanout(server, { ...options, columnX, startY: cursorY });
     extraNodes.push(...fanout.nodes);
-    extraEdges.push(...fanout.edges);
+    const lane = routed.indexOf(server);
+    const track = (12 + 16 * (lane + 1) / (routed.length + 1)) * factor;
+    const route = {
+      trunkX: right(server) + track,
+      busY: bottom + (20 + 12 * lane) * factor,
+      gutterX: columnX - track,
+    };
+    for (const edge of fanout.edges) {
+      extraEdges.push(lane < 0 || draggedPositions?.has(edge.target) ? edge : withRoute(edge, route));
+    }
     cursorY += bandHeights[i] + LAYOUT.TOOL_BAND_GAP * factor;
   });
 

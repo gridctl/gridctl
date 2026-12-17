@@ -2,10 +2,12 @@ import assert from 'node:assert/strict';
 import { resolve } from 'node:path';
 import { pathToFileURL } from 'node:url';
 import { createServer } from 'vite';
+import { getViewportForBounds } from '@xyflow/react';
 
 // Run from the repository root with the externally installed Playwright module.
 // The real app shell loads at /stack and every /api/ response is fixture-owned.
-// It checks the Stack canvas server grid with 20 and 60 servers in compact and
+// It checks automatic branches, manual expansion, and settled mode changes
+// alongside the Stack server grid with 20 and 60 servers in compact and
 // full card modes: no two server cards intersect, attention-state servers fill
 // the first grid slots in bucket order, and in full mode each card's rendered
 // height is within the layout's estimate. Gateway-to-server edge samples must
@@ -135,8 +137,7 @@ const vite = await createServer({
   } }],
 });
 
-// Runs in the page: server card rectangles, the viewport zoom, and the
-// layout's own height estimate for each card.
+// Runs in the page: mounted rectangles, routed paths, and card estimates.
 async function measure() {
   const { useStackStore } = await import('/src/stores/useStackStore.ts');
   const { getNodeDimensions } = await import('/src/lib/graph/utils.ts');
@@ -149,14 +150,15 @@ async function measure() {
       const r = el.getBoundingClientRect();
       const node = byId.get(el.dataset.id);
       return {
-        id: el.dataset.id, left: r.left, top: r.top, right: r.right, bottom: r.bottom, height: r.height,
+        id: el.dataset.id, owner: node?.data.serverNodeId,
+        left: r.left, top: r.top, right: r.right, bottom: r.bottom, height: r.height,
         estimate: node ? getNodeDimensions(node, false).height : null,
       };
     });
-  const edges = [...document.querySelectorAll('.react-flow__edge')].map((el) => ({
-    id: el.getAttribute('data-id') || el.id || '',
-  }));
-  return { zoom, cards: rects('mcp-'), resources: rects('resource-'), edges };
+  const routes = [...document.querySelectorAll('.react-flow__edge-serverBus path.react-flow__edge-path')]
+    .map(path => path.getBoundingClientRect().toJSON());
+  const canvas = document.querySelector('.react-flow').getBoundingClientRect().toJSON();
+  return { zoom, cards: rects('mcp-'), resources: rects('resource-'), all: rects(''), canvas, routes };
 }
 
 // Read visible text independently of the renderer's line plan. Range fragments
@@ -238,14 +240,13 @@ async function metadata(servers) {
   return boxes;
 }
 
-// Sample each gateway-to-server path. A sample inside a non-target server or
-// resource card, inset by 2 px, is a crossing. sampled counts edges that were
-// actually walked. Callers fail when it does not equal the server count, so a
-// missing id, path, or screen transform cannot pass.
+// Walk every expected path in screen coordinates, excluding only its endpoints.
 async function edgeHits(metadataBoxes) {
   const inset = 2;
+  const { useStackStore } = await import('/src/stores/useStackStore.ts');
+  const expected = new Map(useStackStore.getState().edges.map(e => [e.id, e]));
+  const canvas = document.querySelector('.react-flow').getBoundingClientRect();
   const cards = [...document.querySelectorAll('.react-flow__node')]
-    .filter((el) => el.dataset.id?.startsWith('mcp-') || el.dataset.id?.startsWith('resource-'))
     .map((el) => {
       const r = el.getBoundingClientRect();
       return { id: el.dataset.id, left: r.left + inset, top: r.top + inset, right: r.right - inset, bottom: r.bottom - inset };
@@ -254,21 +255,24 @@ async function edgeHits(metadataBoxes) {
   let sampled = 0;
   for (const edge of document.querySelectorAll('.react-flow__edge')) {
     const id = edge.getAttribute('data-id') || '';
-    if (!id.startsWith('edge-gateway-mcp-')) continue;
-    const target = `mcp-${id.slice('edge-gateway-mcp-'.length)}`;
+    const { source, target } = expected.get(id);
+    expected.delete(id);
     const path = edge.querySelector('path');
     const ctm = path && typeof path.getTotalLength === 'function' ? path.getScreenCTM() : null;
-    if (!path || !ctm) continue;
+    if (!path || !ctm || !path.getTotalLength()) throw Error(`missing path ${id}`);
     sampled++;
     const len = path.getTotalLength();
     const samples = Math.max(8, Math.ceil(len / 8));
     for (let i = 0; i <= samples; i++) {
       const p = path.getPointAtLength((len * i) / samples);
       const pt = new DOMPoint(p.x, p.y).matrixTransform(ctm);
+      if (pt.x < canvas.left + 2 || pt.x > canvas.right - 2 || pt.y < canvas.top + 2 || pt.y > canvas.bottom - 2) {
+        throw Error(`${id} outside canvas`);
+      }
       const item = metadataBoxes.find((r) => pt.x >= r.left && pt.x <= r.right && pt.y >= r.top && pt.y <= r.bottom);
       if (item) throw Error(`${id} crosses ${item.label}`);
       for (const card of cards) {
-        if (card.id === target) continue;
+        if (card.id === target || card.id === source) continue;
         if (pt.x >= card.left && pt.x <= card.right && pt.y >= card.top && pt.y <= card.bottom) {
           hits.push({ edge: id, card: card.id });
           i = samples;
@@ -277,6 +281,7 @@ async function edgeHits(metadataBoxes) {
       }
     }
   }
+  if (expected.size) throw Error(`missing edges ${[...expected.keys()]}`);
   return { hits, sampled };
 }
 
@@ -295,19 +300,80 @@ try {
   browser = await chromium.launch({ headless: true, executablePath: process.env.CHROMIUM_EXECUTABLE || undefined });
 
   async function stableNodes(page) {
+    await page.evaluate(() => document.fonts.ready.then(() => true));
     let previous = '';
     for (let tries = 0; tries < 60; tries++) {
       await page.waitForTimeout(150);
-      const current = await page.evaluate(() => JSON.stringify([
-        document.querySelector('.react-flow__viewport')?.style.transform,
-        ...[...document.querySelectorAll('.react-flow__node')].map((n) => {
-          const r = n.getBoundingClientRect();
-          return [n.dataset.id, Math.round(r.left), Math.round(r.top), Math.round(r.right), Math.round(r.bottom)];
-        }),
-      ]));
-      if (current === previous) return;
+      const current = await page.evaluate(async () => {
+        const { useStackStore } = await import('/src/stores/useStackStore.ts');
+        const nodes = useStackStore.getState().nodes;
+        const wrappers = [...document.querySelectorAll('.react-flow__node')];
+        if (!nodes.length || wrappers.length !== nodes.length || wrappers.some(el => {
+          const m = nodes.find(n => n.id === el.dataset.id)?.measured;
+          return !m || m.width !== el.offsetWidth || m.height !== el.offsetHeight ||
+            el.getAnimations({ subtree: true }).some(a => a.transitionProperty === 'max-height');
+        })) return '';
+        return JSON.stringify([
+          document.querySelector('.react-flow__viewport')?.style.transform,
+          ...wrappers.map(n => {
+            const r = n.getBoundingClientRect();
+            return [n.dataset.id, r.left, r.top, r.right, r.bottom];
+          }),
+        ]);
+      });
+      if (current && current === previous) return;
       previous = current;
     }
+    throw Error('Stack dimensions or viewport did not settle');
+  }
+
+  async function verifyGraph(page, tools = 0, boxes = []) {
+    const m = await page.evaluate(measure);
+    const { canvas, all, zoom } = m;
+    const scale = await page.evaluate(() => parseFloat(getComputedStyle(document.documentElement).fontSize) / 16);
+    assert.equal(all.length, fixtureServers().length + fixtureClients().length + fixtureResources().length + tools + 1);
+    assert.equal(m.cards.length, fixtureServers().length);
+    assert.equal(m.resources.length, fixtureResources().length);
+    assert.equal(all.filter(n => n.id.startsWith('client-')).length, fixtureClients().length);
+    const pills = all.filter(n => n.id.startsWith('tool-')).sort((a, b) => a.top - b.top);
+    assert.equal(pills.length, tools);
+    const extents = [...all, ...m.routes.map(r => ({
+      left: r.left - 8 * zoom, right: r.right + 8 * zoom,
+      top: r.top - 8 * zoom, bottom: r.bottom + 8 * zoom,
+    }))];
+    const span = (low, high) => (Math.max(...extents.map(r => r[high])) - Math.min(...extents.map(r => r[low]))) / zoom;
+    const expected = getViewportForBounds({
+      x: 0, y: 0, width: span('left', 'right'), height: span('top', 'bottom'),
+    }, canvas.width, canvas.height, 0.1, 1.5, 0.25);
+    check(Math.abs(expected.zoom - zoom) < 0.002, 'incorrect padded zoom', { expected, zoom, routes: m.routes.length });
+    for (const [i, a] of all.entries()) {
+      check(a.left > canvas.left + 2 && a.right < canvas.right - 2 && a.top > canvas.top + 2 &&
+        a.bottom < canvas.bottom - 2, `${a.id} clipped`, { a, canvas, zoom });
+      for (const b of all.slice(i + 1)) {
+        check(!intersects(a, b), `${a.id} overlaps ${b.id}`, [a, b]);
+      }
+    }
+    for (const [i, pill] of pills.entries()) {
+      const right = Math.max(...[...m.cards, ...m.resources].map(c => c.right));
+      assert.ok(Math.abs((pill.left - right) / zoom - 72 * scale) < 1);
+      if (i) {
+        const gap = pill.owner === pills[i - 1].owner ? 14 : 48;
+        assert.ok(Math.abs((pill.top - pills[i - 1].bottom) / zoom - gap * scale) < 1);
+      }
+    }
+    for (const group of [m.cards, m.resources]) {
+      for (const a of group) {
+        const below = group.filter(b => Math.abs(a.left - b.left) < 0.1 && b.top > a.top)
+          .sort((a, b) => a.top - b.top)[0];
+        if (!below) continue;
+        const gap = (below.top - a.bottom) / zoom;
+        check(gap >= 40 * scale - 1 && gap <= 40 * scale + 25, `${a.id} row gap`, gap);
+      }
+    }
+    const edges = await page.evaluate(edgeHits, boxes);
+    assert.equal(edges.sampled, all.length - 1);
+    if (edges.hits.length) failures.push(JSON.stringify(edges.hits));
+    return m;
   }
 
   async function setMode(page, compact) {
@@ -316,7 +382,6 @@ try {
     const button = page.getByRole('button', { name: other, exact: true });
     if (await button.count()) await button.click();
     await page.getByRole('button', { name: want, exact: true }).waitFor();
-    await page.evaluate(() => document.fonts.ready.then(() => true));
     await stableNodes(page);
   }
 
@@ -329,6 +394,80 @@ try {
   const wrapClients = [0, 1, 2, 3].map((i) => ({
     name: `Client ${i}`, slug: `client-${i}`, detected: true, linked: true, transport: 'http',
   }));
+
+  async function load(scale, compactCards, reduce = false) {
+    const page = await browser.newPage({ viewport: VIEWPORT, reducedMotion: reduce ? 'reduce' : 'no-preference' });
+    page.on('pageerror', error => failures.push(error.message));
+    await page.addInitScript(({ scale, compactCards }) => {
+      localStorage.setItem('gridctl-ui-storage', JSON.stringify({ state: { compactCards, stackPrefs: { view: 'graph' } }, version: 1 }));
+      localStorage.setItem('gridctl-pref-ui-text-scale', String(scale));
+    }, { scale, compactCards });
+    await page.goto(`${origin}/stack`);
+    await page.waitForFunction(async ([count, drift]) => {
+      const { useStackStore } = await import('/src/stores/useStackStore.ts');
+      const nodes = useStackStore.getState().nodes;
+      return nodes.length === count && nodes.filter(n => n.data.pinStatus === 'drift').length === drift;
+    }, [caseClients.length + caseServers.length + caseResources.length + 1, caseDrift.size]);
+    await page.getByRole('button', { name: compactCards ? 'Switch to full cards' : 'Switch to compact cards' }).waitFor();
+    await stableNodes(page);
+    return page;
+  }
+
+  async function expand(page, name, count = 2) {
+    await page.getByRole('button', { name: `Expand ${name} tools` }).click();
+    await stableNodes(page);
+    return verifyGraph(page, count);
+  }
+
+  const resource = { name: 'cache', image: 'redis:7', status: 'running' };
+  caseResources = [resource, { ...resource, name: 'db' }];
+  caseServers = wrapServers;
+  caseClients = wrapClients;
+  caseDrift = new Set(['ext-a', 'ext-b']);
+  for (const [scale, reduce] of [[100, false], [125, false], [125, true]]) {
+    const direct = await load(scale, false, reduce);
+    const full = await verifyGraph(direct);
+    assert.equal(new Set(full.cards.map(n => Math.round(n.left))).size, 1);
+    await direct.close();
+    const page = await load(scale, true, reduce);
+    const compact = await verifyGraph(page);
+    for (const mode of [false, true]) {
+      await setMode(page, mode);
+      const m = await page.evaluate(measure);
+      const expected = mode ? compact : full;
+      if (Math.abs(m.zoom - expected.zoom) > 0.002) failures.push(`${scale} compact=${mode}: ${m.zoom} vs direct ${expected.zoom}`);
+      await verifyGraph(page).catch(e => failures.push(e.message));
+    }
+    summary.push(`4 servers, 2 resources, scale ${scale}${reduce ? ', reduced motion' : ''}: compact ${compact.zoom.toFixed(3)}, full ${full.zoom.toFixed(3)}`);
+    if (scale === 125 && !reduce) {
+      await expand(page, 'ext-a');
+      const expanded = await expand(page, 'local-b', 4);
+      await page.getByRole('button', { name: 'Switch to full cards' }).click();
+      await page.getByRole('button', { name: 'Zoom in' }).click();
+      await stableNodes(page);
+      assert.ok((await page.evaluate(measure)).zoom > expanded.zoom * 1.1);
+    }
+    await page.close();
+  }
+  caseServers = [{ ...server(0), external: true }];
+  caseClients = wrapClients.slice(0, 1);
+  caseResources = [resource];
+  caseDrift = new Set();
+  const singlePage = await load(100, true);
+  await verifyGraph(singlePage).catch(e => failures.push(e.message));
+  await singlePage.mouse.move(400, 400);
+  await singlePage.mouse.down();
+  await singlePage.mouse.move(480, 430, { steps: 5 });
+  await singlePage.mouse.up();
+  await singlePage.getByRole('button', { name: 'Zoom in' }).click();
+  await stableNodes(singlePage);
+  await expand(singlePage, 's00').catch(e => failures.push(e.message));
+  for (const mode of [false, true]) {
+    await setMode(singlePage, mode);
+    await verifyGraph(singlePage, 2).catch(e => failures.push(e.message));
+  }
+  await singlePage.close();
+  assert.deepEqual(failures, []);
 
   for (const scale of [100, 125]) {
     caseServers = wrapServers;
@@ -379,9 +518,13 @@ try {
         }
       }
       const boxes = compact ? [] : await page.evaluate(metadata, wrapServers);
-      const edges = await page.evaluate(edgeHits, boxes);
-      check(edges.sampled === wrapServers.length, `${where}: sampled ${edges.sampled} gateway-to-server edges, want ${wrapServers.length}`, edges);
-      check(edges.hits.length === 0, `${where}: gateway-to-server edge crosses a card`, edges.hits);
+      await verifyGraph(page, 0, boxes);
+      if (!compact) {
+        await expand(page, 'ext-a');
+        await page.locator('.react-flow__node[data-id="mcp-ext-a"]').click();
+        await stableNodes(page);
+        assert.ok((await verifyGraph(page, 2)).canvas.width < m.canvas.width);
+      }
       summary.push(`${where}: ${new Set(m.cards.map((c) => Math.round(c.left))).size} columns, fit zoom ${m.zoom.toFixed(3)}`);
     }
     await page.close();
@@ -430,9 +573,12 @@ try {
       );
       const columns = new Set(m.cards.map((c) => round(c.left))).size;
       const boxes = compact ? [] : await page.evaluate(metadata, fixtureServers());
-      const edges = await page.evaluate(edgeHits, boxes);
-      check(edges.sampled === size, `${where}: sampled ${edges.sampled} gateway-to-server edges, want ${size}`, edges);
-      check(edges.hits.length === 0, `${where}: gateway-to-server edge crosses a card`, edges.hits);
+      await verifyGraph(page, 0, boxes);
+      if (!compact) {
+        await expand(page, 's05');
+        await page.getByRole('button', { name: 'Collapse s05 tools' }).click();
+        await stableNodes(page);
+      }
 
       let worst = 0;
       if (!compact) {

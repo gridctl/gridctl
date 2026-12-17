@@ -1,13 +1,13 @@
-import { useCallback, useEffect, useMemo, useRef, type KeyboardEvent, type MouseEvent } from 'react';
+import { useCallback, useEffect, useLayoutEffect, useMemo, useRef, type KeyboardEvent, type MouseEvent } from 'react';
 import {
   Panel,
   BackgroundVariant,
   applyEdgeChanges,
   applyNodeChanges,
+  getViewportForBounds,
   useReactFlow,
   useStoreApi,
   type EdgeChange,
-  type Node,
   type NodeChange,
   type OnMove,
   type OnMoveStart,
@@ -29,10 +29,9 @@ import { useThemeColors } from '../../themes/useTheme';
 import { usePathHighlight } from '../../hooks/usePathHighlight';
 import { cn } from '../../lib/cn';
 import { applyEdgeThemeColors } from '../../lib/graph/edges';
-import { getNodeDimensions } from '../../lib/graph/utils';
+import { measuredBounds } from '../../lib/graph/fitBounds';
 import { isRectVisible, revealViewport, unionRect, type FlowRect } from '../../lib/graph/viewport';
-import { LAYOUT, NODE_TYPES } from '../../lib/constants';
-import { useUiScale, uiScaleFactor } from '../../lib/uiScale';
+import { useUiScale } from '../../lib/uiScale';
 import { motionDuration } from '../../lib/motion';
 import { buildStackRows, isFilterActive, matchesFilter, type StackFilter } from '../../lib/stackRows';
 import { CanvasBase } from '../canvas/CanvasBase';
@@ -71,22 +70,6 @@ function gatedAnimatedIds(
 // A user move translates by the pointer delta, and React Flow's default
 // paneClickDistance lets a click jitter by 1 px; squared to skip the root.
 const CLICK_TOLERANCE_SQ = 1;
-
-// Flow-space bounds of a node. A node added this frame is not measured yet,
-// so fall back to its layout size.
-function nodeRect(node: Node): FlowRect {
-  const factor = uiScaleFactor();
-  const fallback =
-    node.type === NODE_TYPES.TOOL || node.type === NODE_TYPES.TOOL_OVERFLOW
-      ? { width: LAYOUT.TOOL_WIDTH * factor, height: LAYOUT.TOOL_HEIGHT * factor }
-      : getNodeDimensions(node, useUIStore.getState().compactCards);
-  return {
-    x: node.position.x,
-    y: node.position.y,
-    width: node.measured?.width ?? fallback.width,
-    height: node.measured?.height ?? fallback.height,
-  };
-}
 
 type ActivatableNode = {
   id: string;
@@ -164,8 +147,73 @@ export function Canvas({ filter }: CanvasProps = {}) {
     lensSavedTools,
   ]);
 
-  const { zoomIn, zoomOut, fitView, getViewport, setViewport, getNode } = useReactFlow();
+  const { zoomIn, zoomOut, getViewport, setViewport, getNode } = useReactFlow();
   const flowStore = useStoreApi();
+  const wrapperRef = useRef<HTMLDivElement>(null);
+  const intent = useRef(0);
+  const pending = useRef<{ frame?: number; resume?: () => void } | null>(null);
+  const moving = useRef(false);
+  const fittedWidth = useRef(0);
+  const resizeTimer = useRef<number | undefined>(undefined);
+  const cancel = useCallback((interrupt = true) => {
+    intent.current++;
+    if (pending.current?.frame !== undefined) cancelAnimationFrame(pending.current.frame);
+    pending.current = null;
+    window.clearTimeout(resizeTimer.current);
+    // A real gesture interrupts React Flow's animation itself. For layout
+    // reversals interrupt it at the current transform while new nodes settle.
+    if (moving.current && interrupt) void setViewport(getViewport(), { duration: 0 });
+    moving.current = false;
+  }, [getViewport, setViewport]);
+  useLayoutEffect(() => () => cancel(), [cancel]);
+
+  const requestFit = useCallback((options: CanvasViewportOptions, revealBand = false) => {
+    cancel();
+    const generation = intent.current;
+    const ids = new Set((options.nodes ?? useStackStore.getState().nodes).map(n => n.id));
+    if (!ids.size) return;
+    const job: NonNullable<typeof pending.current> = {};
+    pending.current = job;
+    const check = () => {
+      const el = wrapperRef.current;
+      if (!el || generation !== intent.current) return;
+      if (!el.clientWidth || !el.clientHeight) {
+        job.resume = check;
+        return;
+      }
+      job.resume = undefined;
+      const { width, height } = flowStore.getState();
+      const { nodes, edges } = useStackStore.getState();
+      const present = new Set(nodes.map(n => n.id));
+      if ([...ids].some(id => !present.has(id))) {
+        pending.current = null;
+        return;
+      }
+      const measured = measuredBounds(el, nodes, edges, ids, getNode);
+      if (!measured || !width || !height || el.clientWidth !== width || el.clientHeight !== height) {
+        job.frame = requestAnimationFrame(check);
+        return;
+      }
+      pending.current = null;
+      fittedWidth.current = width;
+      const size = { width, height };
+      const viewport = getViewport();
+      let pan: Viewport | null = null;
+      if (revealBand) {
+        const pills = nodes.filter(n => ids.has(n.id) && n.data.serverNodeId);
+        if (pills.every(n => isRectVisible(measured.cards.get(n.id)!, viewport, size))) return;
+        pan = revealViewport(unionRect([...measured.cards.values()])!, viewport, size);
+      }
+      const next = pan ?? getViewportForBounds(measured.bounds, width, height, 0.1,
+        options.maxZoom ?? 1.5, options.padding ?? 0.25);
+      const duration = motionDuration(pan ? 300 : options.duration ?? 400);
+      moving.current = duration > 0;
+      void setViewport(next, { duration }).then(() => {
+        if (intent.current === generation) moving.current = false;
+      });
+    };
+    job.frame = requestAnimationFrame(check);
+  }, [cancel, flowStore, getNode, getViewport, setViewport]);
 
   // Whether the user has moved the viewport since the last explicit fit.
   // While set, automatic fits are skipped so the chosen viewport survives.
@@ -175,19 +223,22 @@ export function Canvas({ filter }: CanvasProps = {}) {
   // left the recorded start by more than click jitter counts. Refs only:
   // onMove runs on every frame of a drag and of every animated fit.
   const userMovedRef = useRef(false);
+  const subset = useRef(false);
   const moveStartRef = useRef<Viewport | null>(null);
   const onMoveStart = useCallback<OnMoveStart>((event, viewport) => {
     moveStartRef.current = event ? viewport : null;
   }, []);
   const onMove = useCallback<OnMove>((event, viewport) => {
     const start = moveStartRef.current;
-    if (!event || !start || userMovedRef.current) return;
+    if (!event || !start) return;
     const dx = viewport.x - start.x;
     const dy = viewport.y - start.y;
     if (viewport.zoom !== start.zoom || dx * dx + dy * dy > CLICK_TOLERANCE_SQ) {
+      cancel(false);
+      subset.current = false;
       userMovedRef.current = true;
     }
-  }, []);
+  }, [cancel]);
 
   // React Flow controls, wrapped so every caller (canvas buttons, shell
   // shortcuts, palette) shares the user-moved bookkeeping and reduced motion.
@@ -195,20 +246,22 @@ export function Canvas({ filter }: CanvasProps = {}) {
   // (the toolbar's Enter) and a zoom step are user moves, so a later resize
   // does not re-frame the whole graph over them.
   const fit = useCallback((options?: CanvasViewportOptions) => {
-    userMovedRef.current = options?.nodes !== undefined;
-    void fitView({ ...options, duration: motionDuration(options?.duration ?? 0) });
-  }, [fitView]);
+    subset.current = options?.nodes !== undefined;
+    userMovedRef.current = subset.current;
+    requestFit({ padding: 0.2, duration: 0, ...options });
+  }, [requestFit]);
   const zoomInUser = useCallback((options?: CanvasZoomOptions) => {
+    cancel();
+    subset.current = false;
     userMovedRef.current = true;
     void zoomIn({ duration: motionDuration(options?.duration ?? 0) });
-  }, [zoomIn]);
+  }, [cancel, zoomIn]);
   const zoomOutUser = useCallback((options?: CanvasZoomOptions) => {
+    cancel();
+    subset.current = false;
     userMovedRef.current = true;
     void zoomOut({ duration: motionDuration(options?.duration ?? 0) });
-  }, [zoomOut]);
-  const autoFit = useCallback((ids: { id: string }[]) => {
-    void fitView({ nodes: ids, padding: 0.25, duration: motionDuration(400), maxZoom: 1.5 });
-  }, [fitView]);
+  }, [cancel, zoomOut]);
 
   // Registered for shell shortcuts that live outside this tree.
   const registerCanvasActions = useCanvasActionsStore((s) => s.register);
@@ -223,7 +276,6 @@ export function Canvas({ filter }: CanvasProps = {}) {
   // pre-inspector width when a selection opens the sidebar in the same
   // commit; reading the wrapper forces layout and is current. The store
   // covers an unlaid-out wrapper (jsdom).
-  const wrapperRef = useRef<HTMLDivElement>(null);
   const canvasSize = useCallback(() => {
     const el = wrapperRef.current;
     if (el && el.clientWidth > 0 && el.clientHeight > 0) {
@@ -233,19 +285,13 @@ export function Canvas({ filter }: CanvasProps = {}) {
     return { width, height };
   }, [flowStore]);
 
-  // Pans by the minimum amount at the current zoom so `rect` is on screen.
-  // Returns false only when it cannot fit at this zoom, leaving the fallback
-  // to the caller; an unmeasured canvas moves nothing. Reads the viewport and
-  // the canvas size imperatively so the canvas never re-renders on pan.
-  const panToReveal = useCallback((rect: FlowRect): boolean => {
+  // Read the viewport and canvas size imperatively so selection reveal
+  // never subscribes the canvas to pan events.
+  const panToReveal = useCallback((rect: FlowRect) => {
     const { width, height } = canvasSize();
-    if (!(width > 0 && height > 0)) return true;
-    const viewport = getViewport();
-    if (isRectVisible(rect, viewport, { width, height })) return true;
-    const next = revealViewport(rect, viewport, { width, height });
-    if (!next) return false;
-    void setViewport(next, { duration: motionDuration(300) });
-    return true;
+    if (!(width > 0 && height > 0)) return;
+    const next = revealViewport(rect, getViewport(), { width, height });
+    if (next) void setViewport(next, { duration: motionDuration(300) });
   }, [canvasSize, getViewport, setViewport]);
 
   // The canvas is read-only: the graph mirrors the running stack, so a
@@ -293,54 +339,42 @@ export function Canvas({ filter }: CanvasProps = {}) {
   // override re-lights the canvas live against unsaved edits.
   const highlightState = usePathHighlight(nodes, edges, selectedNodeId, scopeOverride);
 
-  // Auto-fit the view whenever the visible layout changes, until the user
-  // moves the viewport. With a client focused the fit key is its highlighted
-  // reachable subgraph; otherwise it is every node id, so expanding or
-  // collapsing a server's tool fan-out (or servers appearing on hot reload)
-  // re-frames the whole graph at max zoom. The layout epoch folds in
-  // resetLayout (reset button, compact-cards toggle), which recomputes every
-  // position without changing the id set; an epoch change is an explicit
-  // request, so it re-arms automatic fits before the guard. Keying on epoch
-  // plus sorted ids keeps the canvas still during status polls and node
-  // drags, which change neither.
-  //
-  // Access Lens uses the whole-graph key even though a client is selected:
-  // the operator can grant servers outside the current reach, so every server
-  // must be in frame, and scope toggles only change highlighting, never node
-  // ids, so draft edits still hold the canvas still while expand/collapse
-  // re-frames.
+  // Key by membership, never by measurements or pin order. Lens grants can
+  // reach outside the current scope, so its fit set includes every server.
   const layoutEpoch = useStackStore((s) => s.layoutEpoch);
+  const chevronOpen = useStackStore((s) => s.chevronOpen);
+  const previousOpen = useRef(chevronOpen);
+  const clientSelected = nodes.some(n => n.id === selectedNodeId && n.data.type === 'client');
   const fitKey = useMemo(() => {
-    const selectedNode = nodes.find((n) => n.id === selectedNodeId);
-    const isClientSelected =
-      (selectedNode?.data as { type?: string } | undefined)?.type === 'client';
-    const fitIds =
-      isClientSelected && !lensActive
-        ? [...highlightState.highlightedNodeIds].sort().join(',')
-        : (nodes ?? []).map((n) => n.id).sort().join(',');
-    return fitIds ? `${layoutEpoch}:${fitIds}` : '';
-  }, [nodes, selectedNodeId, highlightState, lensActive, layoutEpoch]);
+    const ids = clientSelected && !lensActive
+      ? [...highlightState.highlightedNodeIds] : nodes.map(n => n.id);
+    return JSON.stringify(ids.sort());
+  }, [nodes, clientSelected, highlightState, lensActive]);
   const fitSetRef = useRef<{ id: string }[]>([]);
   const prevEpochRef = useRef(layoutEpoch);
-  useEffect(() => {
+  useLayoutEffect(() => {
+    const opening = chevronOpen && previousOpen.current !== chevronOpen;
+    previousOpen.current = chevronOpen;
     if (prevEpochRef.current !== layoutEpoch) {
       prevEpochRef.current = layoutEpoch;
       userMovedRef.current = false;
+      subset.current = false;
     }
-    if (!fitKey) return;
-    const ids = fitKey.slice(fitKey.indexOf(':') + 1).split(',').map((id) => ({ id }));
+    const ids = (JSON.parse(fitKey) as string[]).map(id => ({ id }));
     fitSetRef.current = ids;
-    if (userMovedRef.current) return;
-    // fitView queues internally until new nodes are measured (React Flow
-    // 12.5+), but it never re-reads a container resized in the same commit:
-    // selecting a client opens the sidebar grid column synchronously with
-    // this effect, so defer one frame to let React Flow's ResizeObserver
-    // record the narrowed width before framing.
-    const raf = requestAnimationFrame(() => {
-      if (!userMovedRef.current) autoFit(ids);
-    });
-    return () => cancelAnimationFrame(raf);
-  }, [fitKey, layoutEpoch, autoFit]);
+    if (userMovedRef.current) {
+      if (!opening) return cancel();
+      // Protected views retain the minimal band reveal. Ordinary expansion
+      // overrides manual framing once without rearming automatic fits.
+      if (subset.current || clientSelected || lensActive) {
+        const tools = useStackStore.getState().nodes.filter(n => n.data.serverNodeId === chevronOpen.id);
+        if (!tools.length) return cancel();
+        requestFit({ nodes: [chevronOpen, ...tools], padding: 0.1, maxZoom: getViewport().zoom }, true);
+        return;
+      }
+    }
+    requestFit({ nodes: ids });
+  }, [fitKey, layoutEpoch, chevronOpen, clientSelected, lensActive, requestFit, cancel, getViewport]);
 
   // Re-frame the current fit set when the canvas container's width changes.
   // The detail sidebar is a grid column, so opening, closing, or dragging it
@@ -356,26 +390,27 @@ export function Canvas({ filter }: CanvasProps = {}) {
     const el = wrapperRef.current;
     if (!el) return;
     let lastWidth = -1;
-    let timer: number | undefined;
     const observer = new ResizeObserver((entries) => {
+      pending.current?.resume?.();
       const width = entries[0]?.contentRect.width ?? el.clientWidth;
       if (width === lastWidth) return;
       const isInitial = lastWidth === -1;
       lastWidth = width;
       if (isInitial) return;
-      window.clearTimeout(timer);
-      timer = window.setTimeout(() => {
+      window.clearTimeout(resizeTimer.current);
+      if (pending.current !== null || fittedWidth.current === width || userMovedRef.current) return;
+      resizeTimer.current = window.setTimeout(() => {
         const ids = fitSetRef.current;
         if (ids.length === 0 || userMovedRef.current) return;
-        autoFit(ids);
+        requestFit({ nodes: ids });
       }, 150);
     });
     observer.observe(el);
     return () => {
-      window.clearTimeout(timer);
+      window.clearTimeout(resizeTimer.current);
       observer.disconnect();
     };
-  }, [autoFit]);
+  }, [requestFit]);
 
   // Bring a selected node into view at the current zoom. Selection often
   // comes from outside the canvas (palette, toasts, links) for a node the
@@ -395,59 +430,15 @@ export function Canvas({ filter }: CanvasProps = {}) {
     if (!selectionChanged || !selectedNodeId) return;
     if (!userMovedRef.current && fitKeyChanged) return;
     const id = selectedNodeId;
+    const generation = intent.current;
     const raf = requestAnimationFrame(() => {
+      if (generation !== intent.current || pending.current !== null) return;
       const node = getNode(id);
       if (!node?.measured?.width || !node.measured.height) return;
-      panToReveal(nodeRect(node));
+      panToReveal({ ...node.position, width: node.measured.width, height: node.measured.height });
     });
     return () => cancelAnimationFrame(raf);
   }, [selectedNodeId, fitKey, getNode, panToReveal]);
-
-  // After a user move, expanding a server keeps the viewport unless its tool
-  // band is off screen; then pan just enough to show the server and its
-  // tools, or, when they cannot fit at this zoom, frame only them without
-  // zooming in. Collapsing moves nothing. Before a user move the fit-key
-  // effect re-frames the whole graph instead.
-  const expandedServers = useStackStore((s) => s.expandedServers);
-  const prevExpandedRef = useRef(expandedServers);
-  useEffect(() => {
-    const prev = prevExpandedRef.current;
-    prevExpandedRef.current = expandedServers;
-    if (!userMovedRef.current) return;
-    const added = [...expandedServers].filter((id) => !prev.has(id));
-    if (added.length === 0) return;
-    const raf = requestAnimationFrame(() => {
-      const addedSet = new Set(added);
-      const storeNodes = useStackStore.getState().nodes;
-      const toolIds = storeNodes
-        .filter((n) => {
-          const owner = (n.data as { serverNodeId?: string } | undefined)?.serverNodeId;
-          return owner !== undefined && addedSet.has(owner);
-        })
-        .map((n) => n.id);
-      if (toolIds.length === 0) return;
-      // React Flow's lookup carries measurements; the store node covers a
-      // node it has not picked up yet.
-      const lookup = (id: string) => getNode(id) ?? storeNodes.find((n) => n.id === id);
-      const { width, height } = canvasSize();
-      if (!(width > 0 && height > 0)) return;
-      const viewport = getViewport();
-      const toolRects = toolIds.map(lookup).filter((n): n is Node => n !== undefined).map(nodeRect);
-      if (toolRects.every((r) => isRectVisible(r, viewport, { width, height }))) return;
-      const bandIds = [...added, ...toolIds];
-      const band = unionRect(
-        bandIds.map(lookup).filter((n): n is Node => n !== undefined).map(nodeRect),
-      );
-      if (!band || panToReveal(band)) return;
-      void fitView({
-        nodes: bandIds.map((id) => ({ id })),
-        padding: 0.1,
-        maxZoom: viewport.zoom,
-        duration: motionDuration(400),
-      });
-    });
-    return () => cancelAnimationFrame(raf);
-  }, [expandedServers, getNode, getViewport, canvasSize, fitView, panToReveal]);
 
   // Dynamic edge options based on toggle
   const defaultEdgeOptions = useMemo(() => ({
@@ -649,8 +640,6 @@ export function Canvas({ filter }: CanvasProps = {}) {
         onMoveStart={onMoveStart}
         onMove={onMove}
         defaultEdgeOptions={defaultEdgeOptions}
-        fitView
-        fitViewOptions={{ padding: 0.2, maxZoom: 1.5 }}
         minZoom={0.1}
         maxZoom={2}
         backgrounds={[

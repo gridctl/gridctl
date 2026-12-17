@@ -228,7 +228,9 @@ export class ButterflyLayoutEngine implements LayoutEngine {
 
     return {
       nodes: positionedNodes,
-      edges: annotateServerBusEdges(edges, serverColumns, serverGeometry, preservedPositions),
+      edges: annotateServerBusEdges(edges, serverColumns, serverGeometry, preservedPositions,
+        positionedNodes.filter(n => n.data.type === 'resource' && !preservedPositions?.has(n.id))
+          .map(n => ({ ...n.position, ...getNodeDimensions(n, compact) }))),
     };
   }
 
