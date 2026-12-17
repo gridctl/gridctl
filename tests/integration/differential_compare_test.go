@@ -633,6 +633,25 @@ func TestDifferentialComparator_Negative(t *testing.T) {
 		}
 	})
 
+	for name, gateway := range map[string]string{
+		"missing result": `{}`,
+		"string flag":    `{"result":{"isError":"true","content":[{"type":"text","text":"Error calling tool: conflict"}]}}`,
+		"false flag":     `{"result":{"isError":false}}`,
+	} {
+		t.Run("G05 rejects "+name, func(t *testing.T) {
+			ctx := base
+			ctx.Expected = []string{"G05"}
+			direct := `{"error":{"code":4101,"message":"conflict","data":{"revision":2}}}`
+			rep := &recordingReporter{}
+			if err := compareJSON([]byte(direct), []byte(gateway), compareSpec{Context: ctx, Envelope: true}, rep); err != nil {
+				t.Fatal(err)
+			}
+			if !hasPrefix(rep.lines, "undeclared difference") {
+				t.Fatalf("lines = %v", rep.lines)
+			}
+		})
+	}
+
 	t.Run("expected row claims nothing", func(t *testing.T) {
 		ctx := base
 		ctx.Expected = []string{"R01"}
