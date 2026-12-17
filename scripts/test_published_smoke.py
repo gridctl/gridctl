@@ -436,7 +436,14 @@ class Workflow(unittest.TestCase):
                              smoke.DRIVER_SECONDS, 60*(job["timeout-minutes"]-1))
         self.assertEqual(steps[3]["with"], {"architecture": "arm64", "node-version": "24.14.0",
                                             "package-manager-cache": False, "token": ""})
-        self.assertIn("steps.identity.outcome == 'success'", steps[4]["env"]["SMOKE_READY"])
+        # Status functions are valid in step conditions, not in step env.
+        # Keep reporting after collection or setup failure, but skip execution.
+        ready = steps[4]["env"]["SMOKE_READY"]
+        self.assertNotRegex(ready, r"(?i)\b(?:cancelled|always|success|failure)\s*\(")
+        self.assertEqual(steps[4]["if"], "${{ !cancelled() && steps.harness.outcome == 'success' }}")
+        self.assertEqual(ready, "${{ steps.identity.outcome == 'success' && "
+                                "(matrix.runner == 'ubuntu-24.04' || steps.node.outcome == 'success') }}")
+        self.assertEqual(steps[-1]["if"], "always()")
         self.assertIn("published_smoke.py finish", steps[4]["run"])
         for step in steps:
             self.assertNotIn("${{ inputs.", step.get("run", ""))
