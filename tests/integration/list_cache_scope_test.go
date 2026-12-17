@@ -15,6 +15,8 @@ import (
 
 	"github.com/gridctl/gridctl/internal/api"
 	"github.com/gridctl/gridctl/pkg/mcp"
+	"github.com/gridctl/gridctl/pkg/registry"
+	"github.com/gridctl/gridctl/pkg/skillsext"
 )
 
 func TestListCacheScope_Stateless(t *testing.T) {
@@ -70,6 +72,39 @@ func TestListCacheScope_Stateless(t *testing.T) {
 			assertListCache(t, got, "private", 30000)
 		})
 	}
+
+	t.Run("denied registry skill", func(t *testing.T) {
+		dir := t.TempDir()
+		writeSkill(t, dir, "hidden", "active")
+		store := registry.NewStore(dir)
+		srv := registry.New(store)
+		if err := srv.Initialize(ctx); err != nil {
+			t.Fatal(err)
+		}
+		if !srv.HasContent() {
+			t.Fatal("registry did not load the skill")
+		}
+		gw.SetSkillProvider(skillsext.New(store))
+		gw.SetSkillPolicy(mcp.NewSkillPolicy(&mcp.SkillPolicySpec{Deny: []string{"hidden"}}))
+		defer gw.SetSkillProvider(nil)
+		defer gw.SetSkillPolicy(nil)
+
+		// Only registration changes between the public fleet and the private one.
+		methods := []string{"tools/list", "server/discover"}
+		for _, method := range methods {
+			assertListCache(t, postListCache(t, ctx, open.URL+"/mcp", method, "", "tester"), "public", 30000)
+		}
+		gw.Router().AddClient(srv)
+		defer gw.Router().RemoveClient(srv.Name())
+		prompts := postListCache(t, ctx, open.URL+"/mcp", "prompts/list", "", "tester")
+		if bytes.Contains(prompts.raw, []byte(`"hidden"`)) {
+			t.Fatalf("denied skill appeared in prompts/list: %s", prompts.raw)
+		}
+		assertListCache(t, prompts, "public", 30000)
+		for _, method := range methods {
+			assertListCache(t, postListCache(t, ctx, open.URL+"/mcp", method, "", "tester"), "private", 0)
+		}
+	})
 
 	gw.SetClientAccessPolicy(mcp.NewClientAccessPolicy(&mcp.ClientAccessSpec{
 		Default: "allow",

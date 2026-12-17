@@ -35,6 +35,7 @@ For the next major-version candidate, two new advisories affect CI that requires
 
 ### Documentation
 
+- Clarified how `tools/call` translates downstream JSON-RPC errors in 1.x and why registry skill responses and tool discovery can have different cache lifetimes.
 - Updated the dashboard screenshot and added demos for the Quick Start, runtime policies, tool inspection, schema review, and pack installation.
 - Corrected the stateless MCP request, REST response examples, readiness and locked-store guidance, autoscaling sample retention guidance, and configuration examples for TLS and model preferences.
 - The pack guide now walks through sharing a network change checklist in Git, verifying a teammate's installed files, and checking what remains after removal.

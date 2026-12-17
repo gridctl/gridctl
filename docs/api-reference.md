@@ -4381,6 +4381,11 @@ are absent from parent manifests; see [Skills](skills.md#how-skills-reach-the-mo
 
 Stateless skills results and registry file reads carry `resultType: "complete"`,
 `ttlMs: 60000`, and `cacheScope: "private"`; handshake results omit these fields.
+For example, loading one skill into the registry makes the stateless `tools/list` and
+`server/discover` responses private with `ttlMs: 0` under the separate fleet
+rule, even if policy hides that skill. The 60-second hint applies to the
+registry responses above.
+
 There is no pagination. Non-empty skills/directory cursors return `-32602
 invalid cursor`. Missing, inactive, denied, and malformed skill/directory
 URIs return `-32602` with `data.uri` on both generations. `skills/get` reports
@@ -4508,6 +4513,11 @@ For non-200 errors, the gateway reads only the first 64 KiB of the body (4 KiB f
 #### `tools/call`
 
 `tools/call` responses use `Cache-Control: no-store` in both generations.
+
+If the downstream server returns a JSON-RPC `error` for `tools/call`, gridctl
+returns `result.isError: true` on both MCP generations. The original code and
+`data` are no longer available as structured error fields. See
+[G05 and retry guidance](troubleshooting.md#what-the-gateway-changes-on-purpose).
 
 A `tools/call` result is relayed with the downstream server's bytes. Top-level keys the gateway does not model, and the number and string literals inside them, reach the client unchanged on both generations and through deferred `call_tool`. Truncation, output conversion, the MRTR `requestState` envelope, and the synthesized `resultType: "complete"` on the stateless edge replace only the top-level keys they change. A result with a duplicate top-level key, a top-level key that differs from a modeled key (`content`, `isError`, `structuredContent`, `_meta`, `resultType`, `inputRequests`, `requestState`) only by case, or a duplicate key inside a content block is re-encoded from the gateway's decoded view instead. A result larger than 16 MiB is refused with an `isError` result that names the limit. No part of the result is relayed. On HTTP and SSE, the refusal includes the result size only if the result and its framing fit within 16 MiB plus 64 KiB. The stateless edge does not add `ttlMs` or `cacheScope` to a `tools/call` result. A result whose `resultType` is not `complete` or `input_required` passes through on the stateless edge after the same gates as any other call. On the handshake edge, any `resultType` other than absent or `complete` is replaced with an `isError` result that says the session's protocol generation cannot relay it. The REST and CLI envelope (`POST /api/tools/call`) embeds the decoded result, omits unknown top-level keys, and rounds an integer above 2^53 inside the result `_meta`.
 

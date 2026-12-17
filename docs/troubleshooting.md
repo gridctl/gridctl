@@ -714,7 +714,7 @@ A result retrieved through `tasks/get` is relayed as the server sent it. It is n
 
 ### What the gateway changes on purpose
 
-A call through the gateway is not a byte copy of the downstream server's answer. The comparison below is what the gateway changes on purpose, and the gaps it still has. Row IDs match the differential suite. A row fires only when its condition holds. See [POST /mcp](api-reference.md#post-mcp) for the tool-name, title, and list-cache rules.
+The table lists deliberate changes to requests and responses. The G05 note below explains a compatibility limit on tool errors. Row IDs match the differential suite. See [POST /mcp](api-reference.md#post-mcp) for the tool-name, title, and list-cache rules.
 
 | ID | What changes | When |
 |---|---|---|
@@ -738,9 +738,9 @@ Truncation (R10), output conversion (R08), the MRTR envelope (R02), and the synt
 
 `tools/call` arguments reach the server with their number literals as written, including an integer above 2^53, `1.0`, and a literal outside the `float64` range such as `1e400`. Key order and duplicate keys inside `arguments` are not preserved: the arguments object is re-encoded with sorted keys, and a duplicated key keeps its last value.
 
-This is a known gap, not an intended rewrite, and it is not fixed yet.
+G05 is a compatibility limit in 1.x. On both MCP generations, gridctl turns a downstream JSON-RPC `error` on `tools/call` into a `result` with boolean `isError: true`. Check that flag rather than parsing the text. The original error code and `data` are unavailable as structured error fields. For example, a client cannot use the [2025-11-25 URL elicitation error](https://modelcontextprotocol.io/specification/2025-11-25/client/elicitation#error-handling) (`-32042`) to start recovery through this path.
 
-G05 turns a downstream JSON-RPC error on `tools/call` into an `isError` result whose text starts with `Error calling tool:`. `prompts/get` and `resources/read` relay the code, message, and data.
+The flag alone does not tell you whether the tool ran. Check the downstream state before retrying an operation with side effects. A tool can also return `isError: true` directly. Gateway errors can still arrive as JSON-RPC errors, such as `-32602` for an unknown tool on the stateless endpoint. `prompts/get` and `resources/read` relay downstream error codes, messages, and data.
 
 The suite does not compare key order, whitespace, or the JSON-RPC `id` and `jsonrpc` members. It does not compare HTTP headers. It does not cover stdio, process, or SSE downstream transports, notifications and streams (including progress), `resources/templates/list`, `completion/complete`, `ping`, `logging/setLevel`, or REST and CLI calls. It does not compare a `tools/call` result above the 16 MiB relay limit: such a result becomes an `isError` result that names the limit. No part of the result is relayed. On HTTP and SSE, the refusal includes the result size only if the result and its framing fit within 16 MiB plus 64 KiB. It does not compare the refusal of a task result the gateway did not negotiate; unit tests cover that. The fixture is a stand-in. A third-party server and a real host through the gateway are manual checks.
 
