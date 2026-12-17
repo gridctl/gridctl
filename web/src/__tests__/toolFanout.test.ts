@@ -11,6 +11,41 @@ import {
   overflowNodeId,
 } from '../lib/graph/toolFanout';
 import { LAYOUT } from '../lib/constants';
+import { createButterflyEngine } from '../lib/graph/butterfly';
+import { getNodeDimensions } from '../lib/graph/utils';
+
+describe.each([100, 125])('automatic branches at scale %i', (scale) => {
+  it.each([true, false])('clears resources and separates owner lanes (compact=%s)', (compact) => {
+    localStorage.setItem('gridctl-pref-ui-text-scale', String(scale));
+    try {
+      const factor = scale / 100;
+      const resource = { id: 'resource-db', type: 'resource', position: { x: 0, y: 0 }, data: { type: 'resource' } };
+      const { nodes, edges } = createButterflyEngine().layout({
+        nodes: [makeServerNode('a', names(2)), makeServerNode('b', names(13)), resource],
+        edges: [{ id: 'db', source: 'gateway', target: resource.id }],
+      }, { compact });
+      const result = appendToolFanout(nodes, edges, new Set(['mcp-b', 'mcp-a']), { compact });
+      const tools = result.nodes.slice(3);
+      expect(tools).toHaveLength(13);
+      expect(tools.at(-1)?.id).toBe(overflowNodeId('mcp-b'));
+      tools.forEach(({ position }, i) => {
+        expect(position.x - nodes[2].position.x).toBe((LAYOUT.NODE_WIDTH + LAYOUT.TOOL_OFFSET_X) * factor);
+        if (i) expect(position.y - tools[i - 1].position.y).toBe(
+          (LAYOUT.TOOL_HEIGHT + (i === 2 ? LAYOUT.TOOL_BAND_GAP : LAYOUT.TOOL_GAP)) * factor);
+      });
+      const bottom = Math.max(...nodes.map(n => n.position.y + getNodeDimensions(n, compact).height));
+      const routes = result.edges.map(e => e.data?.route as { trunkX: number; busY: number; gutterX: number });
+      expect(routes[0].busY).toBe(Math.min(nodes[0].position.y - 20 * factor, nodes[2].position.y) - 20 * factor);
+      expect(routes[1].busY).toBe(bottom + 20 * factor);
+      expect(routes[3].busY).toBe(bottom + 32 * factor);
+      expect(routes[3].trunkX).toBeGreaterThan(routes[1].trunkX);
+      expect(routes[3].gutterX).toBeLessThan(routes[1].gutterX);
+      expect(routes.at(-1)).toEqual(routes[3]);
+    } finally {
+      localStorage.removeItem('gridctl-pref-ui-text-scale');
+    }
+  });
+});
 
 function makeServerNode(name: string, tools: string[], x = 800, y = 0): Node {
   return {
@@ -237,6 +272,29 @@ describe('appendToolFanout', () => {
 });
 
 describe('appendToolFanout with server columns', () => {
+  it('keeps siblings in place with direct edges after a nudge inside a vacated slot', () => {
+    const a = makeServerNode('a', names(3));
+    const expanded = new Set([a.id]);
+    const baseline = appendToolFanout([a], [], expanded, { compact: true });
+    const middle = baseline.nodes[2];
+    const saved = { x: middle.position.x + 6, y: middle.position.y + 2 };
+    const result = appendToolFanout([a], [], expanded, {
+      compact: true, draggedPositions: new Map([[middle.id, saved]]),
+    });
+    expect(result.nodes.map(n => n.position)).toEqual(
+      baseline.nodes.map(n => n === middle ? saved : n.position));
+    expect(result.edges).toEqual(baseline.edges);
+  });
+
+  it('avoids a saved pill in another automatic slot without moving the anchor', () => {
+    const a = makeServerNode('a', names(2));
+    const saved = appendToolFanout([a], [], new Set([a.id]), { compact: true }).nodes[2].position;
+    const draggedPositions = new Map([[toolNodeId(a.id, 'tool-0'), saved]]);
+    const { nodes, edges } = appendToolFanout([a], [], new Set([a.id]), { compact: true, draggedPositions });
+    expect(nodes[1].position).toEqual(saved);
+    expect(nodes[2].position.x).toBeGreaterThanOrEqual(saved.x + LAYOUT.TOOL_WIDTH);
+    expect(edges[1].type).not.toBe('serverBus');
+  });
   const pitch = LAYOUT.NODE_WIDTH + LAYOUT.SERVER_COLUMN_GAP;
   const grid = (): Node[] => [
     makeServerNode('a', ['a1', 'a2'], 672, 0),

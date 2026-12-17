@@ -15,6 +15,7 @@ All notable changes to gridctl will be documented in this file.
 
 ### Fixed
 
+- Stack now places expanded tools beyond resources and routes branches around intervening cards. Switching between compact and full cards waits for the final card sizes before fitting the graph. Opening a server's tools fits the entire graph once, even after a pan or zoom, unless a client, Access Lens, or a filter framed with Enter controls the view. After a manual move, collapsing tools, resizing the inspector, and adding servers still leave the viewport alone.
 - Published release Quick Start now checks the local replica's health instead of requiring an optional server-level field.
 - Fixed an invalid GitHub Actions expression that prevented maintainers from starting Published release Quick Start.
 - Expanded Stack cards keep transport chips, catalog counts, and capability labels inside their server's card. Counts stay with their labels on crowded rows.

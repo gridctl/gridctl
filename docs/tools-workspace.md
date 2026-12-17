@@ -6,7 +6,9 @@ The Tools workspace (`/tools` in the web UI on `:8180`) is the control plane for
 
 On the Stack graph, choose **Switch to full cards** to compare servers. On crowded cards, each count stays with its label as items move to the next line. `34 MCP resources` counts resources listed by that server. The `RESOURCES` label means the server supports resources and can appear even when the count is zero.
 
-In Stack, expand a server and select a tool to see its full gateway name. Choose **Open in Tools** to inspect the schema or **Copy name** to use it with `gridctl call`.
+Use **Expand tools** on a server card. The graph places tools to the right of the servers and any infrastructure resources. Select a tool to see its full gateway name. Choose **Open in Tools** to inspect the schema or **Copy name** to use it with `gridctl call`.
+
+Expanding tools fits the whole graph once, even after you pan or zoom. If you moved the view manually, collapsing tools or resizing the inspector won't fit it again. Choose **Fit view** to resume automatic fitting. A selected client, Access Lens, or a filter you framed with Enter keeps its own framing rules.
 
 ![Four clients share a gateway. Expanding GitHub and selecting create_pull_request reveals the name github__create_pull_request.](../assets/demos/dashboard.gif)
 

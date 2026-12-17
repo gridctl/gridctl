@@ -6,6 +6,7 @@ import { LAYOUT } from '../lib/constants';
 import {
   annotateServerBusEdges,
   serverBusPath,
+  routeBounds,
   serverColumnRoute,
   SERVER_BUS_EDGE,
   type ServerGridGeometry,
@@ -102,6 +103,11 @@ describe('layout server bus annotation', () => {
 });
 
 describe('serverBusPath', () => {
+  it('includes both turns and marker clearance in the route envelope', () => {
+    expect(routeBounds({ trunkX: 100, busY: -40, gutterX: 360 })).toEqual({
+      x: 92, y: -48, width: 276, height: 16,
+    });
+  });
   it('draws through the trunk, bus, and gutter', () => {
     const route = { trunkX: 100, busY: -40, gutterX: 360 };
     const path = serverBusPath(20, 10, 420, 80, route);
