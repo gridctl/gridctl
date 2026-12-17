@@ -15,6 +15,7 @@ All notable changes to gridctl will be documented in this file.
 
 ### Fixed
 
+- Published release Quick Start now checks the local replica's health instead of requiring an optional server-level field.
 - Fixed an invalid GitHub Actions expression that prevented maintainers from starting Published release Quick Start.
 - Expanded Stack cards keep transport chips, catalog counts, and capability labels inside their server's card. Counts stay with their labels on crowded rows.
 - Downstream OAuth RPCs no longer retry a 401 with the same access token, even before expiry or when no expiry is set. Gridctl retries once with a different stored or refreshed token and backs off after repeated rejection. A 403 with `WWW-Authenticate` only triggers a check for a stored replacement.

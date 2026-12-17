@@ -81,9 +81,11 @@ function observe(report, version, source, port, run, scaffold, ready, released) 
     check(status.gateways.length === 1 && gateway.name === 'demo' && gateway.port === port &&
           gateway.status === 'running' && gateway.binary_version === version)
     report.daemon = version
+    // The scaffold starts one local replica. Its server-level health may be absent.
     check(status.mcp_servers.length === 1 && server.stack === 'demo' && server.name === 'everything' &&
-          server.localProcess === true && server.healthy === true &&
-          server.replicas[0].execution.runtime === 'process')
+          server.localProcess === true && Array.isArray(server.replicas) && server.replicas.length === 1)
+    const [replica] = server.replicas
+    check(replica.healthy === true && replica.execution.runtime === 'process')
     const found = cli('search','tools','search','echo')
     check(/\beverything__echo\b/.test(found) && found.includes('1 matched, 1 shown'))
     check(/^\s*everything\s+2\s+✓ pinned\b/m.test(cli('pins','pins','list')))
