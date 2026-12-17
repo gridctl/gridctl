@@ -135,6 +135,22 @@ the tallest item on each line plus the top padding and gaps. Keep the plan
 in unscaled units, including room for fixed-size icons. `getNodeDimensions`
 applies the interface scale once.
 
+`appendToolFanout` places tools in a shared column beyond the servers and
+infrastructure resources without moving the existing cards. When a branch
+crosses another column, `ServerBusEdge` routes resource connections above
+the grid and tool connections below it, with a separate lane per expanded
+server. `Canvas` waits for card transitions to finish and React Flow's
+measurements to match the mounted nodes and canvas. `lib/graph/fitBounds.ts`
+includes routed turns when both endpoints belong to the fit.
+
+After a pan or zoom, opening a server's tool chevron fits the whole graph
+once without turning automatic fitting back on. `useStackStore.chevronOpen`
+distinguishes that action from restoring expanded tools. With a client
+selected, Access Lens active, or matches framed with Enter, a manual view
+only moves as needed to reveal the new tools. Panning or zooming releases
+the Enter framing. Fit view, Reset layout, and switching card modes restore
+automatic fitting.
+
 AppShell owns the only in-shell `<main>`. A workspace root that used to
 render `<main>` is a `<section aria-labelledby>` with one `<h1>`, rendered
 visibly by `WorkspaceHeader` in every state (loading and failed included).
