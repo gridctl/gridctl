@@ -4,6 +4,8 @@ All notable changes to gridctl will be documented in this file.
 
 ## [Unreleased]
 
+## [1.0.0-rc.12] - 2026-12-18
+
 ### Added
 
 - Maintainers can run [Published release Quick Start](docs/release-verification.md#published-release-quick-start) to verify a public tag and reviewed commit and test the standalone CLI on Linux amd64 and macOS arm64.
