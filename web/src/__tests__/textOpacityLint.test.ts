@@ -53,7 +53,9 @@ describe('text token opacity lint rule', () => {
   it('lints the fixture path rather than ignoring it as a test file', async () => {
     expect(await eslint.isPathIgnored(FIXTURE)).toBe(false);
     const config = await eslint.calculateConfigForFile(FIXTURE);
-    const entries = config.rules['no-restricted-syntax'].slice(1) as { message: string }[];
+    const rule = config?.rules?.['no-restricted-syntax'];
+    if (!Array.isArray(rule)) throw new Error(`Missing no-restricted-syntax options for ${FIXTURE}`);
+    const entries = rule.slice(1) as { message: string }[];
     expect(entries.some((e) => e.message.startsWith(MESSAGE_PREFIX))).toBe(true);
   });
 

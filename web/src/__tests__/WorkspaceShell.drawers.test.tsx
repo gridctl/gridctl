@@ -321,19 +321,26 @@ describe('WorkspaceShell rail state', () => {
     expect(screen.getByText('detail action')).toHaveFocus();
   });
 
-  it.each([1000, 600])('mounts rail content connected, with autoFocus working, at %i', (width) => {
+  it.each([1000, 600])('mounts connected rails and focuses visible content at %i', (width) => {
     recorded.width = width;
+    const docked = width === 1000;
     const seen: boolean[] = [];
     function Probe() {
       const ref = useRef<HTMLDivElement>(null);
       useLayoutEffect(() => {
         seen.push(ref.current?.isConnected ?? false);
       }, []);
-      return <div ref={ref}><input aria-label="auto" autoFocus /></div>;
+      return <div ref={ref}><input aria-label="auto" autoFocus={docked} /></div>;
     }
     render(<Shell left={<Probe />} right={<Probe />} />);
     expect(seen).toEqual([true, true]);
-    expect(screen.getAllByLabelText('auto')).toContain(document.activeElement);
+    if (docked) {
+      expect(screen.getAllByLabelText('auto')).toContain(document.activeElement);
+    } else {
+      expect(screen.queryByRole('textbox')).toBeNull();
+      fireEvent.click(screen.getByRole('button', { name: 'Expand left rail' }));
+      expect(screen.getByRole('textbox', { name: 'auto' })).toHaveFocus();
+    }
   });
 
   it('uses drawer animations without a lingering fill mode', () => {
