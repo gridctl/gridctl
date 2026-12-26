@@ -4,6 +4,23 @@ All notable changes to gridctl will be documented in this file.
 
 ## [Unreleased]
 
+### Stable release
+
+gridctl 1.0 establishes the compatibility baseline for 1.x. Define MCP servers, skills, and agent configuration in Git. The gateway checks tool calls against your runtime policies. You choose separately which clients receive local files.
+
+Start with the [Quick Start](README.md#quick-start) or [block a listed tool](examples/access-control/README.md#block-one-listed-tool). See [Project Status](docs/project-status.md) for feature maturity and protocol limitations. Breaking changes to documented machine-readable contracts require a major release under [Article VIII](CONSTITUTION.md#article-viii---semantic-versioning).
+
+### Upgrading to 1.0
+
+The following changes shipped across the release candidates. Check the entries between your installed version and 1.0 for the full history.
+
+- Before upgrading, check for a variable named `drift`. `GET /api/var/drift` returns a report. [Move any affected reads first](docs/api-reference.md#migrating-from-apivault). Replace `/api/vault` with `/api/var` and `gridctl vault` with `gridctl var`. The retired REST routes return `410 Gone` after middleware checks. `${vault:KEY}` remains supported through 1.x.
+- Review tool definitions before the first pin verification. Clean older pins automatically capture previously untracked metadata. Version three pin files prevent [rollback to rc.3 through rc.10](docs/troubleshooting.md#rollback-refused). Schema pinning defaults to `warn`; the Quick Start explicitly selects `block`.
+- Run `gridctl validate stack.yaml`. Remove unknown keys and check group tools against each server's allowlist. For non-loopback listeners, configure authentication and explicit allowed origins. Restart to change gateway security settings. Check that grouped clients supply credentials on each request when authentication is enabled.
+- Check payload sizes. Downstream stdio responses have a 1 MiB line limit including LF. HTTP JSON responses and individual SSE events have a 16 MiB plus 64 KiB limit after decompression. Tool results have a separate 16 MiB limit.
+- Replace [pack boosters](docs/packs.md#extending-another-packs-stack) and remove `a2a:` servers and the corresponding experimental flag. If you used `gridctl models`, [unsync before upgrading](docs/troubleshooting.md#cleaning-up-a-removed-model-routing-policy). Contributors should use `task --list` instead of `make`.
+- Review automation that consumes exported stacks, import results, or status output. Stack exports preserve unresolved references and reject recognized inline credentials. See the candidate entries below for structured output changes.
+
 ## [1.0.0-rc.12] - 2026-12-18
 
 ### Added
