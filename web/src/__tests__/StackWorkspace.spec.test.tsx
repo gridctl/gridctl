@@ -60,7 +60,7 @@ describe('StackWorkspace spec column', () => {
     const pane = screen.getByRole('complementary', { name: 'Stack spec' });
     expect(pane.parentElement).toBe(grid());
     expect(screen.getByTestId('canvas').closest('aside')).toBeNull();
-    expect(grid().style.gridTemplateColumns).toBe('minmax(0, 1fr) min(560px, 60%)');
+    expect(grid()).toHaveStyle({ gridTemplateColumns: 'minmax(0, 1fr) min(560px, 60%)' });
   });
 
   it('resizes the spec column within its bounds and keeps the inspector width separate', () => {
@@ -69,15 +69,15 @@ describe('StackWorkspace spec column', () => {
     fireEvent.pointerDown(handle, { pointerId: 1, button: 0, clientX: 500 });
     fireEvent.pointerMove(handle, { pointerId: 1, clientX: 400 });
     fireEvent.pointerUp(handle, { pointerId: 1 });
-    expect(grid().style.gridTemplateColumns).toBe('minmax(0, 1fr) min(660px, 60%)');
+    expect(grid()).toHaveStyle({ gridTemplateColumns: 'minmax(0, 1fr) min(660px, 60%)' });
 
     fireEvent.pointerDown(handle, { pointerId: 1, button: 0, clientX: 2000 });
     fireEvent.pointerMove(handle, { pointerId: 1, clientX: 0 });
     fireEvent.pointerUp(handle, { pointerId: 1 });
-    expect(grid().style.gridTemplateColumns).toBe('minmax(0, 1fr) min(960px, 60%)');
+    expect(grid()).toHaveStyle({ gridTemplateColumns: 'minmax(0, 1fr) min(960px, 60%)' });
 
     act(() => useUIStore.getState().setSidebarOpen(true));
-    expect(grid().style.gridTemplateColumns).toBe('minmax(0, 1fr) min(320px, 60%)');
+    expect(grid()).toHaveStyle({ gridTemplateColumns: 'minmax(0, 1fr) min(320px, 60%)' });
   });
 
   it('closes the inspector and the access editor when the spec opens, keeping the selection', () => {
@@ -112,6 +112,6 @@ describe('StackWorkspace spec column', () => {
     renderAt('?spec=1&node=mcp-github');
     fireEvent.click(screen.getByRole('button', { name: 'Close spec pane' }));
     expect(screen.getByTestId('location')).toHaveTextContent('?node=mcp-github');
-    expect(grid().style.gridTemplateColumns).toBe('minmax(0, 1fr) 0px');
+    expect(grid()).toHaveStyle({ gridTemplateColumns: 'minmax(0, 1fr) 0px' });
   });
 });
