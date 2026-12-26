@@ -101,8 +101,7 @@ func checkRequires(running, constraint string) error {
 	if err != nil {
 		return &RequiresError{Constraint: constraint, Syntax: true}
 	}
-	// Pre-release versions are excluded from ranges unless this is set.
-	// The current release line is a release candidate.
+	// Include release candidates when checking version ranges.
 	parsed.IncludePrerelease = true
 
 	display, release := releaseVersion(running)
