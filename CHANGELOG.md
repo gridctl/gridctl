@@ -4,6 +4,8 @@ All notable changes to gridctl will be documented in this file.
 
 ## [Unreleased]
 
+## [1.0.0] - 2026-12-26
+
 ### Stable release
 
 gridctl 1.0 establishes the compatibility baseline for 1.x. Define MCP servers, skills, and agent configuration in Git. The gateway checks tool calls against your runtime policies. You choose separately which clients receive local files.
