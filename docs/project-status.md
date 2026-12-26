@@ -1,6 +1,6 @@
 # Project Status
 
-gridctl is preparing its 1.0 release. This page tracks the stability tier of each feature surface and lists currently known limitations.
+gridctl 1.0 is the first stable release. This page lists the maturity of each feature and known limitations.
 
 **Status labels**:
 
@@ -12,7 +12,7 @@ gridctl is preparing its 1.0 release. This page tracks the stability tier of eac
 
 A label describes maturity and acceptance state. No label exempts a surface from Article VIII. Most shipped surfaces are Stable, newer surfaces are Implemented, and the hook kind is Experimental. A row whose named acceptance step is still open carries the marker.
 
-Release baseline: **v1.0.0-rc.12** (see [CHANGELOG.md](../CHANGELOG.md) for release-by-release detail).
+Release baseline: **v1.0.0** (see [CHANGELOG.md](../CHANGELOG.md) for release-by-release detail).
 
 ## Feature stability
 
