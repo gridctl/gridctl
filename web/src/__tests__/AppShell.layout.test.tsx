@@ -1,4 +1,5 @@
 import { describe, it, expect, vi } from 'vitest';
+import '@testing-library/jest-dom';
 import { render } from '@testing-library/react';
 import { MemoryRouter, Route, Routes } from 'react-router';
 import { AppShell } from '../components/shell/AppShell';
@@ -20,7 +21,7 @@ describe('AppShell layout', () => {
       </MemoryRouter>,
     );
     const root = container.firstElementChild as HTMLElement;
-    expect(root.style.gridTemplateColumns).toBe('minmax(0, 1fr)');
+    expect(root).toHaveStyle({ gridTemplateColumns: 'minmax(0, 1fr)' });
     expect(root.style.gridTemplateRows).toBe('3.5rem 1fr 2rem');
   });
 });
