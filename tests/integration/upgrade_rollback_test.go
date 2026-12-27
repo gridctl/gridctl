@@ -81,10 +81,10 @@ func TestUpgradeRollback_RoundTrip(t *testing.T) {
 	var closeOnce sync.Once
 	closeSrv := func() { closeOnce.Do(srv.Close) }
 	t.Cleanup(closeSrv)
-	api := srv.URL + "/repos/gridctl/gridctl/releases?per_page=1"
+	api := srv.URL + "/repos/gridctl/gridctl/releases/latest"
 	base := srv.URL + "/gridctl/gridctl/releases/download"
 
-	stdout, stderr, code = runUpgrade(ctx, t, oldBin, home, api, base, "upgrade", "--yes", "--version", "v9.0.2")
+	stdout, stderr, code = runUpgrade(ctx, t, oldBin, home, api, base, "upgrade", "--yes")
 	if code != 0 {
 		t.Fatalf("upgrade exit = %d\nstdout: %s\nstderr: %s", code, stdout, stderr)
 	}
@@ -210,7 +210,7 @@ func TestUpgradeRollback_StateAware(t *testing.T) {
 		var hits hitLog
 		srv := httptest.NewServer(releaseHandler(t, "v9.0.2", payload, &hits))
 		defer srv.Close()
-		api := srv.URL + "/repos/gridctl/gridctl/releases?per_page=1"
+		api := srv.URL + "/repos/gridctl/gridctl/releases/latest"
 		base := srv.URL + "/gridctl/gridctl/releases/download"
 		stdout, stderr, code = runUpgrade(ctx, t, oldBin, home, api, base, "upgrade", "--yes", "--version", "v9.0.2")
 		if code != 0 {
@@ -485,7 +485,7 @@ func upgradePair(ctx context.Context, t *testing.T, oldBin, newBin, home string)
 	var hits hitLog
 	srv := httptest.NewServer(releaseHandler(t, "v9.0.2", payload, &hits))
 	defer srv.Close()
-	api := srv.URL + "/repos/gridctl/gridctl/releases?per_page=1"
+	api := srv.URL + "/repos/gridctl/gridctl/releases/latest"
 	base := srv.URL + "/gridctl/gridctl/releases/download"
 	stdout, stderr, code := runUpgrade(ctx, t, oldBin, home, api, base, "upgrade", "--yes", "--version", "v9.0.2")
 	if code != 0 {
@@ -1198,8 +1198,8 @@ func releaseHandler(t *testing.T, tag string, binary []byte, hits *hitLog) http.
 	return http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		hits.add(r.URL.Path)
 		switch {
-		case strings.HasPrefix(r.URL.Path, "/repos/gridctl/gridctl/releases"):
-			fmt.Fprintf(w, `[{"tag_name":%q}]`, tag)
+		case r.URL.Path == "/repos/gridctl/gridctl/releases/latest":
+			fmt.Fprintf(w, `{"tag_name":%q}`, tag)
 		case strings.HasSuffix(r.URL.Path, "/"+archiveName):
 			_, _ = w.Write(archive)
 		case strings.HasSuffix(r.URL.Path, "/checksums.txt"):
@@ -1283,7 +1283,7 @@ func TestUpgradeRollback_LockedStoreRestart(t *testing.T) {
 	srv := httptest.NewServer(releaseHandler(t, "v9.0.2", payload, &hits))
 	defer srv.Close()
 	releaseEnv := []string{
-		"GRIDCTL_UPGRADE_RELEASE_API=" + srv.URL + "/repos/gridctl/gridctl/releases?per_page=1",
+		"GRIDCTL_UPGRADE_RELEASE_API=" + srv.URL + "/repos/gridctl/gridctl/releases/latest",
 		"GRIDCTL_UPGRADE_DOWNLOAD_BASE=" + srv.URL + "/gridctl/gridctl/releases/download",
 	}
 
