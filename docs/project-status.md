@@ -14,6 +14,8 @@ A label describes maturity and acceptance state. No label exempts a surface from
 
 Release baseline: **v1.0.0** (see [CHANGELOG.md](../CHANGELOG.md) for release-by-release detail).
 
+Upgrading from a release candidate? Read the [1.0 migration notes](../CHANGELOG.md#upgrading-to-10). Candidate versions in the table record when a feature or compatibility change first shipped.
+
 ## Feature stability
 
 | Feature | Status | Compatibility |
