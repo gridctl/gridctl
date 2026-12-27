@@ -14,7 +14,7 @@
 </p>
 
 <p align="center">
-  <a href="https://github.com/gridctl/gridctl/releases"><img src="https://img.shields.io/github/v/release/gridctl/gridctl?include_prereleases&style=flat-square&color=f59e0b" alt="Release"></a>
+  <a href="https://github.com/gridctl/gridctl/releases/latest"><img src="https://img.shields.io/github/v/release/gridctl/gridctl?style=flat-square&color=f59e0b" alt="Latest stable release"></a>
   <a href="LICENSE"><img src="https://img.shields.io/badge/License-Apache%202.0-f59e0b?style=flat-square" alt="License"></a>
   <a href="https://github.com/gridctl/gridctl/actions"><img src="https://img.shields.io/github/actions/workflow/status/gridctl/gridctl/gatekeeper.yaml?style=flat-square&label=build" alt="Build"></a>
   <a href="SECURITY.md"><img src="https://img.shields.io/badge/Security-Policy-f59e0b?style=flat-square" alt="Security Policy"></a>
@@ -37,7 +37,7 @@ Keep [skills, agent definitions, and instructions](#skills-and-agent-configurati
 
 ## Installation
 
-On macOS, Linux, or WSL2, install the latest release to `~/.local/bin`:
+On macOS, Linux, or WSL2, install the latest stable release to `~/.local/bin`:
 
 ```bash
 curl -fsSL https://raw.githubusercontent.com/gridctl/gridctl/main/install.sh | sh
