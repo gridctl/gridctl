@@ -4,6 +4,10 @@ All notable changes to gridctl will be documented in this file.
 
 ## [Unreleased]
 
+### Changed
+
+- The standalone installer and `gridctl upgrade` now follow GitHub's latest stable release. To try a release candidate, pin its tag with `GRIDCTL_VERSION` or `gridctl upgrade --version`.
+
 ## [1.0.0] - 2026-12-26
 
 ### Stable release
