@@ -1,6 +1,6 @@
 # Documentation
 
-Guides and references for gridctl.
+Guides and references for gridctl. For the first stable release, see the [1.0 upgrade guide](../CHANGELOG.md#upgrading-to-10) and [feature status](project-status.md).
 
 ## Learning Path
 
@@ -41,12 +41,12 @@ New to gridctl? Read in this order:
 | [Hooks](hooks.md) | Pack hook definitions: `hook.json` schema, import, scan, `--trust`, content pins, Claude Code projection, REST, and the Library Hooks segment |
 | [Proposals](proposals.md) | Staged diffs against skills, rule fragments, and hooks: `gridctl propose`, review with `gridctl proposals`, apply and record paths, REST, and the Library Proposals segment |
 | [Tools Workspace](tools-workspace.md) | Curate the exposed tool surface - whitelists, policy verdicts, Audit Mode, annotation hints, fleet actions, per-client access, groups, and calling a tool with Try it |
-| [Gateway authentication](config-schema.md#auth) | Shared credentials and OAuth resource-server mode (included in v1.0.0-rc.3), issuer setup, authenticated client profiles, and credential recovery |
+| [Gateway authentication](config-schema.md#auth) | Shared credentials and OAuth resource-server mode, issuer setup, authenticated client profiles, and credential recovery |
 | [Global Context Sync](global-context.md) | Manage the global context (one canonical AGENTS.md, or an opt-in rule fragment library with per-client assembly) via `gridctl ctx`, the Library Context segment, or the REST API |
 | [Scaling stdio servers](scaling.md) | Run multiple replicas of a single MCP server - policies, trade-offs, observability |
-| [MCP execution controls](execution.md) | Included in v1.0.0-rc.2: opt-in container restrictions, local environment hygiene, and per-replica evidence |
-| [Python MCP runtime base](mcp-runtime-python.md) | Recipe included in v1.0.0-rc.2: downstream Python 3.12 foundation image, derived-image recipes, and publication policy. Not a published supported image |
-| [Usage Observability](usage-observability.md) | Token and call metrics, tokenizer options, format savings, `gridctl optimize` heuristics, opt-in run records included in v1.0.0-rc.2, OpenTelemetry attribute conventions and OTLP metrics export included in v1.0.0-rc.3, and diagnostic redaction |
+| [MCP execution controls](execution.md) | Opt-in container restrictions, local environment hygiene, and per-replica evidence |
+| [Python MCP runtime base](mcp-runtime-python.md) | Python 3.12 base image recipe, derived images, and publication policy. Not a published supported image |
+| [Usage Observability](usage-observability.md) | Token and call metrics, tokenizer options, format savings, `gridctl optimize` heuristics, opt-in run records, OpenTelemetry attributes, OTLP metrics export, and diagnostic redaction |
 
 ## Operations
 
@@ -56,8 +56,8 @@ New to gridctl? Read in this order:
 | [Deferred discovery verification](deferred-discovery-verification.md) | Host procedure for `search_tools` then `call_tool`. Evidence is pending; real-host interoperability remains required before merge |
 | [Practical Security Guide](security/practical-guide.md) | Operator workflow for verified installation, private deployment, credentials, execution, content review, and diagnostic privacy |
 | [Security Threat Model](security/threat-model.md) | Current trust boundaries, security defaults, source/test evidence, and residual risks |
-| [Security Evidence Report](security-evidence.md) | Included in v1.0.0-rc.2: passive `doctor --security` / `/api/security-report` scope, unknowns, and exit-zero limits |
-| [Stack Declaration Policy](stack-declaration-policy.md) | Opt-in included in v1.0.0-rc.2: offline `validate --policy` checks for captured declarations; not runtime admission |
+| [Security Evidence Report](security-evidence.md) | Passive `doctor --security` / `/api/security-report` scope, unknowns, and exit-zero limits |
+| [Stack Declaration Policy](stack-declaration-policy.md) | Offline `validate --policy` checks for captured declarations; not runtime admission |
 | [Adversarial Regression Gates](adversarial-regression-gates.md) | Scenario index and post-suite execution accounting; not comprehensive security testing |
 | [Troubleshooting](troubleshooting.md) | Common errors and resolutions - runtime, networking, vault, secret providers, services, hot reload, widened-bind startup refusal, rollback refused, daemon version mismatch, daemon failed to become ready |
 
