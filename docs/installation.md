@@ -8,7 +8,11 @@ Install gridctl on macOS, Linux, or WSL2. The recommended path is the one-liner 
 curl -fsSL https://raw.githubusercontent.com/gridctl/gridctl/main/install.sh | sh
 ```
 
-Installs the latest release to `~/.local/bin/gridctl`. The script verifies the release checksum and prints the install path and next steps.
+Installs the [latest stable release](https://github.com/gridctl/gridctl/releases/latest) to `~/.local/bin/gridctl`. The script verifies the release checksum and prints the install path and next steps. To select a specific tag, including a release candidate, pass `GRIDCTL_VERSION` to `sh`:
+
+```bash
+curl -fsSL https://raw.githubusercontent.com/gridctl/gridctl/main/install.sh | GRIDCTL_VERSION=v1.0.0 sh
+```
 
 A checksum downloaded with an archive detects corruption but does not independently authenticate its origin. To authenticate a covered release before extraction or installation, use the [external verification procedure](release-verification.md). The installer, updater, and Homebrew do not automatically enforce attestation verification.
 
@@ -70,11 +74,13 @@ cd gridctl && task build
 
 ## Updating
 
+Read the [1.0 migration notes](../CHANGELOG.md#upgrading-to-10) before upgrading an older installation. The v1.0.0 binary still checks the newest release including candidates. Use `--version` to select an exact stable tag on that binary. Newer builds use GitHub's latest stable release by default.
+
 ```bash
 gridctl upgrade            # check + prompt + upgrade (standalone install)
 gridctl upgrade --check    # only check; do not install
 gridctl upgrade --yes      # non-interactive (CI)
-gridctl upgrade --version v0.1.0-beta.14   # install a specific version
+gridctl upgrade --version v1.0.0   # install a specific version
 ```
 
 If gridctl was installed via Homebrew, `gridctl upgrade` detects that and recommends `brew upgrade gridctl/tap/gridctl` instead. `--list`, `--rollback`, and `--restart` print the same brew command and exit 0 unless `--force`. A Homebrew install does not keep a local copy unless `--force` bypasses that detection. Rollback is not supported on Windows (`rollback is not supported on Windows`, exit 1). On Windows, an upgrade skips retention and prints `retention is not supported on Windows` on stderr.
@@ -87,7 +93,7 @@ A successful upgrade that retained the previous binary prints `Retained <tag> (r
 gridctl upgrade --list
 gridctl upgrade --list --format json
 gridctl upgrade --rollback --yes
-gridctl upgrade --rollback v1.0.0-rc.2 --yes
+gridctl upgrade --rollback v1.0.0 --yes  # if retained after a later upgrade
 gridctl upgrade --yes --restart
 gridctl upgrade --rollback --yes --restart
 gridctl upgrade --keep 3 --yes   # this upgrade; --keep is not saved
