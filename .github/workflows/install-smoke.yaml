@@ -42,7 +42,7 @@ jobs:
       - name: Resolve latest release tag
         id: latest
         run: |
-          tag=$(gh release list --repo ${{ github.repository }} --limit 1 --json tagName --jq '.[0].tagName')
+          tag=$(gh api "repos/${{ github.repository }}/releases/latest" --jq '.tag_name')
           if [ -z "$tag" ]; then
             echo "no releases found in ${{ github.repository }}" >&2
             exit 1
