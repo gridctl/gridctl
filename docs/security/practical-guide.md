@@ -6,6 +6,8 @@ This guide is for a single operator. A shared gateway token, tool group, or clie
 
 ## Baseline and availability
 
+The [stable 1.0 release](https://github.com/gridctl/gridctl/releases/tag/v1.0.0) includes the controls below. The table records when they became available to users of earlier candidates.
+
 Initial guide revision: September 15, 2026, reviewed against source commit [`a146ddb877f145ab98a32a2b90b052a5548b39af`](https://github.com/gridctl/gridctl/tree/a146ddb877f145ab98a32a2b90b052a5548b39af).
 
 Diagnostic privacy guidance was updated on September 18, 2026, against
@@ -63,7 +65,7 @@ Host validation helps defend loopback arrivals against DNS rebinding. CORS contr
 
 ### Change credentials through a process restart
 
-In the v1.0.0-rc.2 lifecycle implementation, authentication, bind, Host/Origin allowlists, and the insecure override are fixed at startup. A `restart_required` response rejects the entire reload, including ordinary edits submitted with the security change. Saved YAML can differ from live settings; repeated reloads do not activate the new token.
+Authentication, bind, Host/Origin allowlists, and the insecure override are fixed at startup. A `restart_required` response rejects the entire reload, including ordinary edits submitted with the security change. Saved YAML can differ from live settings; repeated reloads do not activate the new token.
 
 Follow [restart recovery](../troubleshooting.md#gateway-security-requires-a-restart) with the original startup options. Verify the new credential works and the old credential is rejected after restarting. Applying while the old daemon is still running is not a process restart.
 
@@ -75,7 +77,7 @@ OAuth configuration changes require the same restart, but replacing an expired c
 
 Review the server's executable or image, credentials, writable state, network destinations, and exposed tools before applying a stack. Per-server tool lists, groups, and client policies reduce the tool surface. OAuth mode selects client profiles using the verified identity claim; map raw, case-sensitive subjects with profile aliases. Client names, selectors, `gridctl call --as`, and the REST `client` field are display-only in OAuth mode. In other modes they select profiles without authenticating as that client. Rate limits are opt-in call-rate controls, not workload memory or CPU limits.
 
-A `policy:` block, included in v1.0.0-rc.3, blocks or allows a listed tool by canonical name after the inventory check and before rate limits. It does not hide the tool, and it does not inspect output. `block_destructive` uses the downstream server's own annotations from the last refresh, so a never-started server has none yet. See [Policy](../config-schema.md#policy-per-tool-call-policy).
+Use `policy:` to block or allow a listed tool by canonical name after the inventory check and before rate limits. It does not hide the tool, and it does not inspect output. `block_destructive` uses the downstream server's own annotations from the last refresh, so a never-started server has none yet. See [Policy](../config-schema.md#policy-per-tool-call-policy).
 
 To let an assistant list Vault paths without reading secrets, give the MCP server a Vault identity with list permission and no read permission. That restriction still applies to direct connections. At the gateway, a name rule can distinguish the two operations only if the server exposes separate tools. It doesn't inspect arguments or returned secrets.
 
@@ -85,7 +87,7 @@ To let an assistant list Vault paths without reading secrets, give the MCP serve
 | Name listed, CLI exits 1 with `tool blocked by policy` | Read `policy:` in order. The last matching rule wins. [Try a denial and recovery](../../examples/access-control/README.md#block-one-listed-tool). |
 | All of one server's tools missing, STATE says `held` | Inspect the [server diff](#review-a-changed-server) before deciding whether to trust it. |
 
-Execution profiles are included in v1.0.0-rc.2. Omitting `execution` preserves compatibility behavior. Read the [execution guide](../execution.md) before selecting a profile:
+Omitting `execution` preserves compatibility behavior. Read the [execution guide](../execution.md) before selecting a profile:
 
 | Server type | Operator choice | What to verify |
 |---|---|---|
@@ -187,7 +189,7 @@ Review a hook script before `--trust`. A finding of any severity skips the hook 
 
 ## Use diagnostics without overstating their evidence
 
-The following checks are included in v1.0.0-rc.2. Use that release, or a later one, when running them.
+The following checks are available in gridctl 1.0 and were introduced in v1.0.0-rc.2.
 
 | Check | Useful result | Boundary |
 |---|---|---|
