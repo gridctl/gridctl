@@ -37,6 +37,10 @@ When an alert fires, work through this checklist in order. Don't skip steps even
 
 The frontmatter follows the [agentskills.io spec](https://agentskills.io/specification). gridctl adds one optional extension: `state:` (`draft` / `active` / `disabled`), which controls whether the registry serves the skill. Only `active` skills surface to MCP clients.
 
+`description` must be nonempty. Validation warns when the decoded description exceeds 1,024 Unicode code points. The warning alone does not block import. The validator counts spaces and combining marks separately, so `é` (U+00E9) counts as one code point and `e` followed by U+0301 counts as two.
+
+The Library editor's counter and input limit use UTF-16 code units. A character outside the Basic Multilingual Plane takes two units in the editor but counts as one code point during validation.
+
 Frontmatter keys gridctl does not model (client extensions like `argument-hint` or `disable-model-invocation`) are preserved through import, sync, and editor saves. gridctl never interprets them; they ride along so projected skills keep working in the clients that read them. Values and types are preserved; key ordering, comments, and scalar formatting (quoting, numeric representation) may normalize when gridctl rewrites the file.
 
 ## How skills reach the model
