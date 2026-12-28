@@ -53,7 +53,7 @@ func TestUpgrade_ExistingFlowUnchanged(t *testing.T) {
 	if !bytes.Equal(got, payload) {
 		t.Fatalf("installed = %q", got)
 	}
-	if !hitPath(hits, "/repos/gridctl/gridctl/releases") {
+	if !hitPath(hits, "/repos/gridctl/gridctl/releases/latest") {
 		t.Fatalf("release API was not called: %v", hits.paths())
 	}
 	if stderr.Len() != 0 {
@@ -936,14 +936,14 @@ func releaseServerSum(t *testing.T, tag string, binary []byte, checksum string) 
 	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		hits.add(r.URL.Path)
 		switch {
-		case strings.HasPrefix(r.URL.Path, "/repos/gridctl/gridctl/releases"):
+		case r.URL.Path == "/repos/gridctl/gridctl/releases/latest":
 			if r.Header.Get("Accept") != "application/vnd.github+json" {
 				t.Errorf("Accept = %q", r.Header.Get("Accept"))
 			}
 			if !strings.HasPrefix(r.Header.Get("User-Agent"), "gridctl/") {
 				t.Errorf("User-Agent = %q", r.Header.Get("User-Agent"))
 			}
-			fmt.Fprintf(w, `[{"tag_name":%q}]`, normalizeTag(tag))
+			fmt.Fprintf(w, `{"tag_name":%q}`, normalizeTag(tag))
 		case strings.HasSuffix(r.URL.Path, "/"+archiveName):
 			_, _ = w.Write(archive)
 		case strings.HasSuffix(r.URL.Path, "/checksums.txt"):
@@ -978,7 +978,7 @@ func testUpgrader(t *testing.T, srv *httptest.Server, exe string) (*upgrader, *b
 		home:       home,
 	}
 	if srv != nil {
-		u.releaseAPI = srv.URL + "/repos/gridctl/gridctl/releases?per_page=1"
+		u.releaseAPI = strings.Replace(upgradeReleaseAPI, "https://api.github.com", srv.URL, 1)
 		u.downloadBase = srv.URL + "/gridctl/gridctl/releases/download"
 	}
 	return u, stdout, stderr

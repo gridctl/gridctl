@@ -1,7 +1,7 @@
 #!/bin/sh
 # gridctl installer.
 #
-# Installs the latest gridctl release for macOS or Linux/WSL2 (amd64, arm64).
+# Installs the latest stable gridctl release for macOS or Linux/WSL2 (amd64, arm64).
 # Verifies the published SHA256 checksum before installing.
 #
 # Usage:
@@ -11,7 +11,7 @@
 #   sh install.sh --uninstall --purge      # also remove ~/.gridctl
 #
 # Environment variables:
-#   GRIDCTL_VERSION       Pin a release tag (e.g., v0.1.0-beta.6).
+#   GRIDCTL_VERSION       Pin a release tag (e.g., v1.0.0).
 #   GRIDCTL_INSTALL_DIR   Install destination (default: $HOME/.local/bin).
 #   GRIDCTL_INSTALL_DEBUG When set to 1, prints verbose detection output.
 #   NO_COLOR              Disable ANSI colors (https://no-color.org).
@@ -99,12 +99,7 @@ detect_platform() {
 
 # --- version resolution ------------------------------------------------------
 #
-# We hit the GitHub API rather than the /releases/latest redirect because
-# gridctl is in pre-release (v0.1.0-beta.x) and the redirect target excludes
-# pre-releases. Once a stable release ships, the simpler approach is:
-#   curl -fsSLI -o /dev/null -w '%{url_effective}' \
-#     https://github.com/${REPO}/releases/latest
-# and parse the redirected URL for the tag.
+# GitHub's latest endpoint excludes drafts and prereleases.
 
 resolve_version() {
     if [ -n "${GRIDCTL_VERSION:-}" ]; then
@@ -112,10 +107,8 @@ resolve_version() {
         TAG="v${TAG}"
         debug "version pinned: ${TAG}"
     else
-        api="https://api.github.com/repos/${REPO}/releases?per_page=1"
+        api="https://api.github.com/repos/${REPO}/releases/latest"
         debug "fetching latest release from ${api}"
-        # GitHub's API requires a User-Agent header and silently returns an
-        # empty array for bot-like defaults — identify ourselves.
         # Bearer auth is added when GITHUB_TOKEN is set (CI environments) to
         # bypass the 60-req/hr unauthenticated rate limit; interactive users
         # don't need a token.
@@ -127,13 +120,13 @@ resolve_version() {
         fi
         if [ -z "$body" ]; then
             err "Could not reach api.github.com to resolve the latest version."
-            err "Check your network or pin a version with GRIDCTL_VERSION=v0.1.0-beta.6."
+            err "Check your network or pin a version with GRIDCTL_VERSION=v1.0.0."
             exit 1
         fi
         TAG="$(printf '%s\n' "$body" | sed -n 's/.*"tag_name": *"\([^"]*\)".*/\1/p' | head -n 1)"
         if [ -z "$TAG" ]; then
             err "Could not parse the latest release tag from api.github.com."
-            err "(Possible rate limit — set GITHUB_TOKEN or pin GRIDCTL_VERSION=v0.1.0-beta.6.)"
+            err "(Possible rate limit: set GITHUB_TOKEN or pin GRIDCTL_VERSION=v1.0.0.)"
             err "See ${RELEASES_URL}."
             # Surface the first 200 chars of the response so API shape changes
             # (rate-limit JSON, auth errors) are diagnosable without re-running.
@@ -335,7 +328,7 @@ Options:
   --help        Show this message.
 
 Environment:
-  GRIDCTL_VERSION       Pin a release tag (e.g., v0.1.0-beta.6).
+  GRIDCTL_VERSION       Pin a release tag (e.g., v1.0.0).
   GRIDCTL_INSTALL_DIR   Install destination (default: \$HOME/.local/bin).
 USAGE
 }

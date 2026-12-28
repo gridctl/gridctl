@@ -45,7 +45,7 @@ body:
     attributes:
       label: gridctl Version
       description: Output of `gridctl version`.
-      placeholder: v0.1.0-alpha.9
+      placeholder: v1.0.0
     validations:
       required: true
 

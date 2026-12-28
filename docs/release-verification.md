@@ -4,7 +4,7 @@ Checksums detect corruption. Authenticated provenance also establishes that the 
 
 ## Coverage
 
-No first provenance-covered production version is assigned in advance. The first covered release must be identified in its published release notes after acceptance passes, with its full source SHA and `provenance.sigstore.json` asset. Earlier releases and local/source builds have no guarantee under this policy. Missing legacy evidence is not a reason to relax verification for a covered release.
+[v1.0.0](https://github.com/gridctl/gridctl/releases/tag/v1.0.0) is the first stable release. Its signed tag points to commit `7cf7269d8cff73182f1a3bfd70db6b4e52d756fd`. Provenance coverage began earlier, with [v1.0.0-rc.1](https://github.com/gridctl/gridctl/releases/tag/v1.0.0-rc.1). Releases before that candidate and local builds are outside this policy.
 
 The installer, and a `gridctl upgrade` that downloads a release, still check SHA256 against the release's checksum file. A later upgrade that reuses a retained copy checks that copy's stored SHA256 and does not download the archive again. Homebrew uses its cask checksum. None automatically enforces this origin policy.
 
@@ -15,7 +15,7 @@ In `gridctl/gridctl`, an authorized maintainer can select **Actions > Published 
 Start with a published candidate, then repeat for stable with its own inputs:
 
 - `tag`: Enter `vMAJOR.MINOR.PATCH-rc.N` or `vMAJOR.MINOR.PATCH` with numeric components and no leading zeros. Versions below `v1.0.0-rc.11` return `V01` BLOCKED (`unsupported_contract`) before tool or asset downloads. Execution stays NOT RUN.
-- `source_sha`: Enter the independently reviewed 40-character lowercase hexadecimal commit. For example, in a trusted checkout, run `git rev-parse --verify 'refs/tags/v1.0.0-rc.11^{commit}'` and compare the peeled commit with the approved release source. Do not take the SHA solely from the downloaded inventory or substitute the workflow commit.
+- `source_sha`: Enter the independently reviewed 40-character lowercase hexadecimal commit. For example, in a trusted checkout, run `git rev-parse --verify 'refs/tags/v1.0.0^{commit}'` and compare the peeled commit with the approved release source. Do not take the SHA solely from the downloaded inventory or substitute the workflow commit.
 
 Each job independently checks the tag, publication state, release ID, and exact asset set. It downloads public bytes, rechecks asset IDs, sizes, and SHA-256 digests, authenticates every non-bundle subject with the policy below, and checks the checksum file and inventory. This is point-in-time evidence. It does not establish immutability. Bootstrap requires the pinned CLI and SPDX schema downloads from `scripts/release-tools.py` and access to verifier trust roots.
 

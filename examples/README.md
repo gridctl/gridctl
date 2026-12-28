@@ -14,11 +14,11 @@ Follow the [Quick Start](../README.md#quick-start) with Node.js 24+, `npx`, and 
 | [🔌 transports/](transports/) | MCP transport types: local process, SSH, HTTP, SSE, and external-server auth |
 | [📦 platforms/](platforms/) | Third-party MCP servers: remote OAuth endpoints, containers, and host processes |
 | [Python sources](python-sources/) | Generate Python containers from exact PyPI releases or packaged source projects |
-| [Python runtime base](python-runtime/) | Recipe included in v1.0.0-rc.2: manual derivatives of the Python MCP runtime foundation image. Not a published supported image |
-| [Execution controls](execution/) | Included in v1.0.0-rc.2: opt-in container restrictions and per-replica enforcement evidence |
+| [Python runtime base](python-runtime/) | Manual derivatives of the Python MCP runtime foundation image. Not a published supported image |
+| [Execution controls](execution/) | Opt-in container restrictions and per-replica enforcement evidence |
 | [Stack config files](stack-configs/) | Inline and stack-relative files copied into container servers |
-| [Security evidence](security-evidence/) | Included in v1.0.0-rc.2: partial, stale, suppressed, unknown, and N/A states for `gridctl doctor --security` |
-| [Stack declaration policy](stack-declaration-policy/) | Opt-in included in v1.0.0-rc.2: offline `validate --policy` fixture, policy file, and CI workflow design |
+| [Security evidence](security-evidence/) | Partial, stale, suppressed, unknown, and N/A states for `gridctl doctor --security` |
+| [Stack declaration policy](stack-declaration-policy/) | Offline `validate --policy` fixture, policy file, and CI workflow design |
 | [🔗 openapi/](openapi/) | Turn REST APIs into MCP tools via OpenAPI specs |
 | [MCP Apps](mcp-apps/) | Remote MCP App server with the UI client extension |
 | [🔐 access-control/](access-control/) | [Live denial and recovery](access-control/README.md#block-one-listed-tool); Alpine sketches for inventory, policy, and profiles |
@@ -30,7 +30,7 @@ Follow the [Quick Start](../README.md#quick-start) with Node.js 24+, `npx`, and 
 | [🧳 portable-stack/](portable-stack/) | Configuration sketch with local variable references and private image placeholders |
 | [Change review pack](../docs/packs.md#try-a-change-review-pack) | Verify a teammate's installed instructions, then explore the [full template](portable-pack/) with a sleeping stack. |
 | [🔭 tracing/](tracing/) | Distributed tracing, OTLP trace export, and opt-in OTLP metrics |
-| [Run records](runs/) | Included in v1.0.0-rc.2: opt-in metadata-only persisted dispatch records |
+| [Run records](runs/) | Opt-in metadata-only persisted dispatch records |
 | [📋 registry/](registry/) | Skills and agents registry ([agentskills.io](https://agentskills.io) spec) |
 | [🧪 _mock-servers/](_mock-servers/) | Test servers for development |
 

@@ -15,6 +15,27 @@ PAYLOAD = b"release archive test content\n"
 
 
 class InstallerDownloadTests(unittest.TestCase):
+    def test_resolve_stable_by_default_and_allow_explicit_candidate(self):
+        source = INSTALLER.read_text().rsplit('\nmain "$@"', 1)[0]
+        script = r'''
+curl() {
+    case "$*" in
+        *"/releases/latest") echo '{"tag_name":"v1.0.0"}' ;;
+        *) echo '[{"tag_name":"v1.1.0-rc.1"}]' ;;
+    esac
+}
+resolve_version
+echo "$TAG"
+'''
+        for pin, expected in [("", "v1.0.0"), ("v1.1.0-rc.1", "v1.1.0-rc.1")]:
+            with self.subTest(pin=pin):
+                result = subprocess.run(
+                    ["sh", "-c", source + script], capture_output=True, text=True, timeout=5,
+                    env=dict(os.environ, GRIDCTL_VERSION=pin, OS="linux", ARCH="amd64", GITHUB_TOKEN=""),
+                )
+                self.assertEqual(result.returncode, 0, result.stderr)
+                self.assertEqual(result.stdout.strip(), expected)
+
     def run_download(self, failures, corrupt_checksum=False):
         counts = {}
 

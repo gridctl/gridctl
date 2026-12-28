@@ -28,7 +28,7 @@ import (
 
 const (
 	upgradeRepo         = "gridctl/gridctl"
-	upgradeReleaseAPI   = "https://api.github.com/repos/" + upgradeRepo + "/releases?per_page=1"
+	upgradeReleaseAPI   = "https://api.github.com/repos/" + upgradeRepo + "/releases/latest"
 	upgradeDownloadBase = "https://github.com/" + upgradeRepo + "/releases/download"
 	upgradeHTTPTimeout  = 60 * time.Second
 	// Hard caps for downloaded artifacts. Releases are ~60 MiB today; the
@@ -78,7 +78,7 @@ func (e *upgradeExit) Error() string {
 
 var upgradeCmd = &cobra.Command{
 	Use:   "upgrade",
-	Short: "Upgrade gridctl to the latest release",
+	Short: "Upgrade gridctl to the latest stable release",
 	Long: `Checks for a newer gridctl release on GitHub and replaces the running
 binary in place after verifying its SHA256 checksum.
 
@@ -582,19 +582,13 @@ func compareTags(current, target string) (int, bool) {
 	return cur.Compare(tgt), true
 }
 
-// fetchLatestTag hits the GitHub API for the most recent release (including
-// pre-releases, since gridctl is currently in beta).
-//
-// TODO: once a stable release ships, switch to the lighter
-// `https://github.com/<repo>/releases/latest` redirect.
+// fetchLatestTag resolves GitHub's latest stable release. Explicit tags bypass it.
 func (u *upgrader) fetchLatestTag(ctx context.Context) (string, error) {
 	req, err := http.NewRequestWithContext(ctx, http.MethodGet, u.releaseAPI, nil)
 	if err != nil {
 		return "", err
 	}
 	req.Header.Set("Accept", "application/vnd.github+json")
-	// GitHub's API requires a User-Agent and silently returns an empty array
-	// for bot-like defaults (e.g. Go-http-client). Identify ourselves.
 	req.Header.Set("User-Agent", "gridctl/"+u.version)
 	// Send a Bearer token when GITHUB_TOKEN is present (CI environments) to
 	// bypass the unauthenticated rate limit. End users running interactively
@@ -614,16 +608,16 @@ func (u *upgrader) fetchLatestTag(ctx context.Context) (string, error) {
 	if err != nil {
 		return "", fmt.Errorf("reading release response: %w", err)
 	}
-	var releases []struct {
+	var release struct {
 		TagName string `json:"tag_name"`
 	}
-	if err := json.Unmarshal(body, &releases); err != nil {
+	if err := json.Unmarshal(body, &release); err != nil {
 		return "", fmt.Errorf("decoding release response: %w (body: %s)", err, snippet(body))
 	}
-	if len(releases) == 0 || releases[0].TagName == "" {
-		return "", fmt.Errorf("no releases returned by api.github.com (body: %s)", snippet(body))
+	if release.TagName == "" {
+		return "", fmt.Errorf("no stable release tag returned by api.github.com (body: %s)", snippet(body))
 	}
-	return releases[0].TagName, nil
+	return release.TagName, nil
 }
 
 // snippet returns the first 200 bytes of body for diagnostic error messages.
