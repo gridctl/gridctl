@@ -4,6 +4,7 @@ import (
 	"fmt"
 	"regexp"
 	"strings"
+	"unicode/utf8"
 )
 
 // skillNamePattern validates skill names per the agentskills.io spec:
@@ -55,9 +56,9 @@ func ValidateSkillFull(s *AgentSkill) *ValidationResult {
 	// Validate description (required)
 	if s.Description == "" {
 		result.Errors = append(result.Errors, "description is required")
-	} else if len(s.Description) > maxDescriptionLength {
+	} else if count := utf8.RuneCountInString(s.Description); count > maxDescriptionLength {
 		result.Warnings = append(result.Warnings,
-			fmt.Sprintf("description exceeds %d characters (%d)", maxDescriptionLength, len(s.Description)))
+			fmt.Sprintf("description exceeds %d characters (%d)", maxDescriptionLength, count))
 	}
 
 	// Validate state

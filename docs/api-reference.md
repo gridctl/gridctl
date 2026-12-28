@@ -3673,7 +3673,9 @@ curl -X POST -H "Authorization: Bearer $TOKEN" http://localhost:8180/api/registr
 }
 ```
 
-`errors` and `warnings` are lists of message strings, each starting with the field it concerns (for example `description is required`); an empty list may be sent as `null`. `parsed` is the skill that was validated: the parse result for `content`, or the submitted object for `skill`.
+`errors` and `warnings` are lists of message strings. An empty list may be sent as `null`. On successful parsing, `parsed` contains the skill validated for `content`. For `skill`, it contains the submitted object.
+
+An empty `description` produces the error `description is required`. Both request forms and skill source previews count Unicode code points in the decoded description. Above 1,024 code points, `warnings` includes the actual count, for example `description exceeds 1024 characters (1025)`. Warnings alone leave `valid` set to `true`.
 
 #### `PUT /api/registry/skills/batch`
 

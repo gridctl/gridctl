@@ -120,18 +120,39 @@ func TestValidateSkillFull_EmptyDescription(t *testing.T) {
 }
 
 func TestValidateSkillFull_DescriptionTooLong(t *testing.T) {
-	skill := &AgentSkill{
-		Name:        "test",
-		Description: strings.Repeat("x", 1025),
-	}
-
-	result := ValidateSkillFull(skill)
-	// Should be a warning, not an error
-	if !result.Valid() {
-		t.Errorf("expected valid (warning only), got errors: %v", result.Errors)
-	}
-	if !containsSubstring(result.Warnings, "description exceeds") {
-		t.Errorf("expected description warning, got warnings: %v", result.Warnings)
+	const overLimit = "description exceeds 1024 characters (1025)"
+	for _, tc := range []struct {
+		name        string
+		description string
+		wantWarning string
+	}{
+		{"ASCII at limit", strings.Repeat("a", 1024), ""},
+		{"ASCII over limit", strings.Repeat("a", 1025), overLimit},
+		{"accented at limit", strings.Repeat("\u00e9", 1024), ""},
+		{"accented over limit", strings.Repeat("\u00e9", 1025), overLimit},
+		{"CJK at limit", strings.Repeat("\u4e2d", 1024), ""},
+		{"CJK over limit", strings.Repeat("\u4e2d", 1025), overLimit},
+		{"emoji at limit", strings.Repeat("\U0001f600", 1024), ""},
+		{"emoji over limit", strings.Repeat("\U0001f600", 1025), overLimit},
+		{"600 accented", strings.Repeat("\u00e9", 600), ""},
+		{"342 CJK", strings.Repeat("\u4e2d", 342), ""},
+		{"mixed below limit", strings.Repeat("a", 709) + strings.Repeat("\u00e9", 158), ""},
+		{"combining mark", strings.Repeat("a", 1022) + "e\u0301\u4e2d", overLimit},
+		{"trailing space", strings.Repeat("a", 1024) + " ", overLimit},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			result := ValidateSkillFull(&AgentSkill{Name: "test", Description: tc.description})
+			if err := result.Error(); !result.Valid() || err != nil {
+				t.Fatalf("expected valid skill, got errors %v and error %v", result.Errors, err)
+			}
+			if tc.wantWarning == "" {
+				if len(result.Warnings) != 0 {
+					t.Errorf("unexpected warnings: %v", result.Warnings)
+				}
+			} else if len(result.Warnings) != 1 || result.Warnings[0] != tc.wantWarning {
+				t.Errorf("expected only %q, got %v", tc.wantWarning, result.Warnings)
+			}
+		})
 	}
 }
 
